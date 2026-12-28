@@ -11,7 +11,7 @@ const check = (n, ok, more = "") => { if (!ok) bad++; console.log(ok ? "ok " : "
 const errs = [];
 const mk = async (w, h, touch) => { const p = await (await b.newContext({ viewport: { width: w, height: h }, isMobile: touch, hasTouch: touch })).newPage(); p.on("pageerror", (e) => errs.push(e.stack)); p.on("console", (m) => m.type() === "error" && errs.push(m.text())); return p; };
 const [a, c] = [await mk(375, 812, true), await mk(1440, 900, false)];
-await a.goto(`http://localhost:${app.port}`); await a.waitForTimeout(2300); await a.screenshot({ path: "test/shots/fx-home.png" });
+await a.goto(`http://localhost:${app.port}/bluff`); await a.waitForTimeout(2300); await a.screenshot({ path: "test/shots/fx-home.png" });
 await a.getByRole("button", { name: "Create a table" }).click(); await a.waitForURL(/\/r\//); await c.goto(a.url());
 for (const [p, n] of [[a, "Riya"], [c, "Dev"]]) { await p.locator(".join input").fill(n); await p.locator(".join button").click(); await p.locator(".players li b", { hasText: n }).waitFor(); }
 await a.evaluate(() => { const f = Element.prototype.animate; window.tossed = 0; Element.prototype.animate = function (...x) { if (this.matches(".hand .card")) window.tossed++; return f.apply(this, x); }; });

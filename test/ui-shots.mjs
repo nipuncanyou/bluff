@@ -56,7 +56,7 @@ try {
   if (!only || only === "home") for (const size of [PHONE, SMALL, LAND, DESK, TABLET]) {
     const page = await (await browser.newContext({ viewport: size })).newPage();
     const problems = watch(page);
-    await page.goto(base);
+    await page.goto(base + "/bluff");
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(2300);
     await page.screenshot({ path: path.join(SHOTS, `home-${size.width}x${size.height}.png`), fullPage: true });

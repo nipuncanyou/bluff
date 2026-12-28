@@ -95,6 +95,7 @@ input:not([type=radio]):focus-visible { outline-offset: -4px; outline-color: var
 /* Home */
 
 .home { min-height: 100%; max-width: 1240px; margin: 0 auto; padding: 20px 16px 32px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-content: start; }
+.games { grid-column: 1 / -1; justify-self: start; display: flex; align-items: center; min-height: 44px; margin: -12px 0 -24px; color: var(--soft); font-size: 15px; font-weight: 700; text-underline-offset: 3px; }
 .home h1 { white-space: nowrap; font-size: min(21.5vw, 270px); line-height: .82; font-weight: 900; font-stretch: 125%; letter-spacing: -.045em; margin-left: -.066em; padding-top: 8px; }
 .sample { --cw: min(34vw, 190px); text-align: center; }
 .sample p { font-size: min(11vw, 56px); line-height: 1; font-weight: 900; letter-spacing: -.03em; margin-bottom: 18px; }
