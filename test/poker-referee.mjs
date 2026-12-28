@@ -168,7 +168,7 @@ export function settle(hand) {
   if (showdown && f.faceUp) shown = [...f.live];
   else if (showdown) {
     const order = f.seats.map((s) => s.id);
-    const from = f.lastRaiser ? order.indexOf(f.lastRaiser) : 0;
+    const from = f.live.includes(f.lastRaiser) ? order.indexOf(f.lastRaiser) : 0;
     for (const id of [...order.slice(from), ...order.slice(0, from)]) {
       if (!f.live.includes(id)) continue;
       if (pots.some((p) => p.ids.includes(id) && p.ids.every((o) => !shown.includes(o) || compare(value[id], value[o]) >= 0))) shown.push(id);
@@ -261,6 +261,9 @@ export function examples() {
   const river = "c c, a c, b k, a k, b k, c k, a k, b k, c k, a k, b r50, c c, a c";
   same(settle(H(S, 5, river, dry, { a: "AS AD", b: "KS KD", c: "QS QD" })).shown, ["b", "a"], "the bettor shows first, a beaten hand is mucked");
   same(settle(H(S, 5, "c c, a c, b k, a k, b k, c k, a k, b k, c k, a k, b k, c k", dry, { a: "QS QD", b: "KS KD", c: "AS AD" })).shown, ["a", "b", "c"], "no bet: from the left of the button, each better than the last");
+
+  // The bettor is gone before the calls are in: no last bettor to show, so it starts left of the button. a Queens, c Aces.
+  same(settle(H(S, 5, "c c, a c, b k, a k, b k, c k, a k, b k, c k, a k, b r50, b x, c c, a c", dry, { a: "QS QD", b: "KS KD", c: "AS AD" })).shown, ["a", "c"], "the river bettor left");
 
   // Leaving. a bets 100 on the flop and is gone: the bet stands, nobody gets it back, the pot goes to who stays.
   same(legal(H(S, 5, "c c, a c, b k, a r100, a x")), "b, call 100, raise 200-990", "a bet stands when its owner leaves");
