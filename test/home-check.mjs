@@ -2,7 +2,8 @@
 // node test/home-check.mjs      Pictures go to test/shots/home-*.png
 import { setup, watch } from "./ui-kit.mjs";
 const k = await setup();
-const SIZES = [[375, 812], [320, 568], [812, 375], [1440, 900]];
+const part = process.argv[2]; // "look" or "use" for one half, nothing for both
+const SIZES = part === "use" ? [] : [[375, 812], [320, 568], [812, 375], [1024, 900], [1440, 900]];
 let failed = 0;
 const check = (ok, what) => { if (!ok) { failed++; console.log("FAIL", what); } };
 const open = async (w, h, opts = {}) => {
@@ -54,8 +55,11 @@ const audit = (page) => page.evaluate(() => {
   const claim = box(document.querySelector(".claim")), word = box(document.querySelector(".bluff .word"));
   if (hit(word, claim)) bad.push("BLUFF overlaps the claim");
   for (const c of document.querySelectorAll(".bluff .card")) if (hit(box(c), claim)) bad.push("a card overlaps the claim");
+  // Poker: the whole board and the name of the hand are inside the picture, and neither covers the other.
+  const felt = box(document.querySelector(".poker .pic")), made = box(document.querySelector(".made"));
+  for (const c of document.querySelectorAll(".board")) { const b = box(c); if (b.left < felt.left || b.right > felt.right || b.top < felt.top || b.bottom > felt.bottom) bad.push("a board card is outside the picture"); if (hit(b, made)) bad.push("the hand name overlaps a card"); }
   // Blackjack: the whole deal is inside the picture, and the label does not sit on a card or on the name.
-  const pic = box(document.querySelector(".pic")), pill = box(document.querySelector(".pill"));
+  const pic = box(document.querySelector(".blackjack .pic")), pill = box(document.querySelector(".pill"));
   for (const c of document.querySelectorAll(".dealt")) { const b = box(c); if (b.left < pic.left || b.right > pic.right || b.top < pic.top || b.bottom > pic.bottom) bad.push("a dealt card is outside the picture"); if (hit(b, pill)) bad.push("the label overlaps a card"); }
   if (hit(box(document.querySelector(".blackjack .word")), box(document.querySelector(".dealt")))) bad.push("BLACKJACK overlaps a card");
   if (pic.width / pic.height > 1.501) bad.push(`the table picture is cropped top and bottom: ${pic.width}x${pic.height}`);
@@ -102,6 +106,7 @@ for (const [w, h] of SIZES) {
   await page.context().close();
 }
 
+if (part !== "look") {
 // 3. One tap makes a table in each game, and each game's own page is one tap away.
 {
   const page = await open(375, 812);
@@ -113,11 +118,15 @@ for (const [w, h] of SIZES) {
   await page.getByRole("button", { name: "Create a Blackjack table" }).tap();
   await page.waitForURL(/\/b\/[a-hjkmnp-z2-9]{8}$/); await page.waitForSelector("#name");
   const blackjack = page.url().split("/").pop();
+  await page.goto(k.base + "/"); await page.getByRole("button", { name: "Create a Poker table" }).tap();
+  await page.waitForURL(/\/p\/[a-hjkmnp-z2-9]{8}$/); await page.waitForSelector("#name");
+  const poker = page.url().split("/").pop();
   await page.goto(k.base + "/"); await page.getByRole("link", { name: "Go to Bluff" }).tap(); await page.waitForURL(/\/bluff$/);
   check(await page.locator(".joker img").count() === 1, "/bluff keeps its joke card");
   await page.getByRole("button", { name: "Create a table" }).tap(); await page.waitForURL(/\/r\//); await page.goBack(); await page.waitForURL(/\/bluff$/);
   await page.getByRole("link", { name: "All games" }).tap(); await page.waitForURL(k.base + "/");
   await page.getByRole("link", { name: "Go to Blackjack" }).tap(); await page.waitForURL(/\/blackjack$/);
+  await page.goto(k.base + "/"); await page.getByRole("link", { name: "Go to Poker" }).tap(); await page.waitForURL(/\/poker$/);
 
   // 4. Joining: only this site's own tables, wherever they were pasted from.
   const host = new URL(k.base).host;
@@ -137,6 +146,7 @@ for (const [w, h] of SIZES) {
   check(!(await audit(page)).length, "with the refusal showing: " + (await audit(page)).join(" | "));
   await join("zzzzzzzz"); await page.waitForFunction(() => /gone/.test(document.querySelector(".wrong")?.textContent ?? ""));
   await join(blackjack); await page.waitForURL(new RegExp(`/b/${blackjack}$`)); // a bare code finds its own game
+  await page.goto(k.base + "/"); await join(poker); await page.waitForURL(new RegExp(`/p/${poker}$`));
   await page.goto(k.base + "/"); await join(`${host}/b/${bluff}`); await page.waitForURL(new RegExp(`/r/${bluff}$`)); // even from the wrong game's address
   await page.context().close();
 }
@@ -146,8 +156,8 @@ for (const [w, h] of SIZES) {
   const page = await open(1440, 900);
   await page.waitForTimeout(300);
   const order = [];
-  for (let i = 0; i < 8; i++) { await page.keyboard.press("Tab"); order.push(await page.evaluate(() => { const a = document.activeElement, s = getComputedStyle(a); return (a.getAttribute("aria-label") || a.textContent || a.id) + (s.outlineStyle === "solid" && parseFloat(s.outlineWidth) >= 3 ? "" : " (no focus ring)"); })); }
-  const want = ["Play the Bluff opening again", "Create a Bluff table", "Go to Bluff", "Play the Blackjack opening again", "Create a Blackjack table", "Go to Blackjack", "code", "Join"];
+  for (let i = 0; i < 11; i++) { await page.keyboard.press("Tab"); order.push(await page.evaluate(() => { const a = document.activeElement, s = getComputedStyle(a); return (a.getAttribute("aria-label") || a.textContent || a.id) + (s.outlineStyle === "solid" && parseFloat(s.outlineWidth) >= 3 ? "" : " (no focus ring)"); })); }
+  const want = ["Play the Bluff opening again", "Create a Bluff table", "Go to Bluff", "Play the Blackjack opening again", "Create a Blackjack table", "Go to Blackjack", "Play the Poker opening again", "Create a Poker table", "Go to Poker", "code", "Join"];
   check(order.join("|") === want.join("|"), "tab order: " + order.join(" | "));
   await page.screenshot({ path: "test/shots/home-1440-focus.png" });
   await page.focus(".bluff .art"); await page.keyboard.press("Enter"); await page.waitForTimeout(200);
@@ -155,6 +165,7 @@ for (const [w, h] of SIZES) {
   await page.focus("#code"); await page.keyboard.type("nothing here"); await page.keyboard.press("Enter"); await page.waitForSelector(".wrong");
   await page.focus(".blackjack .btn"); await page.keyboard.press("Enter"); await page.waitForURL(/\/b\//);
   await page.context().close();
+}
 }
 console.log(failed ? `${failed} problems` : "home page: all checks passed");
 await k.done();

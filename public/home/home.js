@@ -2,12 +2,14 @@
 import { h, patch } from "../vdom.js";
 import { PIPS } from "../pips.js";
 import { CARDS, TABLE } from "./stills.js";
+import { POKER, BOARD } from "./poker-stills.js";
 
 /* Every game on the site. A new game is one more entry here, and its stage in style.css under its id.
    table: where its tables live. page: its own front page. art: what its stage shows. */
 const GAMES = [
   { id: "bluff", name: "Bluff", page: "/bluff", table: "/r/", players: "2 to 10 players", line: "Put cards face down, say what they are, and call the liars.", art: bluffArt },
   { id: "blackjack", name: "Blackjack", page: "/blackjack", table: "/b/", players: "1 to 6 players", line: "Beat the dealer with your friends at one table.", art: blackjackArt },
+  { id: "poker", name: "Poker", page: "/poker", table: "/p/", players: "2 to 8 players", line: "Texas Hold'em. Bet, bluff and take the pot.", art: pokerArt },
 ];
 const ID = /^[a-hjkmnp-z2-9]{8}$/; // what a table code looks like
 
@@ -45,6 +47,18 @@ function blackjackArt() {
         "--dx": c.dx + "%", "--dy": c.dy + "%", "--slide": c.slide + "%", "--at": at(i) + "ms", "--then": at(i + 2) + 120 + "ms" } })),
       h("span", { class: "pill", style: { left: right + "%", top: pair[0].y + pair[0].h / 2 + "%" } }, h("b", null, "21"), " Blackjack"),
       h("span", { class: "shout" }, h("strong", null, "Blackjack"), h("span", null, "+" + (TABLE.bet * 1.5).toLocaleString("en-US"))))),
+  ];
+}
+
+/* Poker: the board is dealt one card at a time, and the last one makes the hand. */
+function pokerArt() {
+  const at = [300, 460, 620, 1250, 2050], end = BOARD[4];
+  return [
+    h("span", { class: "word" }, "POKER"),
+    h("span", { class: "pic" }, h("span", { class: "plate", style: { "--ratio": String(POKER.ratio) } },
+      h("img", { class: "felt", src: POKER.src, alt: "", draggable: "false" }),
+      BOARD.map((c, i) => h("img", { key: i, class: "board" + (i === 4 ? " river" : ""), src: c.src, alt: "", draggable: "false", style: { left: c.x + "%", top: c.y + "%", width: c.w + "%", height: c.h + "%", "--at": at[i] + "ms" } })),
+      h("span", { class: "made", style: { top: end.y + "%" } }, "Royal flush"))),
   ];
 }
 

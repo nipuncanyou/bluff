@@ -10,7 +10,7 @@ const no = { hit: false, stand: false, double: false, split: false };
 const room = (n, g) => ({ id: "fixture1", hostId: "p0", youId: "p0", seats: NAMES.slice(0, n).map((name, i) => ({ id: "p" + i, name, bot: false, online: true, photo: null })), chat: [], log: [],
   game: { phase: "play", round: 3, turn: null, deadline: null, dealer: ["9H5", null], can: no, players: NAMES.slice(0, n).map((_, i) => ({ id: "p" + i, spot: i, chips: 1200 + i * 135, refills: 0, bet: HANDS[i].bet, last: 50, hands: [structuredClone(HANDS[i])] })), ...g } });
 const RES = ["win", "push", "lose", "win", "win", "lose"], PAID = [2, 1, 0, 2, 2, 0];
-const pay = (r, mine) => { const o = structuredClone(r); Object.assign(o.game, { phase: "pay", dealer: ["9H5", "8S5"] }); o.game.players.forEach((p, i) => { p.hands = p.hands.map((h) => ({ ...h, result: RES[i], paid: h.bet * PAID[i] })); }); if (mine) o.game.players[0].hands = mine; return o; };
+const pay = (r, mine) => { const o = structuredClone(r); Object.assign(o.game, { phase: "pay", dealer: ["9H5", "8H5"] }); o.game.players.forEach((p, i) => { p.hands = p.hands.map((h) => ({ ...h, result: RES[i], paid: h.bet * PAID[i] })); }); if (mine) o.game.players[0].hands = mine; return o; };
 const bets = (n, list) => { const r = room(n, { phase: "bet", dealer: [], round: 4 }); r.game.players.forEach((p, i) => { p.hands = []; p.bet = list[i] ?? 0; }); return r; };
 const withDealer = (r, chips) => { const o = structuredClone(r); o.seats.push({ id: "pd", name: "Zoya", bot: false, online: true, photo: null }); o.game.players.push({ id: "pd", spot: 5, chips, refills: 0, bet: 0, last: 0, hands: [] }); o.game.dealerId = "pd"; return o; };
 const mineOnly = (h) => { const r = room(2); r.game.players[0].hands = [h]; return r; };
@@ -27,6 +27,13 @@ const SCENES = {
   split: [{ room: (() => { const r = room(3); r.game.players[0].hands = [H("8S 3H 9D", 100, { over: true }), H("8D KC", 100, { d: 4 })]; return r; })(), at: [300] }, { room: (() => { const r = pay(room(3)); r.game.players[0].hands = [H("8S 3H 9D", 100, { over: true, result: "win", paid: 200 }), H("8D KC", 100, { d: 4, result: "lose", paid: 0 })]; return r; })(), at: [...every(600, 2100, 300), 4400, 4800] }],
   dealer: [{ room: withDealer(room(4), 3260), at: [300] }, { room: withDealer(pay(room(4)), 3260 - 260 + 200 - 100), at: [...every(400, 2600, 220), 4400, 4900] }, { room: withDealer(bets(4, []), 3100), at: [600] }, { room: withDealer(bets(4, []), 84115), at: [700] }, { room: bets(4, []), at: [500] }],
 };
+const allWin = (r, dealer) => { const o = structuredClone(r); Object.assign(o.game, { phase: "pay", dealer }); o.game.players.forEach((p) => { p.hands = p.hands.map((h) => ({ ...h, result: "win", paid: h.bet * 2 })); }); return o; };
+Object.assign(SCENES, {
+  // The big moments: a blackjack dealt to you, the hole card, the dealer going over.
+  deal: [{ room: bets(2, [260, 50]), at: [] }, { room: (() => { const r = room(2, { phase: "deal", dealer: ["9H5", null], round: 4 }); r.game.players[0].hands = [H("AS KH", 260, { d: 2 })]; return r; })(), at: every(700, 3300, 200) }],
+  hole: [{ room: room(2), at: [] }, { room: room(2, { phase: "dealer", dealer: ["9H5", "7D5"] }), at: every(150, 1750, 200) }, { room: room(2, { phase: "dealer", dealer: ["9H5", "7D5", "3C5"] }), at: every(150, 1050, 150) }],
+  bust: [{ room: room(4, { phase: "dealer", dealer: ["9H5", "7D5"] }), at: [] }, { room: room(4, { phase: "dealer", dealer: ["9H5", "7D5", "KC5"] }), at: every(300, 1050, 125) }, { room: allWin(room(4), ["9H5", "7D5", "KC5"]), at: every(300, 3000, 300) }],
+});
 const SIZES = [[1440, 900], [375, 812]];
 const jobs = Object.entries(SCENES).filter(([n]) => n.startsWith(only)).flatMap(([name, steps]) => SIZES.filter(([w]) => String(w).includes(wide)).map((s) => [name, steps, s]));
 for (const [name, steps, [width, height]] of jobs) {

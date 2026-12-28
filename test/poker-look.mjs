@@ -1,0 +1,110 @@
+// Fixed poker scenes on real screen sizes: node test/poker-look.mjs [filter] [--flat]
+// Takes a picture of each, checks overlaps, cut text, touch sizes and the design rules in code, and lays them out on sheets.
+import { readFileSync } from "node:fs";
+import { audit, setup, watch } from "./ui-kit.mjs";
+
+const args = process.argv.slice(2), only = args.find((a) => !a.startsWith("--")) ?? "", FLAT = args.includes("--flat"), tag = FLAT ? "flat" : "3d";
+const NAMES = ["Nia", "Riya", "Dev", "Ananya", "Kabir", "Maximilian Obri", "Zoya", "Arjun"];
+const HOLE = ["KS KH", "AH 10H", "9S 9C", "QD JD", "7S 6S", "AC 5C", "4D 4H", "JC 10C"].map((x) => x.split(" "));
+const BOARD = ["KD", "8C", "3S", "QH", "2D"];
+const SET = { smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true };
+// A real sealed deck when that part is here, so the page's own check is part of the picture.
+const deck = await import("../src/poker-fair.js").then((m) => m.newDeck(), () => null);
+const SEEN = deck ? [0, 1, 2, 3, 4].map((i) => ({ place: i, card: deck.cards[i], salt: deck.proof.salts[i] })) : [];
+const seal = (i) => (i * 7919 + 13).toString(16).padStart(8, "0").repeat(8);
+/** A table of n in the middle of a hand; `g` changes the game, `each` every player. */
+function room(n, g = {}, each = () => ({}), extra = {}) {
+  const t = Date.now(), players = NAMES.slice(0, n).map((name, i) => ({ id: "p" + i, name, spot: i, chips: 1240 - i * 135, bet: 0, total: 60, state: "in", sittingOut: false, bought: 1000, cards: i ? [null, null] : HOLE[0], shown: false, handName: i ? null : "Three of a kind, Kings", last: null, ...each(i) }));
+  return { id: "fixture1", hostId: "p0", youId: "p0", chat: [], log: [], seats: NAMES.slice(0, n).map((name, i) => ({ id: "p" + i, name, bot: false, online: true, photo: null })),
+    ...extra, game: { hand: 12, phase: "bet", street: "flop", actionSeq: 40, settings: SET, button: "p1", blinds: { small: "p2", big: "p3" }, board: BOARD.slice(0, 3), pots: [{ amount: 60 * n, ids: players.map((p) => p.id) }], toCall: 0, minTo: 10,
+      turn: { id: "p0", deadline: t + 21000 }, lastAct: null, can: null, canShow: false, canRebuy: false, results: null, returned: null, proof: deck ? { root: deck.proof.root, seals: deck.proof.seals, seen: SEEN } : { root: seal(1), seen: [] }, deadline: t + 21000, players, ...g } };
+}
+const yours = (c = {}) => ({ can: { check: false, call: true, callAmount: 40, min: 80, max: 1240, canRaise: true, ...c } });
+const facing = (n) => room(n, { toCall: 40, minTo: 80, ...yours() }, (i) => (i === 0 ? {} : i === 1 && n > 2 ? { state: "folded", cards: null, last: "fold" } : i === (n > 2 ? 2 : 1) ? { bet: 40, last: "raise" } : i < 6 ? { bet: 40, last: "call" } : {}));
+const waiting = (n) => room(n, { turn: { id: "p1", deadline: Date.now() + 14000 }, toCall: 40 }, (i) => (i === n - 1 && i ? { bet: 40, last: "bet" } : {}));
+const free = (n) => room(n, { ...yours({ check: true, call: false, callAmount: 0, min: 10 }) }, (i) => (i > 1 ? { last: "check" } : {}));
+const pre = (n) => room(n, { street: "preflop", board: [], pots: [], toCall: 10, minTo: 20, ...yours({ callAmount: 10, min: 20 }) }, (i) => ({ handName: i ? null : "Pair of Kings", total: 0, ...(i === 2 % n ? { bet: 5, last: null } : i === 3 % n ? { bet: 10 } : {}) }));
+const side = (n) => room(n, { street: "turn", board: BOARD.slice(0, 4), toCall: 200, pots: [{ amount: 720, ids: ["p0", "p1", "p2", "p3"].slice(0, n) }, { amount: 400, ids: ["p0", "p2", "p3"].slice(0, n - 1) }], ...yours({ callAmount: 200, min: 400 }) }, (i) => (i === 1 ? { state: "allin", chips: 0, last: "call" } : i === 2 ? { bet: 200, last: "bet" } : i > 3 ? { state: "folded", cards: null, last: "fold" } : {}));
+const down = (n) => ({ phase: "showdown", street: "river", board: BOARD, turn: null, deadline: null });
+const NAMED = ["Three of a kind, Kings", "Flush, Ace high", "Pair of 9s", "Two pair, Kings and Queens", "King high", "Ace high", "Pair of 4s", "Full house, 10s full of 4s"];
+const shown = (n, live) => (i) => (live.includes(i) ? { cards: HOLE[i], shown: true, handName: NAMED[i] } : { state: "folded", cards: null, last: "fold", handName: null });
+const BEST = ["KS", "KH", "KD", "QH", "8C"];
+const pay = (n, winner, live, more = {}) => room(n, { ...down(n), phase: "pay", pots: [], results: [{ pot: 0, amount: 1860, winners: [{ id: winner, amount: 1860, name: NAMED[Number(winner[1])], best: winner === "p0" ? BEST : ["9S", "9C", "KD", "QH", "8C"] }] }], ...more }, shown(n, live));
+const lay = async (page) => { await page.click("#do-raise"); await page.waitForTimeout(250); };
+const fresh = (r) => { r.seats = r.seats.slice(1); r.game.players = r.game.players.slice(1); r.hostId = "p1"; return r; };
+const waitRoom = () => room(1, { phase: "wait", hand: 0, board: [], pots: [], turn: null, deadline: null, button: null, blinds: {}, street: null }, () => ({ state: "out", cards: null, handName: null, total: 0 }));
+
+/** name: [states to go through, what to do on the page then] */
+export const SCENES = {
+  home: [[]],
+  sit: [[fresh(waiting(5))]],
+  wait: [[waitRoom()]],
+  pre2: [[pre(2)]], pre8: [[pre(8)]],
+  turn2: [[facing(2)]], turn6: [[facing(6)]], turn8: [[facing(8)]],
+  free6: [[free(6)]],
+  early8: [[waiting(8)], async (p) => { await p.click("#early-fold"); }],
+  raise6: [[facing(6)], async (p) => { await lay(p); await p.click(".size >> nth=1"); }],
+  allin2: [[facing(2)], async (p) => { await lay(p); await p.click(".size >> nth=2"); await p.waitForTimeout(100); await p.click("#goraise"); }],
+  side4: [[side(4)]], side8: [[side(8)]],
+  pots: [[side(4)], async (p) => { await p.click(".btn.pot >> nth=0"); }],
+  show8: [[room(8, down(8), shown(8, [0, 2, 4, 6, 7]))]],
+  won6: [[pay(6, "p0", [0, 2, 4])]], won2: [[pay(2, "p1", [0, 1])]],
+  hidden6: [[pay(6, "p0", [0], { canShow: true, results: [{ pot: 0, amount: 95, winners: [{ id: "p0", amount: 95, name: null, best: [] }] }] })]],
+  split8: [[pay(8, "p0", [0, 2, 3, 5], { results: [{ pot: 0, amount: 720, winners: [{ id: "p3", amount: 720, name: "Flush, Ace high", best: BEST }] }, { pot: 1, amount: 400, winners: [{ id: "p0", amount: 200, name: "Three of a kind, Kings", best: BEST }, { id: "p2", amount: 200, name: "Three of a kind, Kings", best: [] }] }] })]],
+  folded6: [[room(6, { turn: { id: "p3", deadline: Date.now() + 9000 }, toCall: 40 }, (i) => (i ? {} : { state: "folded", last: "fold" }))]],
+  broke: [[room(3, { ...down(3), board: [], pots: [], phase: "deal", canRebuy: true }, (i) => (i ? {} : { chips: 0, state: "out", cards: null, handName: null }))]],
+  out: [[room(3, { turn: { id: "p2", deadline: Date.now() + 9000 } }, (i) => (i ? {} : { sittingOut: true, state: "out", cards: null, handName: null }))]],
+  menu: [[facing(6)], (p) => p.click("#menu")],
+  setup: [[facing(6)], async (p) => { await p.click("#menu"); await p.click("text=Table settings"); }],
+  ranks: [[facing(6)], (p) => p.click(".handname")],
+  fair: [[facing(6), pay(6, "p0", [0, 2, 4])], async (p) => { await p.click("#menu"); await p.click("text=Check the shuffle"); }],
+};
+export const SIZES = [[375, 812], [320, 568], [812, 375], [1440, 900]];
+
+if (process.argv[1]?.endsWith("poker-look.mjs")) {
+  const k = await setup(), file = readFileSync("public/poker/index.html"), csp = (await fetch(k.base + "/blackjack")).headers.get("content-security-policy");
+  const jobs = Object.entries(SCENES).flatMap(([name, x]) => SIZES.map((s) => [name, x, s])).filter(([n, , s]) => (only.includes(",") ? only.split(",").includes(n) : `${n}-${s[0]}`.includes(only)));
+  let faults = 0; const made = [];
+  async function one([name, [states, then], [width, height]]) {
+    const ctx = await k.browser.newContext({ viewport: { width, height }, isMobile: width < 1000, hasTouch: width < 1000, deviceScaleFactor: width < 1000 ? 2 : 1 }), page = await ctx.newPage(), bad = watch(page);
+    let sock; page.on("response", (r) => { if (r.status() >= 400) bad.push(r.status() + " " + new URL(r.url()).pathname); });
+    await page.addInitScript((flat) => localStorage.setItem("poker.flat", flat ? "1" : "0"), FLAT);
+    await page.route(/\/(p\/fixture1|poker)$/, (r) => r.fulfill({ body: file, contentType: "text/html; charset=utf-8", headers: csp ? { "content-security-policy": csp } : {} }));
+    await page.routeWebSocket(/\/ws/, (ws) => { sock = ws; ws.onMessage((m) => { if (JSON.parse(m).t !== "hello") return; ws.send(JSON.stringify({ t: "welcome", id: "p0", token: "tok", now: Date.now() })); if (states[0]) ws.send(JSON.stringify({ t: "state", now: Date.now(), room: states[0] })); }); });
+    await page.goto(k.base + (states.length ? "/p/fixture1" : "/poker"));
+    await page.waitForFunction(() => window.__scene, null, { timeout: 30000 });
+    const rest = () => page.waitForFunction(() => { const s = window.__scene; return s && (typeof s.idle === "function" ? s.idle() : s.idle !== false); }, null, { timeout: 20000 });
+    await page.waitForTimeout(500); await rest();
+    for (const r of states.slice(1)) { sock.send(JSON.stringify({ t: "state", now: Date.now(), room: r })); await page.waitForTimeout(300); await rest(); }
+    await then?.(page); await page.waitForTimeout(350);
+    const path = `test/shots/poker-${tag}-${name}-${width}.png`;
+    await page.screenshot({ path }); made.push([name, width, height, path]);
+    const out = await page.evaluate(() => {
+      const out = [], hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1, open = document.querySelector(".menu");
+      const boxes = [...document.querySelectorAll(".labels > *")].filter((e) => getComputedStyle(e).visibility !== "hidden").map((e) => [e.textContent, e.getBoundingClientRect(), e]);
+      const dock = document.querySelector(".dock:not(.raising)")?.getBoundingClientRect(), bar = document.querySelector(".bar")?.getBoundingClientRect(), b = window.__scene.whereBoard?.();
+      const board = b?.w && document.querySelector(".labels") ? { left: b.x - b.w / 2, right: b.x + b.w / 2, top: b.y - b.h / 2, bottom: b.y + b.h / 2 } : null;
+      if (!open) boxes.forEach(([n, a], i) => { boxes.slice(i + 1).forEach(([m, c]) => { if (hit(a, c)) out.push(`${n} x ${m}`); }); if (dock && hit(a, dock)) out.push(n + " x dock"); if (bar && hit(a, bar)) out.push(n + " x bar"); if (board && hit(a, board)) out.push(n + " x board"); if (a.left < -1 || a.right > innerWidth + 1) out.push(n + " off"); });
+      for (const e of document.querySelectorAll(".btn, .early, .pick, .head strong, .result strong, .result span, .result small, .tell, .size, .opt > span, .opt b, .stake, .pot, .handname, .row1")) if (e.clientWidth && (e.scrollWidth > e.clientWidth + 1 || (!e.matches(".pot, .handname") && e.scrollHeight > e.clientHeight + 2))) out.push("cut " + e.className + ": " + e.textContent);
+      if (open) for (const e of open.querySelectorAll("*")) { const r = e.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 1 || r.left < -1)) out.push("menu off " + e.className); }
+      return [...new Set(out)];
+    });
+    const rules = (await page.evaluate(() => { document.querySelectorAll("#flat, #table").forEach((e) => e.remove()); document.querySelectorAll(".mini, .fc").forEach((e) => e.remove()); }), await audit(page)).filter((x) => !/handname.* height|pot height|input. height|type=range/.test(x));
+    const all = [...out, ...rules, ...new Set(bad)];
+    faults += all.length;
+    console.log(name.padEnd(8), String(width).padEnd(5), all.join(" | ") || "clean");
+    await ctx.close();
+  }
+  const lanes = Array.from({ length: FLAT ? 4 : 2 }, async () => { while (jobs.length) { const j = jobs.shift(); await one(j).catch((e) => { faults++; console.log("FAILED", j[0], j[2][0], e.message.split("\n").slice(0, 3).join(" ")); }); } });
+  await Promise.all(lanes);
+  // Sheets: every scene at one size, side by side.
+  for (const [w, hh] of SIZES) {
+    const list = made.filter((m) => m[1] === w).sort((a, b) => Object.keys(SCENES).indexOf(a[0]) - Object.keys(SCENES).indexOf(b[0]));
+    if (!list.length) continue;
+    const show = w > 1000 ? 720 : w > 700 ? 609 : w, cols = Math.min(list.length, w > 700 ? 3 : 6), page = await k.browser.newPage({ viewport: { width: cols * (show + 12) + 12, height: 400 } });
+    await page.setContent(`<body style="margin:0;background:#777;display:grid;grid-template-columns:repeat(${cols},${show}px);gap:12px;padding:12px">${list.map((m) => `<img style="width:${show}px;display:block" src="data:image/png;base64,${readFileSync(m[3]).toString("base64")}">`).join("")}</body>`);
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `test/shots/sheet-poker-${tag}${only ? "-" + only.replace(/\W/g, "_").slice(0, 24) : ""}-${w}.png`, fullPage: true }); await page.close();
+  }
+  console.log(faults ? `${faults} faults` : "Everything clean"); await k.done(); process.exit(faults ? 1 : 0);
+}
