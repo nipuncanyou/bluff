@@ -1,6 +1,7 @@
 // No motion at the Poker table may ever be thrown off. Real hands on the real engine, with a clock stepped by hand:
 //   node test/poker-rest.mjs [size] [seats] [seed] [hands]     laptop phone small wide, or "all"; one run each of the
-//   sending styles: as the server sends, in bursts with a third missing, twice, slow (10 frames a second), stall (500 ms)
+//   sending styles: as the server sends, in bursts with a third missing, twice, slow (10 frames a second), stall (500 ms),
+//   flood (held up for seconds, then all at once), quick (nobody thinks for longer than a moment)
 //   node test/poker-rest.mjs layout     the fullest tables, 2 to 8 players: nothing may stand in anything else
 //   BREAK=jump|sink|cut|face|left|idle|again node test/poker-rest.mjs    breaks one motion on purpose: this must fail
 // At rest the table is compared with one built fresh from the same view. In flight every frame is measured.
@@ -9,10 +10,10 @@ import * as P from "../src/poker.js";
 
 const SIZES = { laptop: [1440, 900, 48, 174], phone: [375, 812, 72, 176], small: [320, 568, 62, 148], wide: [536, 375, 48, 4] };
 // Other real screens, for the layout only
-const MORE = { se: [375, 667, 72, 176], android: [360, 640, 72, 176], long: [360, 800, 72, 176], max: [430, 932, 72, 176], tablet: [768, 1024, 60, 176], ipad: [1024, 768, 60, 176], hd: [1920, 1080, 48, 174], small13: [1280, 640, 48, 174], short: [320, 512, 62, 148], tallest: [320, 624, 62, 148], landscape: [568, 319, 48, 4], bigland: [660, 430, 48, 4], low: [1100, 330, 48, 120] };
+const MORE = { se: [375, 667, 72, 176], android: [360, 640, 72, 176], long: [360, 800, 72, 176], max: [430, 932, 72, 176], tablet: [768, 1024, 60, 176], ipad: [1024, 768, 60, 176], hd: [1920, 1080, 48, 174], small13: [1280, 640, 48, 174], short: [320, 512, 62, 148], tallest: [320, 624, 62, 148], landscape: [568, 319, 48, 4], turned: [536, 319, 48, 4], bigland: [660, 430, 48, 4], low: [1100, 330, 48, 120] };
 const random = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const DECK = [..."SHDC"].flatMap((s) => ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"].map((r) => r + s));
-const STYLES = ["server", "burst", "twice", "slow", "stall"];
+const STYLES = ["server", "burst", "twice", "slow", "stall", "flood", "quick"];
 
 /** Runs in the page: the clock, the drawing switched off, and the measuring. */
 function lab() {
@@ -23,7 +24,7 @@ function lab() {
   for (const C of [window.WebGL2RenderingContext, window.WebGLRenderingContext]) for (const f of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced"]) if (C?.prototype[f]) C.prototype[f] = () => {};
   const W = 0.66, H = 0.92, CHIP_R = 0.24, CHIP_H = 0.062, SPEED = 36, TURN = 40;
   const lost = [], say = (what) => { if (lost.length < 40) lost.push(what); };
-  let was = null, leap = true, sides = new Map(), names = new Map(), frames = 0;
+  let was = null, leap = true, tags = new Map(), fresh = true, sides = new Map(), names = new Map(), frames = 0, cut = 0, crowded = 0, asked = false; const reasons = [];
   const far = (t, x, z) => { const f = (Math.abs(x / t.A) ** t.n + Math.abs(z / t.B) ** t.n) ** (1 / t.n); return f > 0.01 ? Math.hypot(x, z) * (1 - 1 / f) : -9; };
   /** A card as a flat thing in space: middle, the way across, the way up, the way its face looks. */
   const plane = (c) => {
@@ -49,6 +50,21 @@ function lab() {
     const p = window.scene.pieces(), reach = Math.min(dt, 0.12) * SPEED + 0.02, tag = (c) => (c.key ?? "loose(" + names.get(c.n) + ")") + (c.id ? "=" + c.id : "");
     for (const c of p.cards) if (c.key) names.set(c.n, c.key);
     frames++;
+    // Names stand still or glide, and an amount is not named before its chips are there.
+    if (was && was.key !== p.key) fresh = true;
+    if (window.view && !window.STATIC) {
+      const now3 = new Map();
+      for (const q of window.view.players) {
+        const w = window.scene.where(q.id); if (!w) continue;
+        now3.set(q.id, w); const o = tags.get(q.id);
+        if (o && !leap && !fresh && Math.hypot(w.x - o.x, w.y - o.y) > 14 + dt * 1100) say(`name ${q.id} jumps ${Math.hypot(w.x - o.x, w.y - o.y).toFixed(0)} px`);
+        if (q.bet && window.scene.whereBet(q.id) && !p.chips.some((c) => c.pile === "bet:" + q.id && c.y > 0 && (!c.legs || c.ends - now < 700))) say(`the bet of ${q.id} is named before it is there`);
+      }
+      tags = now3; fresh = false;
+    }
+    // The board is laid in its own order.
+    const lies = (i) => { const c = p.cards.find((q) => q.key === "b:" + i); return c && (Math.cos(c.flip) > 0.9); }, out = p.cards.filter((c) => c.shown && /^b:[34]/.test(c.key ?? "") && Math.hypot(c.x - p.deck.x, c.z - p.deck.z) > 0.7);
+    if (out.length && window.view?.board.length >= 3) for (const c of out) for (let i = 0; i < Number(c.key[2]); i++) if (!lies(i)) say(`card ${tag(c)} is laid before b:${i} is seen`);
     if (window.BREAK) window.BREAK(p, frames);
     const old = was, by = (list) => new Map(list.map((x) => [x.n, x]));
     const cards = p.cards.filter((c) => c.shown), planes = cards.map(plane);
@@ -70,6 +86,8 @@ function lab() {
       for (const [n, q] of a) if (!p.cards.some((c) => c.n === n && c.shown) && Math.hypot(q.x - p.deck.x, q.z - p.deck.z) > reach) say(`card ${tag(q)} vanishes at ${q.x.toFixed(2)},${q.z.toFixed(2)}`);
       for (const c of p.chips) { const q = b.get(c.n); if (q) moved(c, q, "chip " + c.v); else if (!(c.off && far(p.table, c.x, c.z) > 0.9) && !gone.some((g) => Math.hypot(g.x - c.x, g.z - c.z) < reach + 0.1)) say(`chip ${c.v} appears at ${c.x.toFixed(2)},${c.z.toFixed(2)}`); }
       for (const g of gone) if (!(g.off && far(p.table, g.x, g.z) > 0.9) && !born.some((c) => Math.hypot(g.x - c.x, g.z - c.z) < reach + 0.1)) say(`chip ${g.v} vanishes at ${g.x.toFixed(2)},${g.y.toFixed(2)},${g.z.toFixed(2)}`);
+      const swaps = {}; for (const g of gone) if (!g.off && g.pile && (swaps[g.pile] = (swaps[g.pile] ?? 0) + 1) === 3) say(`chips of ${g.pile} are changed for others in view`);
+      for (const c of p.chips) if (c.off && far(p.table, c.x, c.z) < 0) for (const q of cards) if (!q.legs && Math.cos(q.flip) > 0 && Math.abs(c.x - q.x) < W / 2 * q.s && Math.abs(c.z - q.z) < H / 2 * q.s) { say(`chips come or go over card ${tag(q)}`); break; }
       for (const c of p.discs) { const q = d.get(c.n); if (c.shown && q?.shown) moved(c, q, c.what); else if (c.shown && far(p.table, c.x, c.z) < 0.9) say(c.what + " appears out of nothing"); else if (q?.shown && !c.shown && far(p.table, q.x, q.z) < 0.9) say(c.what + " vanishes"); }
     }
     // Under the cloth, into the rail, off the table.
@@ -110,12 +128,21 @@ function lab() {
     sides = now2; was = p; leap = false;
   }
   window.lab = {
-    frames: () => frames, lost, leap: () => { leap = true; },
+    frames: () => frames, lost, leap: () => { leap = true; }, moved: () => { fresh = true; },
+    /** A new view is given. The table may only skip what is under way when it has a reason to. */
+    give(v, you, may) {
+      const s = window.scene, p = s.pieces(), all = [...p.cards, ...p.chips, ...p.discs].filter((c) => c.legs), board = p.cards.filter((c) => /^b:/.test(c.key ?? "")), cuts = s.cuts();
+      const why = asked || all.some((c) => c.ends - now > 3100) || board.some((c) => c.legs && c.ends - now > 1300);
+      s.sync(v, you); window.view = v;
+      if (s.cuts() > cuts) { leap = true; cut++; if (!why) say("skips to the end without a reason"); if (asked) crowded++; else reasons.push(all.sort((a, b) => b.ends - a.ends).slice(0, 3).map((c) => `${c.key ?? c.pile ?? c.what} ${Math.round(c.ends - now)}`).join(", ") + (board.length ? "; board " + Math.round(Math.max(...board.map((c) => (c.legs ? c.ends - now : 0)))) : "")); }
+      asked = true;
+    },
+    cuts: () => [cut, crowded], reasons,
     /** Lets time go on. Every frame is measured. */
     run(ms, dt = 1000 / 60) {
       for (let left = ms; left > 0.01; left -= dt) {
         const d = Math.min(dt, left); now += d;
-        const list = wants; wants = [];
+        const list = wants; wants = []; if (list.length) asked = false;
         for (const [, f] of list) f(now);
         if (list.length) { measure((d + late) / 1000); late = 0; }
       }
@@ -129,12 +156,13 @@ function lab() {
   const lab = window.lab;
   window.build = async (canvas, size) => { const { createScene } = await import("/poker/scene.js"); const s = await createScene(canvas, {}); s.resize(...size); return s; };
   /** The table at rest against one built from the same view. */
-  window.same = async (v, you, size) => {
+  window.same = async (v, you, size, base) => {
     const bad = [], a = window.scene.pieces(), sumsA = window.scene.sums(), c2 = window.spare ??= document.createElement("canvas");
     const other = window.second ??= await window.build(c2, size);
     other.resize(...size);
     other.sync({ ...v, hand: -5, phase: "wait", board: [], pots: [], players: [], results: null }, you); // forget everything
-    other.sync(v, you);
+    other.sync(base, you); // the chairs were given out here
+    Object.defineProperty(document, "hidden", { value: true, configurable: true }); other.sync(v, you); Object.defineProperty(document, "hidden", { value: false, configurable: true });
     lab.run(0.1);
     const b = other.pieces(), sumsB = other.sums(), off = (p, q) => Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y), Math.abs(p.z - q.z), Math.abs(p.s - q.s));
     if (a.key !== b.key) bad.push(`shape ${a.key}, should be ${b.key}`);
@@ -157,7 +185,7 @@ function lab() {
       if (c.y > low + 0.004 && !a.chips.some((q) => q !== c && Math.hypot(q.x - c.x, q.z - c.z) < 0.05 && Math.abs(c.y - q.y - (CHIP_H + 0.002) * c.s) < 0.004)) bad.push(`chip ${c.v} floats at ${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)}`);
       if ((c.y <= low + 0.004) !== c.foot) bad.push(`shade under chip ${c.v}`);
       const twin = a.chips.find((q) => q !== c && Math.hypot(q.x - c.x, q.z - c.z) < 0.3 * c.s && Math.abs(c.y - q.y) < CHIP_H * 0.6 * c.s);
-      if (twin) bad.push(`two chips in one place at ${c.x.toFixed(2)},${c.z.toFixed(2)} (${c.pile} ${twin.pile})`);
+      if (twin) bad.push(`two chips in one place (${a.key}) at ${c.x.toFixed(2)},${c.z.toFixed(2)} (${c.pile} ${twin.pile})`);
       if (!b.chips.some((q) => Math.hypot(q.x - c.x, q.z - c.z) < 1.5 && Math.abs(q.s - c.s) < 0.001)) bad.push(`chip ${c.v} far from any pile`);
     }
     for (const [x, y] of [[b, a], [a, b]]) for (const d of x.discs) if (d.shown && !y.discs.some((q) => q.shown && q.what === d.what && off(d, q) < 0.001 && Math.abs(d.r - q.r) < 0.001)) bad.push(`${d.what} ${x === a ? "left over or in the wrong place" : "missing"}`);
@@ -186,7 +214,7 @@ async function play(k, size, seats, seed, hands, style) {
   await page.evaluate(async (s) => { window.scene = await window.build(document.querySelector("canvas"), s); }, box);
   if (BREAKS[process.env.BREAK]) await page.evaluate((f) => { window.BREAK = (0, eval)(f); }, BREAKS[process.env.BREAK]);
   const t = P.createTable({ settings: { smallBlind: 5, turnTime: 0, minBuy: 200, maxBuy: 10000 } });
-  let clock = 1e6, next = seats, you = "p0", sent = null, stops = 0, faults = [], trail = [], views = 0, seen = {};
+  let held = 0, base = null, clock = 1e6, next = seats, you = "p0", sent = null, stops = 0, faults = [], trail = [], views = 0, seen = {};
   for (let i = 0; i < seats; i++) P.addPlayer(t, "p" + i, seats === 2 ? i * 4 : i, pick([200, 400, 1000, 1000, 2500]));
   const ctx = () => ({ now: clock, deck: () => { const d = [...DECK]; for (let i = 51; i > 0; i--) { const j = rng() * (i + 1) | 0; [d[i], d[j]] = [d[j], d[i]]; } return { cards: d, proof: null }; } });
   const dt = style === "slow" ? 100 : 1000 / 60;
@@ -194,12 +222,13 @@ async function play(k, size, seats, seed, hands, style) {
   const run = async (ms) => note(await page.evaluate(([ms, dt]) => window.lab.run(ms, dt), [ms, dt]), "in flight");
   const send = async (v) => {
     if (leaps(sent, v)) await page.evaluate(() => window.lab.leap());
-    await page.evaluate(([v, you]) => window.scene.sync(v, you), [v, you]); sent = v; views++;
+    if (!base || base.you !== you || base.v.hand !== v.hand || v.phase === "wait") base = { v, you };
+    const late = await page.evaluate(([v, you]) => { window.lab.give(v, you); return window.lab.reasons.splice(0); }, [v, you]); sent = v; views++; if (process.env.CUTS) for (const f of late) console.log("   0x cut", style, f, "|", trail.slice(-4).join(" > "));
   };
   const compare = async (what) => {
     note(await page.evaluate(() => window.lab.settle()), "coming to rest");
     if (process.env.BREAK === "left") await page.evaluate(() => { const p = window.scene.pieces, s = window.scene; s.pieces = () => { const r = p(); r.cards.push({ ...r.cards[0], key: "b:9" }); return r; }; });
-    note(await page.evaluate(([v, you, s]) => window.same(v, you, s), [sent, you, box]), "at rest, " + what);
+    note(await page.evaluate(([v, you, s, b]) => window.same(v, you, s, b), [sent, you, box, base.v]), "at rest, " + what);
     if (process.env.BREAK === "idle") await page.evaluate(() => window.requestAnimationFrame(() => {}));
     note(await page.evaluate(() => window.quiet()), "idle"); stops++;
   };
@@ -208,12 +237,13 @@ async function play(k, size, seats, seed, hands, style) {
     let did = "", wait = 0;
     if (t.phase === "bet") {
       const c = P.choices(t, t.turn.id), x = rng(), bold = rng() < 0.3;
-      wait = 150 + rng() * 900;
+      wait = style === "quick" ? 30 + rng() * 150 : 150 + rng() * 900;
       if (c.canRaise && x < 0.25) { P.act(t, t.turn.id, { move: "raise", to: bold ? c.max : Math.min(c.max, c.min + 5 * (rng() * 20 | 0)) }, ctx()); did = bold ? "all in" : "raise"; }
       else if (c.check) { P.act(t, t.turn.id, { move: "check" }, ctx()); did = "check"; }
       else if (x < 0.5) { P.act(t, t.turn.id, { move: "fold" }, ctx()); did = "fold"; } else { P.act(t, t.turn.id, { move: "call" }, ctx()); did = "call"; }
     } else { const due = P.nextDeadline(t); if (due !== null) { wait = Math.max(0, due - clock); clock = Math.max(clock, due); } did = "tick"; }
-    if (style === "server" || style === "twice" || style === "slow" || style === "stall") {
+    if (style === "flood") { if (held > 0) held--; else { await run(wait); if (rng() < 0.12) { held = 4 + rng() * 12 | 0; await page.evaluate((ms) => window.lab.hold(ms), 2000 + rng() * 7000); trail.push("held up"); } } }
+    if (style === "quick" || style === "server" || style === "twice" || style === "slow" || style === "stall") {
       if (style === "stall" && rng() < 0.3 && wait > 100) { const cut = Math.min(wait, rng() * 400); await run(cut); await page.evaluate(() => window.lab.hold(500)); await run(Math.max(17, wait - cut - 500)); } else if (wait) await run(wait);
     }
     if (did === "tick") P.tick(t, ctx());
@@ -239,26 +269,26 @@ async function play(k, size, seats, seed, hands, style) {
       const a = await page.evaluate(() => window.scene.pieces()); await page.evaluate(([v, you]) => window.scene.sync(v, you), [v, you]); const b = await page.evaluate(() => window.scene.pieces());
       if (JSON.stringify([a.cards, a.chips]) !== JSON.stringify([b.cards, b.chips])) note(["the same view in mid-motion changed what was under way"], "twice");
     }
-    if (style === "burst") await run(rng() < 0.6 ? rng() * 60 : rng() * 900);
-    const x = rng();
+    if (style === "burst" && rng() < 0.75) await run(rng() < 0.6 ? rng() * 60 : rng() * 900);
+    const x = held ? 1 : rng();
     if (x < 0.03) { // the browser's bar comes or goes, or the phone is turned, while things move
       await run(80 + rng() * 300);
       if (rng() < 0.5) { const [base] = Object.values(SIZES).filter((s) => s[0] === box[0]); box = [...base]; if (rng() < 0.7) box[1] -= 56; } else { const s = SIZES[pick(Object.keys(SIZES))]; box = [...s]; await page.evaluate(() => window.lab.leap()); }
-      trail.push("resize " + box.slice(0, 2)); await page.evaluate((s) => window.scene.resize(...s), box); await page.evaluate(() => { if (!window.scene.pieces().cards.some((c) => c.legs) && !window.scene.pieces().chips.some((c) => c.legs)) window.lab.leap(); });
+      trail.push("resize " + box.slice(0, 2)); await page.evaluate(() => window.lab.moved()); await page.evaluate((s) => window.scene.resize(...s), box); await page.evaluate(() => { if (!window.scene.pieces().cards.some((c) => c.legs) && !window.scene.pieces().chips.some((c) => c.legs)) window.lab.leap(); });
     } else if (x < 0.05) { // the tab is hidden for some seconds
       await run(rng() * 300); trail.push("hidden");
       await page.evaluate((ms) => { window.lab.leap(); Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); window.lab.hold(ms); Object.defineProperty(document, "hidden", { value: false, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, 1000 + rng() * 4000);
       await run(100);
     }
-    if (rng() < (style === "burst" ? 0.18 : 0.07)) { await page.evaluate(() => 0); await compare(style); await page.evaluate(() => 0); }
+    if (!held && rng() < (style === "burst" ? 0.18 : 0.07)) { await page.evaluate(() => 0); await compare(style); await page.evaluate(() => 0); }
     if (faults.length > 400) break;
   }
   await compare("the end");
-  const frames = await page.evaluate(() => window.lab.frames());
+  const frames = await page.evaluate(() => window.lab.frames()), [cut, crowded] = await page.evaluate(() => window.lab.cuts());
   if (errors.length) faults.push(...new Set(errors));
   if (process.env.ALL) for (const f of faults) console.log(f);
   const kinds = new Map(); for (const f of faults) { const key = f.split("   [")[0].split(" {")[0].replace(/-?\d+(\.\d+)?/g, "#").replace(/=\w+/g, ""); const e = kinds.get(key) ?? [0, f]; e[0]++; kinds.set(key, e); }
-  console.log(`${size} ${seats} seats, ${style}, seed ${seed}: ${t.hand - 1} hands, ${views} views, ${stops} stops compared, ${frames} frames measured (${Object.keys(seen).join(" ")}): ${faults.length ? faults.length + " FAULTS" : "all right"}`);
+  console.log(`${size} ${seats} seats, ${style}, seed ${seed}: ${t.hand - 1} hands, ${views} views, ${stops} stops compared, ${frames} frames measured, skipped ahead ${cut}x, ${crowded}x for two views between pictures (${Object.keys(seen).join(" ")}): ${faults.length ? faults.length + " FAULTS" : "all right"}`);
   for (const [n, f] of [...kinds.values()].sort((a, b) => b[0] - a[0]).slice(0, 14)) console.log(`   ${n}x ${f}`);
   await page.context().close();
   return faults.length;

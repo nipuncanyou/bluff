@@ -212,6 +212,14 @@ function clock(deadline, total, cls = "clock") {
 const turnMs = () => (game().settings?.turnTime || 30) * 1000;
 /** Cards still in the air are not talked about yet. */
 const settled = () => !table?.landed || [...game().board, ...(me()?.cards ?? [])].every((c) => !c || table.landed(c) !== false);
+/** Hands are named, and winners told, once the cards they are made of have been turned up. */
+const turned = (list) => !table?.landed || list.every((c) => !c || table.landed(c) !== false);
+let opened = 0;
+function allOpen() {
+  const g = game();
+  if (opened !== g.hand && turned([...g.board, ...g.players.flatMap((p) => (p.shown && inHand(p) && p.cards) || [])])) opened = g.hand;
+  return opened === g.hand;
+}
 /** Your best hand, named once the cards it is made of lie on the table. */
 let named = { hand: 0, text: "" };
 function handName() {
@@ -237,12 +245,12 @@ function lastWord(p) {
 }
 function labels() {
   const g = game(), list = [], paying = g.phase === "pay", won = new Map();
-  if (paying) for (const r of g.results ?? []) for (const w of r.winners) won.set(w.id, (won.get(w.id) ?? 0) + w.amount);
+  if (paying && allOpen()) for (const r of g.results ?? []) for (const w of r.winners) won.set(w.id, (won.get(w.id) ?? 0) + w.amount);
   for (const p of g.players) {
     const s = seat(p.id), mine = p.id === S.you, turn = g.turn?.id === p.id, up = won.get(p.id);
     if (!mine) {
       const talk = S.says.get(p.id)?.text;
-      const hand = p.shown && p.handName && inHand(p) && (g.phase === "showdown" || paying) ? handText(p.handName) : null;
+      const hand = p.shown && p.handName && inHand(p) && (g.phase === "showdown" || paying) && turned([...g.board, ...(p.cards ?? [])]) ? handText(p.handName) : null;
       const under = talk ?? (up ? `+${money(up)}` : hand ? hand : p.state === "folded" && g.phase !== "wait" ? "Folded" : p.state === "allin" ? "All in" : p.sittingOut ? "Sitting out" : s && !s.online ? "Away" : p.chips === 0 && !inHand(p) ? "No chips" : stack(p.chips));
       list.push(h("div", { key: "n" + p.id, class: "tag" + (up ? " won" : turn ? " now" : p.state === "folded" || p.state === "out" || p.state === "waiting" || p.sittingOut ? " off" : ""), "data-at": p.id, "data-kind": "tag" },
         s?.photo ? h("img", { key: s.photo, class: "face", src: `/photo/${S.room.id}/${s.photo}`, alt: "" }) : null,
@@ -267,7 +275,7 @@ const wentBack = (g) => (g.returned && (g.phase !== "pay" || g.results?.some((r)
 
 function result() {
   const g = game();
-  if (g.phase !== "pay" || !g.results?.length) return null;
+  if (g.phase !== "pay" || !g.results?.length || !allOpen()) return null;
   // The same people winning every pot is one win, not three.
   const by = g.results.map((r) => ({ ...r, who: r.winners.map((w) => w.id).join() }));
   const same = by.every((r) => r.who === by[0].who);
@@ -575,7 +583,7 @@ function place() {
     else if (kind === "bet") { at = table.whereBet(id); order = id === S.you ? 1 : 3; }
     else if (kind === "hand") { at = table.where(id); order = 0; }
     // Your hand is named right under your cards. When the camera leans in and they touch by a few pixels, it stays there.
-    return { el, at, order, w, h2, stay: kind === "hand" && !low() };
+    return { el, at, order, w, h2, stay: (kind === "hand" && !low()) || at?.moving };
   }).sort((p, q) => p.order - q.order);
   for (const { el, at, w, h2, stay } of want) {
     el.style.setProperty("visibility", at ? "visible" : "hidden");
