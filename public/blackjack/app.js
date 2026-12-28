@@ -34,7 +34,7 @@ const dealerId = () => game()?.dealerId ?? null;
 const dealing = () => !!S.you && dealerId() === S.you;
 const dealerName = () => (dealerId() ? seat(dealerId())?.name ?? "The dealer" : "The dealer");
 /** The most this player can still put down. */
-const most = (p) => Math.max(0, Math.min(p.chips, rules().maxBet, game().coverLeft ?? Infinity));
+const most = (p) => (Number.isFinite(can().bet) ? can().bet : Math.max(0, Math.min(p.chips, rules().maxBet, game().coverLeft ?? Infinity)));
 const STEPS = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000];
 /** A few buy-ins inside the table's limits, with a sensible one to start on. */
 function amounts() {
@@ -216,6 +216,11 @@ function result() {
   const g = game(), p = me();
   if (g.phase !== "pay" || !(S.flat || scene?.results)) return null;
   let big, net, kind = null;
+  if (g.voided) {
+    // The hand was called off: every bet went back.
+    if (!dealing() && !p?.hands.length) return null;
+    return h("div", { key: "void" + g.round, class: "shout void" }, h("strong", null, "Hand called off"), h("span", null, "Bets returned"));
+  }
   if (dealing()) {
     if (!g.players.some((x) => x.hands.length)) return null;
     net = -g.players.reduce((n, x) => n + x.hands.reduce((m, y) => m + y.paid - y.bet, 0), 0);
@@ -267,7 +272,7 @@ function dock() {
     if (S.room.seats.length >= 6) return [h("p", { class: "line", key: "l" }, "The table is full. You are watching.")];
     return [sitForm()];
   }
-  const own = S.says.get(S.you)?.text, staked = p.hands.reduce((n, x) => n + x.bet, 0) || p.bet, turnMs = r.turnTime ? r.turnTime * 1000 : 1e9, up = p.chips - (p.bought ?? p.chips);
+  const own = S.says.get(S.you)?.text, staked = p.hands.reduce((n, x) => n + x.bet, 0) || p.bet, turnMs = r.turnTime ? r.turnTime * 1000 : 1e9, up = p.chips + (p.out ?? 0) - (p.bought ?? p.chips);
   const head = (text, total, hot) => h("div", { key: "head", class: "head" + (hot ? " mine" : "") }, h("strong", null, text),
     h("span", { class: "bank" }, own ? h("em", null, own) : dealing() ? [up ? h("i", { class: "roomy" }, up > 0 ? `Up ${money(up)}` : `Down ${money(-up)}`) : null, "Bank "] : staked ? h("i", { class: "staked" }, "Bet ", h("b", null, money(staked))) : null, h("b", null, money(p.chips)), dealing() ? null : " chips"), clock(g.deadline, total));
   const body = (...kids) => h("div", { key: "body", class: "body" }, kids);
@@ -318,10 +323,10 @@ const menuHead = (title) => h("div", { class: "menuhead" }, h("h2", null, title)
 function menu() {
   const g = game(), host = S.room.hostId === S.you, p = me(), s = p && seat(S.you), did = dealerId();
   const live2 = g.phase === "pay" || g.phase === "bet";
-  const rows = g.players.map((x) => ({ ...x, net: x.chips - (x.bought ?? 1000 * (1 + (x.refills ?? 0))) + (live2 ? 0 : x.hands.reduce((n, y) => n + y.bet, 0)) })).sort((a, b) => b.net - a.net);
+  const rows = g.players.map((x) => ({ ...x, net: x.chips + (x.out ?? 0) - (x.bought ?? 1000 * (1 + (x.refills ?? 0))) + (live2 ? 0 : x.hands.reduce((n, y) => n + y.bet, 0)) })).sort((a, b) => b.net - a.net);
   const n = decks();
   return h("aside", { key: "menu", class: "menu" }, menuHead("Table"),
-    h("ol", null, rows.map((x) => h("li", { key: x.id }, h("b", null, seat(x.id)?.name ?? "", x.id === did ? h("i", null, " deals") : null), h("span", null, x.net > 0 ? `Up ${money(x.net)}` : x.net < 0 ? `Down ${money(-x.net)}` : "Even"), host && x.id !== S.you ? sure("k" + x.id, "Remove", () => send({ t: "kick", id: x.id }), "text") : null))),
+    h("ol", null, rows.map((x) => h("li", { key: x.id }, h("b", null, seat(x.id)?.name ?? x.name ?? "", x.id === did ? h("i", null, " deals") : null), h("span", null, x.net > 0 ? `Up ${money(x.net)}` : x.net < 0 ? `Down ${money(-x.net)}` : "Even"), host && x.id !== S.you ? sure("k" + x.id, "Remove", () => send({ t: "kick", id: x.id }), "text") : null))),
     btn(S.copied ? "Link copied" : "Copy link", copy, "line"),
     g.settings ? btn(host ? "Table setup" : "Table rules", () => open("setup"), "line") : null,
     g.fair ? btn("Check the shuffle", () => open("fair"), "line") : null,
@@ -355,6 +360,7 @@ function setup() {
     row("Buy more chips when out", host ? picks([true, false], r.rebuy, (v) => tune("rebuy", v), yes, "Buy more chips when out") : say2(yes(r.rebuy))),
     row("Turn time", host ? picks([15, 25, 40, 0], r.turnTime, (v) => tune("turnTime", v), time, "Turn time") : say2(r.turnTime ? `${r.turnTime} seconds` : "No limit")),
     row("Players can deal", host ? picks([true, false], r.playerDealer, (v) => tune("playerDealer", v), yes, "Players can deal") : say2(yes(r.playerDealer))),
+    game().decks && game().decks !== r.decks ? h("p", { class: "lead", key: "later" }, `This shoe has ${game().decks} decks. ${r.decks} decks start with the next shoe.`) : null,
     h("p", null, host ? "Changes start with the next hand. When the time for a turn runs out, that player stands." : "Only the host can change these. Changes start with the next hand. When the time for a turn runs out, that player stands."));
 }
 
@@ -391,7 +397,7 @@ function strip() {
 }
 
 function view() {
-  if (!roomId) return [h("main", { key: "home", class: "home" }, h("h1", null, "BLACKJACK"), h("div", { class: "homedock" }, h("p", null, "Beat the dealer with your friends at one table."), btn(S.creating ? "Creating" : "Create a table", create, "solid big", { disabled: S.creating }), h("small", null, "1 to 6 players. Play chips, no sign-up."))), note()];
+  if (!roomId) return [h("main", { key: "home", class: "home" }, h("h1", null, "BLACKJACK"), h("div", { class: "homedock" }, h("p", null, "Beat the dealer with your friends at one table."), btn(S.creating ? "Creating" : "Create a table", create, "solid big", { disabled: S.creating }), h("small", null, "1 to 6 players. Play chips, no sign-up."), h("a", { class: "games", href: "/" }, "All games"))), note()];
   if (S.gone) return [h("main", { key: "gone", class: "gone" }, h("h1", null, "This table is gone"), h("p", null, "Tables close after a day without players."), btn("Create a table", create, "solid big")), note()];
   if (!S.room) return [h("main", { key: "wait", class: "gone" }, h("p", null, S.conn === "lost" ? "Cannot reach the table. Trying again." : "Opening the table"))];
   return [

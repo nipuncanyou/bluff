@@ -26,8 +26,8 @@ const ended = (cards = ORDER) => ({ fair: { seal: SEAL3, shoeNo: 3, last: { shoe
 function room(n, g = {}, o = {}) {
   const r = { id: "fixture1", hostId: "p0", youId: "p0", seats: NAMES.slice(0, n).map((name, i) => ({ id: "p" + i, name, bot: false, online: true, photo: null })), chat: [], log: [],
     game: { phase: "play", round: 3, turn: { id: "p0", h: 0 }, deadline: Date.now() + 20000, dealer: ["9H2", null], can: { ...no, hit: true, stand: true, double: true },
-      players: NAMES.slice(0, n).map((_, i) => ({ id: "p" + i, spot: i, chips: 1200 + i * 135, refills: 0, bought: 1000, bet: HANDS[i].bet, last: 50, hands: [HANDS[i]] })),
-      settings: SET, decks: 4, shoe: { left: 143, total: 208 }, shuffled: false, dealerId: null, coverLeft: null, fair: { seal: SEAL3, shoeNo: 3, last: null }, ...g }, ...o };
+      players: NAMES.slice(0, n).map((_, i) => ({ id: "p" + i, spot: i, chips: 1200 + i * 135, refills: 0, bought: 1000, out: 0, gone: false, bet: HANDS[i].bet, last: 50, hands: [HANDS[i]] })),
+      settings: SET, decks: 4, shoe: { left: 143, total: 208 }, shuffled: false, voided: false, dealerId: null, coverLeft: null, fair: { seal: SEAL3, shoeNo: 3, last: null }, ...g }, ...o };
   if (o.old) { for (const key of ["settings", "decks", "shoe", "dealerId", "coverLeft", "fair"]) delete r.game[key]; for (const p of r.game.players) delete p.bought; delete r.old; }
   return r;
 }
@@ -53,6 +53,8 @@ const SCENES = {
   win: { steps: [room(6), pay(6)] },
   blackjack: { steps: [room(2), pay(2, H("AS KH", 260, { result: "blackjack", paid: 650, d: 2 }))] },
   lose: { steps: [room(3), pay(3, H("KS 6H", 260, { result: "lose", paid: 0 }), { dealer: ["9H2", "10S2"] })] },
+  voided: { steps: [room(3), edit(pay(3, null, { voided: true }), (r) => r.game.players.forEach((x) => { x.hands = x.hands.map((y) => ({ ...y, result: "push", paid: y.bet })); }))] },
+  nextShoe: { steps: [bet(3, { settings: { ...SET, decks: 6 } })], act: menu("Table setup"), wants: /6 decks start with the next shoe/ },
   push: { steps: [room(3), pay(3, H("KS 7H", 260, { result: "push", paid: 260 }))] },
   broke: { steps: [edit(bet(3, { can: { ...no, rebuy: true } }), (r) => Object.assign(r.game.players[0], { chips: 0, bet: 0 }))] },
   brokeShut: { steps: [edit(bet(3, { settings: { ...SET, rebuy: false } }), (r) => Object.assign(r.game.players[0], { chips: 0, bet: 0 }))] },
