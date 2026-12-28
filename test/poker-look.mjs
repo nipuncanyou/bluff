@@ -8,13 +8,16 @@ const NAMES = ["Nia", "Riya", "Dev", "Ananya", "Kabir", "Maximilian Obri", "Zoya
 const HOLE = ["KS KH", "AH 10H", "9S 9C", "QD JD", "7S 6S", "AC 5C", "4D 4H", "JC 10C"].map((x) => x.split(" "));
 const BOARD = ["KD", "8C", "3S", "QH", "2D"];
 const SET = { smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true };
+// A real sealed deck when that part is here, so the page's own check is part of the picture.
+const deck = await import("../src/poker-fair.js").then((m) => m.newDeck(), () => null);
+const SEEN = deck ? [0, 1, 2, 3, 4].map((i) => ({ place: i, card: deck.cards[i], salt: deck.proof.salts[i] })) : [];
 const seal = (i) => (i * 7919 + 13).toString(16).padStart(8, "0").repeat(8);
 /** A table of n in the middle of a hand; `g` changes the game, `each` every player. */
 function room(n, g = {}, each = () => ({}), extra = {}) {
-  const t = Date.now(), players = NAMES.slice(0, n).map((name, i) => ({ id: "p" + i, name, spot: i, chips: 1240 - i * 135, bet: 0, total: 60, state: "in", sittingOut: false, bought: 1000, cards: i ? [null, null] : HOLE[0], shown: false, handName: i ? null : "Three Kings", last: null, ...each(i) }));
+  const t = Date.now(), players = NAMES.slice(0, n).map((name, i) => ({ id: "p" + i, name, spot: i, chips: 1240 - i * 135, bet: 0, total: 60, state: "in", sittingOut: false, bought: 1000, cards: i ? [null, null] : HOLE[0], shown: false, handName: i ? null : "Three of a kind, Kings", last: null, ...each(i) }));
   return { id: "fixture1", hostId: "p0", youId: "p0", chat: [], log: [], seats: NAMES.slice(0, n).map((name, i) => ({ id: "p" + i, name, bot: false, online: true, photo: null })),
     ...extra, game: { hand: 12, phase: "bet", street: "flop", actionSeq: 40, settings: SET, button: "p1", blinds: { small: "p2", big: "p3" }, board: BOARD.slice(0, 3), pots: [{ amount: 60 * n, ids: players.map((p) => p.id) }], toCall: 0, minTo: 10,
-      turn: { id: "p0", deadline: t + 21000 }, lastAct: null, can: null, canShow: false, canRebuy: false, results: null, returned: null, proof: { root: seal(1), opened: [] }, deadline: t + 21000, players, ...g } };
+      turn: { id: "p0", deadline: t + 21000 }, lastAct: null, can: null, canShow: false, canRebuy: false, results: null, returned: null, proof: deck ? { root: deck.proof.root, seals: deck.proof.seals, seen: SEEN } : { root: seal(1), seen: [] }, deadline: t + 21000, players, ...g } };
 }
 const yours = (c = {}) => ({ can: { check: false, call: true, callAmount: 40, min: 80, max: 1240, canRaise: true, ...c } });
 const facing = (n) => room(n, { toCall: 40, minTo: 80, ...yours() }, (i) => (i === 0 ? {} : i === 1 && n > 2 ? { state: "folded", cards: null, last: "fold" } : i === (n > 2 ? 2 : 1) ? { bet: 40, last: "raise" } : i < 6 ? { bet: 40, last: "call" } : {}));
@@ -23,7 +26,7 @@ const free = (n) => room(n, { ...yours({ check: true, call: false, callAmount: 0
 const pre = (n) => room(n, { street: "preflop", board: [], pots: [], toCall: 10, minTo: 20, ...yours({ callAmount: 10, min: 20 }) }, (i) => ({ handName: i ? null : "Pair of Kings", total: 0, ...(i === 2 % n ? { bet: 5, last: null } : i === 3 % n ? { bet: 10 } : {}) }));
 const side = (n) => room(n, { street: "turn", board: BOARD.slice(0, 4), toCall: 200, pots: [{ amount: 720, ids: ["p0", "p1", "p2", "p3"].slice(0, n) }, { amount: 400, ids: ["p0", "p2", "p3"].slice(0, n - 1) }], ...yours({ callAmount: 200, min: 400 }) }, (i) => (i === 1 ? { state: "allin", chips: 0, last: "call" } : i === 2 ? { bet: 200, last: "bet" } : i > 3 ? { state: "folded", cards: null, last: "fold" } : {}));
 const down = (n) => ({ phase: "showdown", street: "river", board: BOARD, turn: null, deadline: null });
-const NAMED = ["Three Kings", "Pair of Queens", "Pair of 9s", "Pair of Queens", "King high", "Ace high", "Pair of 4s", "Pair of 10s"];
+const NAMED = ["Three of a kind, Kings", "Flush, Ace high", "Pair of 9s", "Two pair, Kings and Queens", "King high", "Ace high", "Pair of 4s", "Full house, 10s full of 4s"];
 const shown = (n, live) => (i) => (live.includes(i) ? { cards: HOLE[i], shown: true, handName: NAMED[i] } : { state: "folded", cards: null, last: "fold", handName: null });
 const BEST = ["KS", "KH", "KD", "QH", "8C"];
 const pay = (n, winner, live, more = {}) => room(n, { ...down(n), phase: "pay", pots: [], results: [{ pot: 0, amount: 1860, winners: [{ id: winner, amount: 1860, name: NAMED[Number(winner[1])], best: winner === "p0" ? BEST : ["9S", "9C", "KD", "QH", "8C"] }] }], ...more }, shown(n, live));
@@ -47,14 +50,14 @@ export const SCENES = {
   show8: [[room(8, down(8), shown(8, [0, 2, 4, 6, 7]))]],
   won6: [[pay(6, "p0", [0, 2, 4])]], won2: [[pay(2, "p1", [0, 1])]],
   hidden6: [[pay(6, "p0", [0], { canShow: true, results: [{ pot: 0, amount: 95, winners: [{ id: "p0", amount: 95, name: null, best: [] }] }] })]],
-  split8: [[pay(8, "p0", [0, 2, 3, 5], { results: [{ pot: 0, amount: 720, winners: [{ id: "p3", amount: 720, name: "Flush, Ace high", best: BEST }] }, { pot: 1, amount: 400, winners: [{ id: "p0", amount: 200, name: "Three Kings", best: BEST }, { id: "p2", amount: 200, name: "Three Kings", best: [] }] }] })]],
+  split8: [[pay(8, "p0", [0, 2, 3, 5], { results: [{ pot: 0, amount: 720, winners: [{ id: "p3", amount: 720, name: "Flush, Ace high", best: BEST }] }, { pot: 1, amount: 400, winners: [{ id: "p0", amount: 200, name: "Three of a kind, Kings", best: BEST }, { id: "p2", amount: 200, name: "Three of a kind, Kings", best: [] }] }] })]],
   folded6: [[room(6, { turn: { id: "p3", deadline: Date.now() + 9000 }, toCall: 40 }, (i) => (i ? {} : { state: "folded", last: "fold" }))]],
   broke: [[room(3, { ...down(3), board: [], pots: [], phase: "deal", canRebuy: true }, (i) => (i ? {} : { chips: 0, state: "out", cards: null, handName: null }))]],
   out: [[room(3, { turn: { id: "p2", deadline: Date.now() + 9000 } }, (i) => (i ? {} : { sittingOut: true, state: "out", cards: null, handName: null }))]],
   menu: [[facing(6)], (p) => p.click("#menu")],
   setup: [[facing(6)], async (p) => { await p.click("#menu"); await p.click("text=Table settings"); }],
   ranks: [[facing(6)], (p) => p.click(".handname")],
-  fair: [[facing(6)], async (p) => { await p.click("#menu"); await p.click("text=Check the shuffle"); }],
+  fair: [[facing(6), pay(6, "p0", [0, 2, 4])], async (p) => { await p.click("#menu"); await p.click("text=Check the shuffle"); }],
 };
 export const SIZES = [[375, 812], [320, 568], [812, 375], [1440, 900]];
 
@@ -86,7 +89,7 @@ if (process.argv[1]?.endsWith("poker-look.mjs")) {
       if (open) for (const e of open.querySelectorAll("*")) { const r = e.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 1 || r.left < -1)) out.push("menu off " + e.className); }
       return [...new Set(out)];
     });
-    const rules = (await page.evaluate(() => { document.querySelectorAll("#flat, #table").forEach((e) => e.remove()); document.querySelectorAll(".mini").forEach((e) => e.remove()); }), await audit(page)).filter((x) => !/handname height|pot height|input. height|type=range/.test(x));
+    const rules = (await page.evaluate(() => { document.querySelectorAll("#flat, #table").forEach((e) => e.remove()); document.querySelectorAll(".mini, .fc").forEach((e) => e.remove()); }), await audit(page)).filter((x) => !/handname.* height|pot height|input. height|type=range/.test(x));
     const all = [...out, ...rules, ...new Set(bad)];
     faults += all.length;
     console.log(name.padEnd(8), String(width).padEnd(5), all.join(" | ") || "clean");

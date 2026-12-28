@@ -35,8 +35,8 @@ export function createFlat(root, { onFrame, sound }) {
     const tall = w < H * 1.15;
     if (!tall) { const most = H * 1.95; if (w > most) { x += (w - most) / 2; w = most; } }
     const u = clamp(0.8, tall ? Math.min(w / 375, H / 480) : Math.min(w / 760, H / 420), 1.7);
-    const tagH = 40, seatCard = Math.round(clamp(28, 38 * u, 64)), board = Math.round(clamp(54, Math.min(tall ? 74 * u : 82 * u, (w - 40) / 5 / 0.72), 132)), mine = Math.round(clamp(72, (tall ? 100 : 92) * u, 148));
-    const bw = clamp(84, w * (tall ? 0.27 : 0.16), 150), block = seatCard + tagH - 8, bet = 22;
+    const tagH = 38, seatCard = Math.round(clamp(28, 38 * u, 64)), board = Math.round(clamp(54, Math.min(tall ? 74 * u : 82 * u, (w - 40) / 5 / 0.72), 132)), mine = Math.round(clamp(72, (tall ? 112 : 96) * u, 156));
+    const bw = clamp(84, w * (tall ? 0.27 : 0.16), 150), block = seatCard + tagH, bet = 22;
     seats = new Map();
     const low = y + H - mine - 8, mid = x + w / 2;
     // Rows of a tall table: the top seats, the seats above the board, the board, the seats beside your own cards.
@@ -48,13 +48,14 @@ export function createFlat(root, { onFrame, sound }) {
       let sx, top, up;
       if (tall) { const [px, r] = TALL[TALL_BY[others.length][i]]; sx = x + bw / 2 + px * (w - bw); top = rows[r]; up = r === 2; if (r === 0 && px !== 0.5 && others.length === 7 && H > 480) top += 14; }
       else { const [px, py] = WIDE_BY[others.length][i]; sx = x + bw / 2 + px * (w - bw); top = y + 2 + py * (H - block - 8); up = py > 0.7; }
-      const cy = top + seatCard - 8 + tagH / 2;
+      const cy = top + seatCard + tagH / 2;
       const side = sx < mid - w * 0.2 ? -1 : sx > mid + w * 0.2 ? 1 : 0;
       const b = tall ? { x: sx, y: up ? top - bet / 2 - 2 : top + block + bet / 2 + 1 }
         : up ? { x: sx, y: top - bet / 2 - 2 } : side && WIDE_BY[others.length][i][1] > 0.3 ? { x: sx - side * (bw / 2 + 44), y: cy } : { x: sx, y: top + block + bet / 2 + 3 };
       seats.set(p.id, { x: sx, y: cy, edge: side < 0 ? "left" : side > 0 ? "right" : "top", card: seatCard, cardY: top + seatCard / 2, bet: b, side });
     });
-    if (order[0]) seats.set(order[0].id, { x: mid, y: low - 14, edge: "bottom", card: mine, cardY: low + mine / 2 + 4, me: true, bet: { x: mid, y: low - 40 } });
+    if (order[0] && order[0].id !== you) seats.set(order[0].id, { x: mid, y: y + H - tagH / 2, edge: "bottom", card: seatCard, cardY: y + H - tagH - seatCard / 2, side: 0, bet: { x: mid, y: y + H - block - 14 } });
+    else if (order[0]) seats.set(order[0].id, { x: mid, y: low - 14, edge: "bottom", card: mine, cardY: low + mine / 2 + 4, me: true, bet: { x: mid, y: low - 40 } });
     const inset = tall ? 0.1 * w : 0.06 * w;
     G = { board, boardY, mid, tall, mine, oval: { x: x + inset * (tall ? 0.5 : 0.7), y: y + (tall ? 18 : 22), w: w - inset * (tall ? 1 : 1.4), h: H - (tall ? 24 : 34) } };
   }
