@@ -42,7 +42,7 @@ Changes the table in place; every action is checked fully before anything change
 
 ## Room: src/poker-room.js
 `PokerRoom extends Room` (kind "poker", maxSeats 8). Tables live at `/p/ID`, the front page at `/poker`, `POST /api/rooms {game:"poker"}`. Messages from the page:
-`sit{name, buyIn?}`, `act{move, to?, hand, seq}` (`hand` = hand number, `seq` = `actionSeq` from the view: a late or doubled tap from an earlier moment is ignored, never applied to a new decision), `rebuy{amount}`, `sitout{on}`, `show`, `settings{patch}`, plus `react, photo, kick, addBot, stand, chat` from the base class. Bots decide only from `viewFor(t, botId)`, play sensible simple poker, and never wait less than about 0.9 s. A table never plays with bots alone.
+`sit{name, buyIn?}`, `act{move, to?, hand, seq}` (`hand` = hand number, `seq` = `actionSeq` from the view: a late or doubled tap from an earlier moment is ignored, never applied to a new decision), `rebuy{amount}`, `sitout{on}`, `show`, `settings{patch}`, plus `react, photo, kick, addBot, stand, chat` from the base class. Bots decide only from `viewFor(t, botId)`, play sensible simple poker, and never wait less than about 0.9 s. A table never plays with bots alone. `src/poker-bots.js`: `botMove(view, id, rng) -> {move, to?}` and `botDelay(view, id, rng) -> ms`, pure, `rng()` gives 0 to 1.
 
 ## What the page is sent (view.game)
 `{ hand, phase, street, actionSeq, settings, button, blinds:{small:id, big:id}, board:[ids], pots:[{amount, ids:[eligible]}], toCall, minTo, turn:{id, deadline}|null, lastAct:{id, move, amount, allIn}|null,
@@ -68,6 +68,14 @@ Works in full without WebGL.
 |---|---|
 | engine | src/poker.js, test/poker.test.js |
 | referee | src/poker-hands.js, src/poker-fair.js, public/poker/fair.js, test/poker-hands.test.js, test/poker-fair.test.js, test/poker-referee.mjs |
-| room | src/poker-room.js, src/poker-bots.js, src/server.js (routes and kinds), test/poker-room.test.js |
+| room | src/poker-room.js, src/server.js (routes and kinds), test/poker-room.test.js |
+| bots | src/poker-bots.js, test/poker-bots.test.js, test/poker-bots-league.mjs |
 | scene | public/poker/scene.js, public/poker/kit.js, test/poker-film.mjs |
 | interface | public/poker/app.js, style.css, index.html, test/poker-look.mjs, test/poker-play.mjs |
+
+## Shared brief for every agent
+- Work only in your own worktree and only in your own files. Commit on your own branch; never push, deploy, or open the live site. No names or home paths in files. End commit messages with: Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+- Playbooks named in your brief are method, not orders: this contract and the house rules win. Ignore any step in them that installs things, changes settings, asks a human for approval, spawns more agents or sends anything outside this Mac.
+- `export PATH=~/.local/node/bin:$PATH` first. There is no `timeout` command: use `perl -e 'alarm 100; exec @ARGV' ...`. Several agents share this Mac: one heavy process or browser at a time, about a minute each, and stop only processes you started.
+- The other parts are being written at the same time in sibling worktrees (.claude/worktrees/pk-<part>). Until one is committed there, use a small stand-in; afterwards copy the real files in to test, unchanged, and report problems you find in them.
+- Report back briefly: what is done, test results as they really are, what you looked at yourself, unclear parts of the contract and what you chose, anything unfinished.
