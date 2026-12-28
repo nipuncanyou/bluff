@@ -166,7 +166,7 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 36px; background: var
 .result .back { font-size: 14px; line-height: 18px; color: inherit; }
 .result.many small { color: inherit; } .result.n2 span { grid-column: 1 / -1; } .result.n3 p { grid-template-columns: auto auto 1fr; }
 .result.many strong { font-size: 16px; line-height: 21px; letter-spacing: 0; }
-.result.many span { font-size: 14px; line-height: 19px; }
+.result.many span { font-size: 14px; line-height: 19px; } .result.n3 span { font-size: 13px; font-stretch: 75%; } .result.n3 p { column-gap: 6px; } .result.n3 small { font-size: 12px; font-stretch: 85%; }
 .btn.show { flex: none; border: 2px solid currentColor; padding: 0 12px; }
 
 /* ---- sitting down ---- */
@@ -211,7 +211,7 @@ input:focus-visible { outline-color: var(--ink); }
 .potrow b small { display: block; font-weight: 500; color: var(--soft); white-space: normal; }
 .potrow { padding: 8px 0; }
 .potrow strong { font-size: 19px; }
-.note { position: absolute; left: 0; right: 0; top: 0; z-index: 3; min-height: 48px; padding: 13px 12px; background: var(--white); color: var(--ink); font-weight: 700; text-align: center; }
+.note { position: absolute; left: 0; right: 0; top: 72px; z-index: 3; min-height: 48px; padding: 13px 12px; background: var(--white); color: var(--ink); font-weight: 700; text-align: center; }
 
 /* ---- front page ---- */
 .home h1 { position: absolute; left: 0; right: 0; top: max(14px, 2vh); text-align: center; font-size: min(20vw, 190px); line-height: .9; font-weight: 900; font-stretch: 125%; letter-spacing: -.05em; }
@@ -284,3 +284,7 @@ input:focus-visible { outline-color: var(--ink); }
 }
 @media (hover: hover) and (pointer: fine) and (min-width: 900px) { .moves .btn[data-key]:not(:disabled)::after { content: attr(data-key); position: absolute; right: 8px; top: 6px; font-size: 13px; line-height: 1; font-weight: 700; } .moves .btn { position: relative; } }
 @media (prefers-reduced-motion: reduce) { .moves .btn:active { transform: none; } }
+
+/* A notice hangs right under the bar, whose height is set by the screen; Menu stays free. */
+@media (max-height: 639px) { .note { top: 62px; } }
+@media (min-width: 700px), (max-height: 479px) and (orientation: landscape) { .note { top: 48px; } }

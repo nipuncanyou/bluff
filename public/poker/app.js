@@ -255,7 +255,9 @@ function labels() {
     if (p.bet || (word === "Check" && g.phase === "bet")) list.push(h("div", { key: "b" + p.id, class: "stake" + (p.bet && p.bet === g.toCall ? " top" : ""), "data-at": p.id, "data-kind": "bet" }, word ? h("small", null, word) : null, p.bet ? h("b", null, money(p.bet)) : null));
   }
   if (g.phase !== "wait" && !paying) {
-    if (g.pots.length > 1) g.pots.forEach((p, i) => list.push(btn([h("small", null, i ? (g.pots.length > 2 ? `Side pot ${i}` : "Side pot") : "Main pot"), h("b", null, money(p.amount)), i && !slim() ? h("i", null, p.ids.length > 2 ? `${p.ids.length} players` : people(p.ids)) : null], () => open("pots"), "pot", { key: "pot" + i, "data-kind": "pot", "data-i": i })));
+    // Three pots and more do not fit a small screen: their sum stands there, and a tap lists them.
+    if (g.pots.length > 2 && slim()) list.push(btn([h("small", null, `${g.pots.length} pots`), h("b", null, money(g.pots.reduce((n, p) => n + p.amount, 0)))], () => open("pots"), "pot", { key: "pots", "data-kind": "pot", "data-i": 0 }));
+    else if (g.pots.length > 1) g.pots.forEach((p, i) => list.push(btn([h("small", null, i ? (g.pots.length > 2 ? `Side pot ${i}` : "Side pot") : "Main pot"), h("b", null, money(p.amount)), i && !slim() ? h("i", null, p.ids.length > 2 ? `${p.ids.length} players` : people(p.ids)) : null], () => open("pots"), "pot", { key: "pot" + i, "data-kind": "pot", "data-i": i })));
     else if (allChips()) list.push(h("div", { key: "pot0", class: "pot", "data-kind": "pot", "data-i": 0 }, h("small", null, "Pot"), h("b", null, money(allChips()))));
   }
   return list;
@@ -272,10 +274,11 @@ function result() {
   const by = g.results.map((r) => ({ ...r, who: r.winners.map((w) => w.id).join() }));
   const same = by.every((r) => r.who === by[0].who);
   const rows = same ? [{ ...by[0], amount: by.reduce((n, r) => n + r.amount, 0) }] : by;
+  const brief = rows.length > 1; // several pots, one line each: the name and the amount always fit
   const line = (r) => {
     const mine = r.winners.some((w) => w.id === S.you), share = r.winners.find((w) => w.id === S.you)?.amount ?? 0, each = same ? by.reduce((n, x) => n + (x.winners.find((w) => w.id === S.you)?.amount ?? 0), 0) : share;
     if (r.winners.length > 1) return { mine, big: mine ? `You split it, +${money(each)}` : `${people(r.winners.map((w) => w.id))} split ${money(r.amount)}`, with: r.winners[0].name };
-    return { mine, big: mine ? `You win ${money(r.amount)}` : `${nameOf(r.winners[0].id)} wins ${money(r.amount)}`, with: r.winners[0].name ?? (g.players.filter(inHand).length < 2 ? "All others folded" : "") };
+    return { mine, big: brief ? `${mine ? "You" : nameOf(r.winners[0].id)} +${money(r.amount)}` : mine ? `You win ${money(r.amount)}` : `${nameOf(r.winners[0].id)} wins ${money(r.amount)}`, with: r.winners[0].name ?? (g.players.filter(inHand).length < 2 ? "All others folded" : "") };
   };
   const out = rows.map((r, i) => ({ ...line(r), pot: rows.length > 1 ? (r.pot === 0 || i === 0 && r.pot == null ? "Main pot" : rows.length > 2 ? `Side pot ${r.pot ?? i}` : "Side pot") : null }));
   if (out.length > 3) out.splice(3);
@@ -288,8 +291,8 @@ function result() {
   }
   const back = out.length === 1 && wentBack(g);
   return h("div", { key: "result", class: "result" + (out.some((r) => r.mine) ? " good" : "") + (out.length > 1 ? " many n" + out.length : out[0].big.length + (g.canShow ? 9 : 0) > 21 ? " long" : "") },
-    h("div", { class: "lines" }, out.map((r, i) => h("p", { key: i }, r.pot ? h("small", null, r.pot) : null, h("strong", null, r.big), r.with ? h("span", null, r.with) : null, back ? h("small", { class: "back" }, back) : null))),
-    g.canShow ? btn("Show my cards", () => send({ t: "show" }), "show", { "data-do": `${g.hand}.show` }) : null);
+    h("div", { class: "lines" }, out.map((r, i) => h("p", { key: i }, r.pot ? h("small", null, r.pot) : null, h("strong", null, r.big), r.with && !(out.length > 2 && slim()) ? h("span", null, r.with) : null, back ? h("small", { class: "back" }, back) : null))),
+    g.canShow ? btn(brief && !low() ? "Show" : "Show my cards", () => send({ t: "show" }), "show", { "aria-label": "Show my cards", "data-do": `${g.hand}.show` }) : null);
 }
 
 function sitForm() {
