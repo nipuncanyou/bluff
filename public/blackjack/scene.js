@@ -7,6 +7,7 @@ const W = 0.66, H = 0.92, THIN = 0.012; // a card
 const CHIP_R = 0.24, CHIP_H = 0.062;
 const INK = "#14110F", WHITE = "#FFFFFF", RED = "#C4161C", FELT = "#0F4A36", PRINT = "#0C3F2E";
 export const CHIPS = [[500, "#1F7A4D", WHITE], [100, INK, WHITE], [50, RED, WHITE], [10, WHITE, INK], [5, "#8C9390", WHITE]];
+export const BIG_CHIPS = [[5000, "#6B3F26", WHITE], [1000, "#DDB321", INK]]; // for bets past the usual chips
 export const SUITS = {
   S: "M12 1.8C16.4 7 22 10.2 22 14.6c0 2.7-2 4.5-4.3 4.5-1.9 0-3.5-1-4.6-2.7.2 2.7 1 4.5 2.700 5.800H8.200c1.700-1.300 2.500-3.100 2.700-5.800-1.100 1.700-2.700 2.700-4.600 2.700C4 19.100 2 17.300 2 14.600 2 10.200 7.600 7 12 1.800z",
   H: "M12 21.5C5.2 15.8 2 12 2 8.1 2 5 4.3 2.8 7 2.8c2.200 0 4 1.300 5 3.400 1-2.100 2.800-3.400 5-3.400 2.700 0 5 2.200 5 5.300 0 3.900-3.200 7.700-10 13.400z",
@@ -19,10 +20,10 @@ const slide = (t) => 1 - (1 - t) ** 2.4;
 const both = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 const mix = (a, b, t) => a + (b - a) * t;
 
-/** Chips for an amount, biggest first. */
-export function chipsFor(n) {
+/** Chips for an amount, biggest first. Never more than a pile can show. */
+export function chipsFor(n, most = 30) {
   const list = [];
-  for (const [v] of CHIPS) while (n >= v && list.length < 24) { list.push(v); n -= v; }
+  for (const [v] of [...BIG_CHIPS, ...CHIPS]) while (n >= v && list.length < most) { list.push(v); n -= v; }
   return list;
 }
 
@@ -244,38 +245,100 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   }
 
   // ---- chips ----
-  const chipShape = new T.CylinderGeometry(CHIP_R, CHIP_R, CHIP_H, 40);
-  const chipSkin = Object.fromEntries(CHIPS.map(([v, base, mark]) => {
-    const side = sheet(512, 32, (c, w, h) => { c.fillStyle = base; c.fillRect(0, 0, w, h); c.fillStyle = mark; for (let i = 0; i < 8; i++) c.fillRect(i * 64 + 18, 0, 28, h); });
-    const top = sheet(256, 256, (c, w) => {
-      const m = w / 2;
-      c.fillStyle = base; c.fillRect(0, 0, w, w);
-      c.translate(m, m);
-      c.fillStyle = mark;
-      for (let i = 0; i < 8; i++) { c.save(); c.rotate((i + 0.5) * Math.PI / 4); c.fillRect(-16, -m, 32, 34); c.restore(); }
-      c.strokeStyle = mark; c.lineWidth = 6; c.beginPath(); c.arc(0, 0, m * 0.62, 0, 7); c.stroke();
-      c.font = font(v > 99 ? 66 : 84); c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(v), 0, 6);
+  // Clay chips turned on a lathe: a flat face and a rolled edge. One picture per value holds the face
+  // (drawn from above) and, under it, the strip that wraps the edge.
+  const ALL_CHIPS = [...BIG_CHIPS, ...CHIPS], PIC = 576, FACE = 250;
+  const Geometry = Object.getPrototypeOf(T.PlaneGeometry); // the plain geometry class, without another export
+  const chipShape = (() => {
+    const N = 36, R = CHIP_R, h = CHIP_H / 2, b = 0.011;
+    // radius, height, normal (out, up), and how far down the edge strip (0 = on the face)
+    const rings = [[0, h, 0, 1, 0], [R - b, h, 0, 1, 0], [R - b, h, 0, 1, 0.01], [R - b * 0.3, h - b * 0.3, 0.71, 0.71, 0.2], [R, h - b, 1, 0, 0.36],
+      [R, b - h, 1, 0, 0.64], [R - b * 0.3, b * 0.3 - h, 0.71, -0.71, 0.8], [R - b, -h, 0, -1, 0.99], [R - b, -h, 0, -1, 0], [0, -h, 0, -1, 0]];
+    const pos = [], nor = [], uv = [], idx = [];
+    rings.forEach(([r, y, no, nu, strip], k) => {
+      for (let s = 0; s <= N; s++) {
+        const a = s / N * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
+        pos.push(r * cx, y, r * cz); nor.push(no * cx, nu, no * cz);
+        if (strip) uv.push(s / N, 1 - (522 + strip * 52) / PIC);
+        else uv.push(0.5 + (nu > 0 ? 1 : -1) * cx * r / R * FACE / 512, 1 - (256 + cz * r / R * FACE) / PIC);
+      }
+      if (!k || k === 2 || k === 8) return; // the face and the edge only meet
+      for (let s = 0; s < N; s++) { const a = (k - 1) * (N + 1) + s, c = k * (N + 1) + s; idx.push(a, c + 1, c, a, a + 1, c + 1); }
     });
-    const make = (map) => new T.MeshPhysicalMaterial({ map, roughness: 0.55, clearcoat: 0.12, clearcoatRoughness: 0.45, specularIntensity: 0.5 });
-    const cap = make(top);
-    return [v, [make(side), cap, cap]];
+    const g = new Geometry();
+    g.setAttribute("position", new T.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute("normal", new T.BufferAttribute(new Float32Array(nor), 3));
+    g.setAttribute("uv", new T.BufferAttribute(new Float32Array(uv), 2));
+    g.setIndex(idx);
+    return g;
+  })();
+  // What the mould pressed in: a sunk label, a lip, small marks round the rim, and the grit of clay.
+  const chipDents = sheet(512, PIC, (c) => {
+    c.fillStyle = "#808080"; c.fillRect(0, 0, 512, PIC);
+    c.save(); c.translate(256, 256);
+    c.strokeStyle = "#9C9C9C"; c.lineWidth = 14; c.beginPath(); c.arc(0, 0, 241, 0, 7); c.stroke();
+    c.fillStyle = "#A2A2A2";
+    for (let i = 0; i < 24; i++) { c.save(); c.rotate(i * Math.PI / 12); c.translate(0, -200); c.rotate(Math.PI / 4); c.fillRect(-9, -9, 18, 18); c.restore(); }
+    c.fillStyle = "#666666"; c.beginPath(); c.arc(0, 0, 156, 0, 7); c.fill();
+    c.restore();
+    for (let i = 0; i < 5200; i++) { const v = 128 + (Math.random() - 0.5) * 90 | 0; c.fillStyle = `rgba(${v},${v},${v},.5)`; c.fillRect(Math.random() * 512, Math.random() * PIC, 2, 2); }
+    c.fillStyle = "#6A6A6A"; c.fillRect(0, 546, 512, 4);
+  });
+  chipDents.colorSpace = "";
+  const chipSkin = Object.fromEntries(ALL_CHIPS.map(([v, base, mark]) => {
+    const map = sheet(512, PIC, (c) => {
+      const dots = (n, far) => { for (let i = 0; i < n; i++) { const a = Math.random() * 7, r = Math.sqrt(Math.random()) * far; c.fillStyle = i % 2 ? "rgba(255,255,255,.07)" : "rgba(0,0,0,.08)"; c.beginPath(); c.arc(Math.cos(a) * r, Math.sin(a) * r, 1 + Math.random() * 5, 0, 7); c.fill(); } };
+      c.fillStyle = base; c.fillRect(0, 0, 512, PIC);
+      c.save(); c.translate(256, 256);
+      c.fillStyle = mark;
+      for (let i = 0; i < 8; i++) { c.save(); c.rotate((i + 0.5) * Math.PI / 4); c.fillRect(-31, -256, 62, 70); c.restore(); }
+      c.strokeStyle = mark; c.lineWidth = 9; c.beginPath(); c.arc(0, 0, 157, 0, 7); c.stroke();
+      c.font = font(v > 999 ? 108 : v > 99 ? 132 : 168); c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(v), 0, 12);
+      // Wear: handled clay is mottled, scuffed across the rim and darker where fingers hold it.
+      dots(420, 250);
+      c.strokeStyle = "rgba(255,255,255,.13)"; c.lineWidth = 2;
+      for (let i = 0; i < 22; i++) { const a = Math.random() * 7, r = 190 + Math.random() * 55; c.beginPath(); c.arc(Math.cos(a) * 30, Math.sin(a) * 30, r, a, a + 0.12 + Math.random() * 0.3); c.stroke(); }
+      c.strokeStyle = "rgba(0,0,0,.2)"; c.lineWidth = 8; c.beginPath(); c.arc(0, 0, 250, 0, 7); c.stroke();
+      c.restore();
+      c.fillStyle = base; c.fillRect(0, 514, 512, 62);
+      c.fillStyle = mark; for (let i = 0; i < 8; i++) c.fillRect(i * 64 + 18, 514, 28, 62);
+      c.fillStyle = "rgba(255,255,255,.16)"; c.fillRect(0, 522, 512, 6); c.fillRect(0, 568, 512, 6);
+      c.fillStyle = "rgba(0,0,0,.14)"; c.fillRect(0, 545, 512, 5);
+    });
+    return [v, new T.MeshStandardMaterial({ map, bumpMap: chipDents, bumpScale: 0.7, roughness: 0.76 })];
   }));
+  // A soft dark patch under every pile, so it sits on the cloth.
+  const shadeShape = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const shadeSkin = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, map: sheet(64, 64, (c) => { const g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, "rgba(0,0,0,.62)"); g.addColorStop(0.62, "rgba(0,0,0,.5)"); g.addColorStop(1, "rgba(0,0,0,0)"); c.fillStyle = g; c.fillRect(0, 0, 64, 64); }) });
   const wobble = (i, k) => Math.sin(i * 12.9 + k * 7.3) * 0.012;
-  function makeChip(v) {
+  const rest = (t) => 1 - (1 - t) ** 2; // let go, and stopped by the cloth
+  const shove = (t) => (t < 0.28 ? t * t / 0.28 : 1 - (1 - t) ** 2 / 0.72); // pushed by a hand, then let go
+  function makeChip(v, s = 1, foot = false) {
     const m = new T.Mesh(chipShape, chipSkin[v]);
     m.castShadow = m.receiveShadow = true;
+    m.scale.setScalar(s);
+    m.visible = false; // until it first moves
     scene.add(m);
-    return { m, v, stop: null };
+    const c = { m, v, s, stop: null, shade: null, lean: false };
+    if (foot) { c.shade = new T.Mesh(shadeShape, shadeSkin); c.shade.scale.setScalar(CHIP_R * 3.1 * s); c.shade.position.y = 0.003; c.shade.visible = false; scene.add(c.shade); }
+    return c;
   }
-  function moveChip(c, to, { ms = 420, wait = 0, lift = 0.45, tumble = 0, ease = out, done } = {}) {
+  function dropChip(c) { c.stop?.(); c.stop = null; scene.remove(c.m); if (c.shade) scene.remove(c.shade); }
+  /** A chip slides over the cloth: straight, or round a corner (via). carry lifts it in a hand and sets it down. */
+  function slideChip(c, to, { ms = 620, wait = 0, ease = rest, via = null, carry = 0, fade = 0, done } = {}) {
     c.stop?.();
-    let from = null;
+    let got = false, fx = 0, fy = 0, fz = 0, fr = 0;
     c.stop = job(ms, wait, (t) => {
-      from ??= c.m.position.clone();
-      const u = ease(t);
-      const hop = t < 0.78 ? Math.sin(Math.PI * t / 0.78) * lift : Math.sin(Math.PI * (t - 0.78) / 0.22) * lift * 0.1;
-      c.m.position.set(mix(from.x, to.x, u), mix(from.y, to.y, u) + hop, mix(from.z, to.z, u));
-      c.m.rotation.set(tumble * (1 - u), to.r ?? 0, 0);
+      const p = c.m.position;
+      if (!got) { got = true; fx = p.x; fy = p.y; fz = p.z; fr = c.m.rotation.y; c.m.visible = true; if (c.shade) c.shade.visible = true; }
+      const u = ease(t), w = 1 - u;
+      p.x = via ? w * w * fx + 2 * w * u * via.x + u * u * to.x : mix(fx, to.x, u);
+      p.z = via ? w * w * fz + 2 * w * u * via.z + u * u * to.z : mix(fz, to.z, u);
+      p.y = carry ? (t < 0.74 ? mix(fy, to.y + carry, Math.min(1, t / 0.25)) : to.y + carry * (1 - ((t - 0.74) / 0.26) ** 2)) : mix(fy, to.y, u);
+      if (!c.lean) c.m.rotation.y = mix(fr, to.r ?? fr, u);
+      const k = fade > 0 ? mix(0.6, 1, Math.min(1, t / 0.22)) : fade < 0 ? mix(1, 0.5, Math.max(0, (t - 0.8) / 0.2)) : 1;
+      if (fade) c.m.scale.setScalar(c.s * k);
+      if (c.shade) { c.shade.position.x = p.x; c.shade.position.z = p.z; if (fade) c.shade.scale.setScalar(CHIP_R * 3.1 * c.s * k); }
     }, () => { c.stop = null; done?.(); });
   }
 
@@ -496,7 +559,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   let results = false;
 
   const placeOf = (view, you) => {
-    const all = view.players, i = all.findIndex((p) => p.id === you), map = new Map();
+    const all = view.players.filter((p) => p.id !== view.dealerId), i = all.findIndex((p) => p.id === you), map = new Map();
     if (i >= 0) map.set(you, L.me);
     const rest = i >= 0 ? [...all.slice(i + 1), ...all.slice(0, i)] : all;
     const slots = SLOTS[Math.min(6, rest.length)];
@@ -514,31 +577,92 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   const same = (a, b) => a && Math.abs(a.x - b.x) + Math.abs(a.z - b.z) + Math.abs(a.s - b.s) + Math.abs(a.flip - b.flip) < 0.001;
   const land = (key) => { landed.add(key); sound("card"); onChange(); };
 
-  function stackAt(at, i, s) { return { x: at.x + wobble(i, 1), y: (CHIP_H / 2 + i * (CHIP_H + 0.002)) * s, z: at.z + wobble(i, 2), r: i * 1.7 }; }
-  function setStack(key, amount, at, from, s, { wait = 0, chips } = {}) {
+  // ---- piles of chips on the cloth ----
+  const COL = 10, LAG = 13; // chips in one column; how much later each higher chip starts to move, in ms
+  const T_CUT = 500, T_RAKE = 650, T_HOME = 4150; // inside the pay time: the cards are swept just before T_HOME
+  const COLS = [[0, 0], [-0.27, -0.47], [0.27, -0.47]];
+  const turnOf = (i) => Math.sin(i * 91.7 + 1.3) * 3.1; // every chip lies turned its own way
+  function stackAt(at, i, s) { const k = Math.min(2, i / COL | 0), j = i - k * COL; return { x: at.x + COLS[k][0] * s + wobble(i, 1), y: (CHIP_H / 2 + j * (CHIP_H + 0.002)) * s, z: at.z + COLS[k][1] * s + wobble(i, 2), r: turnOf(i) }; }
+  /** Where a seat's chips come from and go back to: under your own edge of the screen, or a hand's reach towards the others. */
+  function edge(seat, at, s) {
+    if (seat === L.me) return { x: at.x, z: L.fit.z1 + 0.75 };
+    const dx = seat.home.x - at.x, dz = seat.home.z - at.z, k = Math.min(1, 2.3 * s / Math.hypot(dx, dz));
+    return { x: at.x + dx * k, z: at.z + dz * k };
+  }
+  // The bank is the end of the tray: chips go in there and are cut from there, round the dealer's cards.
+  const bankDoor = (side) => ({ x: L.tray.x + side * (L.tall ? 1.02 : 1.42), z: L.tray.z });
+  const bankVia = (side, at) => ({ x: side * (L.tall ? 1.25 : 2.55), z: mix(at.z, L.tray.z, 0.6) });
+
+  function setStack(key, amount, at, from, s, { wait = 0, chips, ms = 700, ease = rest, via = null, fade = 0, hiss = 0.6 } = {}) {
     let st = stacks.get(key);
-    const sum = st ? st.list.reduce((n, c) => n + c.v, 0) : 0;
-    if (st && sum > amount) { clearStack(key, from, 0); st = null; }
+    const sum = st ? st.list.reduce((n, c) => n + c.v, 0) : 0, loud = !instant;
+    if (st && sum > amount) { clearStack(key, from, 0, { fade: -Math.abs(fade) }); st = null; }
     if (!st) stacks.set(key, st = { list: [], at, s });
-    const add = chips && !sum ? chips : chipsFor(amount - (st.list.length ? sum : 0));
-    if (st.at !== at || st.s !== s) { st.at = at; st.s = s; st.list.forEach((c, i) => { c.m.scale.setScalar(s); moveChip(c, stackAt(at, i, s), { lift: 0 }); }); }
+    const add = (chips && !sum ? chips : chipsFor(amount - (st.list.length ? sum : 0))).slice(0, COL * 3 - st.list.length);
+    if (st.at !== at || st.s !== s) { st.at = at; st.s = s; st.list.forEach((c, i) => { c.s = s; c.m.scale.setScalar(s); c.shade?.scale.setScalar(CHIP_R * 3.1 * s); slideChip(c, stackAt(at, i, s), { ms: 420 }); }); }
     if (sum === amount) return;
+    const pile = !st.list.length && add.length > 1;
+    if (pile && loud) soon(wait, () => sound("slide", hiss));
     add.forEach((v, k) => {
-      const c = makeChip(v), i = st.list.length;
-      c.m.scale.setScalar(s);
-      c.m.position.set(from.x + wobble(k, 5) * 12, 0.2, from.z);
-      c.m.visible = false;
+      const i = st.list.length, c = makeChip(v, s, i % COL === 0), to = stackAt(at, i, s);
       st.list.push(c);
-      const delay = wait + k * 55;
-      soon(delay, () => { c.m.visible = true; });
-      moveChip(c, stackAt(at, i, s), { wait: delay, tumble: 5, done: () => sound("chip") });
+      if (pile || !i) {
+        // A pile is pushed in as it stands; the higher chips drag a little behind.
+        const p = stackAt(from, i, s);
+        c.m.position.set(p.x, p.y, p.z); c.m.rotation.y = to.r + wobble(i, 9) * 20;
+        slideChip(c, to, { ms, wait: wait + (i % COL) * LAG, ease, via, fade, done: loud && k === add.length - 1 ? () => sound(pile ? "stack" : "clay") : null });
+      } else {
+        // One more chip is carried low and set down on top.
+        c.m.position.set(from.x + wobble(i, 5) * 8, CHIP_H * s, from.z); c.m.rotation.y = to.r - 0.5;
+        slideChip(c, to, { ms: 400, wait: wait + k * 80, carry: 0.11 * s, fade, done: loud ? () => sound("clay") : null });
+      }
     });
   }
-  function clearStack(key, to, wait, ms = 520) {
+  /** The whole pile slides away as it stands, then is taken off the table. */
+  function clearStack(key, to, wait, { ms = 760, ease = shove, via = null, fade = 0 } = {}) {
     const st = stacks.get(key);
     if (!st) return;
     stacks.delete(key);
-    st.list.forEach((c, i) => moveChip(c, { x: to.x + wobble(i, 3), y: c.m.position.y, z: to.z, r: i }, { ms, wait: wait + i * 18, lift: 0.12, ease: both, done: () => scene.remove(c.m) }));
+    const dx = to.x - st.at.x, dz = to.z - st.at.z;
+    st.list.forEach((c, i) => {
+      const p = c.m.position, goal = c.lean ? { x: p.x + dx, y: p.y, z: p.z + dz } : stackAt(to, i, st.s);
+      slideChip(c, goal, { ms, wait: wait + (c.lean ? COL : i % COL) * LAG, ease, via, fade, done: () => dropChip(c) });
+    });
+  }
+
+  // ---- a player's bank, when a player deals: piles standing in the tray, as many as they own ----
+  const BANK = [10, 50, 100, 500, 1000, 5000], bank = BANK.map(() => []);
+  /** One column for each value, small ones first, each kept topped up to ten before the next value is used. */
+  function bankPlan(n) {
+    let left = n - n % 10;
+    return BANK.map((v, i) => {
+      const next = BANK[i + 1];
+      let k = Math.floor(left / v);
+      if (next) { k = Math.min(k, 10); while (k > 0 && (left - k * v) % next) k--; }
+      left -= k * v;
+      const col = Array(Math.min(k, 20)).fill(v);
+      if (!i && n % 10 >= 5) col.push(5);
+      return col;
+    });
+  }
+  function setBank(view, paying) {
+    const d = view.dealerId ? view.players.find((p) => p.id === view.dealerId) : null, loud = !instant;
+    for (const m of tray.children) m.visible = !d; // the house's own rows stand aside for a player's chips
+    const plan = d ? bankPlan(d.chips) : null, k = L.tall ? 0.72 : 1, s = k * 0.98, top = 0.05 + 0.06 * k;
+    bank.forEach((have, i) => {
+      const want = plan?.[i] ?? [], x = L.tray.x + (i - 2.5) * 0.51 * k, z = L.tray.z;
+      const y = (j) => top + (CHIP_H / 2 + j * (CHIP_H + 0.002)) * s;
+      let keep = 0;
+      while (keep < have.length && keep < want.length && have[keep].v === want[keep]) keep++;
+      for (const c of have.splice(keep)) soon(paying ? T_CUT : 0, () => dropChip(c)); // cut for a win
+      have.forEach((c, j) => { c.s = s; c.m.scale.setScalar(s); if (!c.stop) c.m.position.set(x + wobble(j, i + 1), y(j), z + wobble(j, i + 7)); });
+      want.slice(keep).forEach((v, n) => {
+        const j = have.length, c = makeChip(v, s), wait = (paying ? T_RAKE + 1050 : 0) + n * 45, py = y(j);
+        have.push(c);
+        c.m.position.set(x + wobble(j, i + 1), py + 0.12, z + wobble(j, i + 7)); c.m.rotation.y = turnOf(j + i * 5);
+        c.stop = job(150, wait, (t) => { c.m.visible = true; c.m.position.y = py + 0.12 * (1 - t * t); }, () => { c.stop = null; if (loud && !(n % 3)) sound("clay"); });
+      });
+    });
   }
 
   function sync(view, you, draft = []) {
@@ -611,18 +735,20 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     const live = new Set();
     for (const p of view.players) {
       const seat = seats.get(p.id), mine = p.id === you, s = mine ? 1.12 : L.tall ? 0.72 : 0.9;
+      if (!seat) continue; // a player who deals has a bank, not a bet
       const hands = p.hands.length ? p.hands : [{ bet: mine && !p.bet ? draft.reduce((a, b) => a + b, 0) : p.bet, chips: mine ? draft : null }];
       hands.forEach((h, k) => {
         const key = `bet:${p.id}:${k}`;
         const at = seat.bets?.[hands.length]?.[k] ?? ((seat.bets ??= {})[hands.length] ??= hands.map((_, i) => ({ x: seat.bet.x + (i - (hands.length - 1) / 2) * 0.56 * seat.s, z: seat.bet.z })))[k];
         live.add(key);
-        if (phase === "pay" && was !== "pay") return payOut(p.id, k, h, at, seat, s, first);
+        if (phase === "pay" && was !== "pay") return payOut(p.id, k, h, at, seat, s, first, hands.length);
         if (phase === "pay") return;
-        if (h.bet) setStack(key, h.bet, at, seat.home, s, { chips: h.chips?.length ? h.chips : null });
-        else if (stacks.has(key)) clearStack(key, seat.home, 0);
+        if (h.bet) setStack(key, h.bet, at, edge(seat, at, s), s, { chips: h.chips?.length ? h.chips : null, fade: mine ? 0 : 1 });
+        else if (stacks.has(key)) clearStack(key, edge(seat, at, s), 0, { fade: mine ? 0 : -1 });
       });
     }
-    if (phase !== "pay") for (const key of [...stacks.keys()]) if (!live.has(key)) clearStack(key, { x: 0, z: L.tray.z }, 0);
+    if (phase !== "pay") for (const key of [...stacks.keys()]) if (!live.has(key)) clearStack(key, bankDoor(1), 0, { fade: -1 });
+    setBank(view, phase === "pay" && was !== "pay" && !first);
     if (phase === "pay" && was !== "pay") {
       soon(first ? 0 : 250, () => { results = true; onChange(); });
       if (!first) soon(CLEAR_AT, () => { if (phase === "pay") { sweep([...cards], 0); } });
@@ -729,38 +855,102 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   }
   const view0 = () => last?.view.shoe ?? null;
 
-  function payOut(id, k, h, at, seat, s, first) {
-    const key = `bet:${id}:${k}`, bank = { x: 0, z: L.tray.z };
+  function payOut(id, k, h, at, seat, s, first, hands = 1) {
+    const key = `bet:${id}:${k}`, round = last.view.round, loud = !instant;
     if (first) return;
-    if (!stacks.has(key)) setStack(key, h.bet, at, seat.home, s);
-    const profit = h.paid - h.bet;
-    if (!h.paid) return clearStack(key, bank, 650 + k * 120);
+    const away = edge(seat, at, s), fade = seat === L.me ? 0 : -1;
+    if (!stacks.has(key)) setStack(key, h.bet, at, away, s, { fade: -fade });
+    const side = at.x < -0.4 ? -1 : 1, door = bankDoor(side), late = k * 140, profit = h.paid - h.bet;
+    if (!h.paid) {
+      // Lost: the bet is raked along the cloth to the bank.
+      if (loud) soon(T_RAKE + late, () => sound("slide", 0.9));
+      return clearStack(key, door, T_RAKE + late, { ms: 1250, via: bankVia(side, at), fade: -1 });
+    }
+    const keys = [key];
     if (profit > 0) {
-      const beside = { x: at.x + (at.x > 0.5 ? -0.56 : 0.56) * s, z: at.z };
-      setStack(`win:${id}:${k}`, profit, beside, bank, s, { wait: 600 + k * 200 });
-      clearStackLater(`win:${id}:${k}`, seat.home, 2900);
+      // Paid beside the bet, on the open side; behind it when the hand was split.
+      const hx = away.x - at.x, hz = away.z - at.z, hl = Math.hypot(hx, hz), d = { x: hx / hl, z: hz / hl }, n = { x: d.z, z: -d.x };
+      if (Math.abs(n.z) > 0.3 ? n.z > 0 : n.x > 0 === at.x > 0.5) { n.x = -n.x; n.z = -n.z; }
+      const gap = (stacks.get(key).list.length > COL || profit > h.bet * 1.5 || chipsFor(profit).length > COL ? 1.1 : 0.62) * s; // big piles need more room
+      const F = hands > 1 ? { x: at.x - d.x * gap, z: at.z - d.z * gap } : { x: at.x + n.x * gap, z: at.z + n.z * gap };
+      if (h.result === "blackjack") keys.push(...pushLot(`win:${id}:${k}`, profit, { x: F.x - d.x * 0.22 * s, z: F.z - d.z * 0.22 * s }, d, n, door, side, s, T_CUT + late));
+      else {
+        // The dealer cuts the amount from the tray and sets it down.
+        setStack(`win:${id}:${k}`, profit, F, door, s, { wait: T_CUT + late, ms: 1050, ease: shove, via: bankVia(side, F), fade: 1, hiss: 0.9 });
+        keys.push(`win:${id}:${k}`);
+      }
     }
-    clearStackLater(key, seat.home, 2900);
+    // Then the whole lot is drawn in by the player: a push just goes back.
+    soon(T_HOME + late / 2, () => {
+      if (phase !== "pay" || last.view.round !== round) return;
+      if (loud) sound("slide", 0.8);
+      for (const q of keys) { const st = stacks.get(q); if (st) clearStack(q, { x: st.at.x + away.x - at.x, z: st.at.z + away.z - at.z }, 0, { ms: 850, fade }); }
+    });
   }
-  const clearStackLater = (key, to, wait) => soon(wait, () => { sound("chip"); clearStack(key, to, 0, 620); });
 
-  /** Blackjack: chips burst out of your circle and fall off the table. */
-  function burst() {
-    if (calm.matches || document.hidden) return;
-    const from = L.me.bet;
-    for (let i = 0; i < 46; i++) {
-      const c = makeChip([500, 100, 50, 10][i % 4]);
-      const a = i * 2.399, v = 1.1 + (i * 0.618 % 1) * 2.6, up = 5.6 + (i * 0.371 % 1) * 3.2;
-      const spin = 5 + (i % 5) * 2;
-      c.m.visible = false;
-      soon(i * 14, () => { c.m.visible = true; });
-      job(1900, i * 14, (t) => {
-        const s = t * 1.9;
-        c.m.position.set(from.x + Math.cos(a) * v * s, 0.2 + up * s - 6.2 * s * s, from.z + Math.sin(a) * v * s * 0.8);
-        c.m.rotation.set(spin * s, a, spin * 0.7 * s);
-      }, () => scene.remove(c.m));
+  const SMALLER = { 5000: [1000, 5], 1000: [500, 2], 500: [100, 5], 100: [50, 2], 50: [10, 5], 10: [5, 2] };
+  /** The same amount in more, smaller chips: a blackjack is paid generously. */
+  function richChips(n) {
+    const list = chipsFor(n);
+    while (list.length < 9) {
+      const i = list.findIndex((v) => SMALLER[v] && list.length + SMALLER[v][1] <= 17);
+      if (i < 0) break;
+      const [v, k] = SMALLER[list[i]];
+      list.splice(i, 1, ...Array(k).fill(v));
+      list.sort((a, b) => b - a);
     }
-    shake(0.07);
+    return list;
+  }
+  /** Blackjack: up to three piles are pushed over slowly from the bank, and the front one spills as it stops. */
+  function pushLot(name, amount, F, d, n, door, side, s, wait) {
+    const rich = richChips(amount), piles = rich.length >= 9 ? 3 : rich.length >= 5 ? 2 : 1, loud = !instant;
+    const back = piles === 1 ? 0 : rich.length - Math.ceil(rich.length * 0.4), half = piles === 3 ? Math.ceil(back / 2) : back;
+    const parts = [rich.slice(back), rich.slice(0, half), rich.slice(half, back)].slice(0, piles);
+    const spots = [[0, 0], piles === 3 ? [-0.52, 0.28] : [-0.56, 0], [-0.52, -0.28]]; // back along the push, and across it
+    if (loud) soon(wait, () => sound("slide", 1.7));
+    return parts.map((list, g) => {
+      const G = { x: F.x + (d.x * spots[g][0] + n.x * spots[g][1]) * s, z: F.z + (d.z * spots[g][0] + n.z * spots[g][1]) * s };
+      const via = { x: mix(G.x - d.x * 1.9, door.x + side * 0.9, 0.45), z: G.z - d.z * 1.9 };
+      const key = `${name}:${g}`, st = { list: [], at: G, s }, sx = d.x + n.x * 0.75, sz = d.z + n.z * 0.75, sl = Math.hypot(sx, sz), dir = { x: sx / sl, z: sz / sl }; // it spills outwards, clear of the cards
+      stacks.set(key, st);
+      list.forEach((v, i) => {
+        const c = makeChip(v, s, i === 0), to = stackAt(G, i, s), p = stackAt(door, i, s), top = i === list.length - 1;
+        c.m.position.set(p.x, p.y, p.z); c.m.rotation.y = to.r + wobble(i, g + 3) * 25;
+        st.list.push(c);
+        // The piles behind leave the tray a moment after the front one.
+        slideChip(c, to, { ms: 1550, wait: wait + (g ? 190 : 0) + i * LAG * 1.6, ease: shove, via, fade: 1, done: top ? () => { if (g) { if (loud) sound("stack"); } else spill(st, dir, loud); } : null });
+      });
+      return key;
+    });
+  }
+  const tipAxis = new T.Vector3(), UP = new T.Vector3(0, 1, 0), tipTurn = new T.Quaternion();
+  /** The pile stops, its top chips do not: they slide off the front and come to rest leaning on each other. */
+  function spill(st, dir, loud) {
+    const all = st.list.length, n = Math.min(3, all - 1), s = st.s;
+    if (loud) sound(n > 0 ? "spill" : "clay");
+    for (let e = 1; e <= n; e++) {
+      const c = st.list[all - n + e - 1], far = (CHIP_R * 2.06 + (e - 1) * 0.2) * s, across = wobble(e, 4) * 4 * s;
+      const tx = st.at.x + dir.x * far - dir.z * across, tz = st.at.z + dir.z * far + dir.x * across;
+      const ty = (CHIP_H / 2 + (e > 1 ? 0.072 : 0)) * s, tilt = e > 1 ? 0.3 : 0, edgeAt = CHIP_R * s / far;
+      let got = false, fx = 0, fy = 0, fz = 0, fr = 0;
+      c.lean = true;
+      c.stop?.();
+      c.stop = job(420 + e * 70, (n - e) * 40, (t) => {
+        const p = c.m.position;
+        if (!got) { got = true; fx = p.x; fy = p.y; fz = p.z; fr = c.m.rotation.y; }
+        const u = rest(t), fall = Math.max(0, (u - edgeAt) / (1 - edgeAt)); // held up until it is past the edge of the pile
+        p.set(mix(fx, tx, u), mix(fy, ty, fall * fall), mix(fz, tz, u));
+        c.m.quaternion.setFromAxisAngle(tipAxis.set(dir.z, 0, -dir.x), tilt * fall + Math.sin(Math.PI * fall) * -0.12).multiply(tipTurn.setFromAxisAngle(UP, fr + u * 0.4));
+      }, () => { c.stop = null; });
+    }
+  }
+
+  /** Your own hand is settled. The chips are moved for every seat by payOut; this is the table leaning in for a blackjack. */
+  function win(kind) {
+    if (!L || kind !== "blackjack" || calm.matches || document.hidden) return;
+    const round = last?.view.round;
+    focus(0.06, L.me.bet.x * 0.4, L.me.bet.z * 0.45, 1700);
+    soon(3500, () => { if (phase === "pay" && last.view.round === round) focus(0, 0, 0, 1300); });
   }
 
   /** Screen places for labels. */
@@ -776,5 +966,5 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     return { side: Math.sign(seat.x), edge, tag: project(seat.x, 0, seat.z + H / 2 * seat.s), total: project((left.x + right.x) / 2, 0, Math.min(left.z, right.z) - H / 2 * seat.s), bet: project(seat.bet.x, 0, seat.bet.z + 0.4 * (id === last.you ? 1.12 : L.tall ? 0.72 : 0.9)) };
   }
 
-  return { sync, resize, where, burst, shake, landed: (k) => landed.has(k), get results() { return results; }, get tall() { return !!L?.tall; }, idle: () => !jobs.size, stats: () => renderer.info.render };
+  return { sync, resize, where, win, burst: () => win("blackjack"), shake, landed: (k) => landed.has(k), get results() { return results; }, get tall() { return !!L?.tall; }, idle: () => !jobs.size, stats: () => renderer.info.render };
 }

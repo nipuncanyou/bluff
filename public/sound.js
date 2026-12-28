@@ -48,7 +48,89 @@ function slap(at, len, vol) {
   src.start(ctx.currentTime + at);
 }
 
+// ---- the Blackjack table: clay, cloth and paper ----
+// Everything here is made of filtered noise and short low knocks, and leaves through one soft, dull
+// limiter of its own, so a table full of chips never gets loud or sharp. The sounds above are untouched.
+let bus = null, hissBuf = null, lastClick = 0, lastHiss = 0;
+function soft() {
+  if (bus) return bus;
+  const dull = ctx.createBiquadFilter(), squash = ctx.createDynamicsCompressor();
+  bus = ctx.createGain();
+  bus.gain.value = 0.9;
+  dull.type = "lowpass"; dull.frequency.value = 5200; dull.Q.value = 0.3;
+  squash.threshold.value = -22; squash.knee.value = 12; squash.ratio.value = 5; squash.attack.value = 0.002; squash.release.value = 0.18;
+  bus.connect(dull).connect(squash).connect(ctx.destination);
+  return bus;
+}
+/** A stretch of hiss through a filter. freq may be [from, to] to sweep; the loudness rises for `up` seconds, then dies away. */
+function hiss(at, len, vol, freq, { q = 0.8, type = "bandpass", up = 0.002, hold = 0 } = {}) {
+  if (!hissBuf) {
+    hissBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = hissBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const src = ctx.createBufferSource(), band = ctx.createBiquadFilter(), gain = ctx.createGain(), t = ctx.currentTime + at;
+  const [f0, f1] = Array.isArray(freq) ? freq : [freq, freq];
+  band.type = type; band.Q.value = q;
+  band.frequency.setValueAtTime(f0, t);
+  if (f1 !== f0) band.frequency.exponentialRampToValueAtTime(f1, t + len);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.linearRampToValueAtTime(vol, t + up);
+  gain.gain.setValueAtTime(vol, t + up + hold);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  src.buffer = hissBuf;
+  src.connect(band).connect(gain).connect(soft());
+  src.start(t, Math.random() * (2 - len - 0.01), len + 0.02);
+}
+/** A short low knock: the body of a chip or a card meeting the table. */
+function knock(freq, at, len, vol) {
+  const osc = ctx.createOscillator(), gain = ctx.createGain(), t = ctx.currentTime + at;
+  osc.frequency.setValueAtTime(freq, t);
+  osc.frequency.exponentialRampToValueAtTime(freq * 0.72, t + len);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.linearRampToValueAtTime(vol, t + 0.0015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  osc.connect(gain).connect(soft());
+  osc.start(t);
+  osc.stop(t + len + 0.01);
+}
+/** One clay chip meeting another: a dry tick with a little body. No two are the same. */
+function click(at = 0, vol = 1) {
+  const f = 1250 + Math.random() * 900, v = vol * (0.75 + Math.random() * 0.4);
+  hiss(at, 0.016 + Math.random() * 0.01, 0.12 * v, f * 1.7, { q: 1.4 });
+  knock(f, at, 0.022, 0.04 * v);
+  knock(f * (0.42 + Math.random() * 0.08), at, 0.04, 0.045 * v);
+}
+/** No more than one click every few ms however many chips land, and one push sound at a time. */
+const clicks = (run) => { const now = ctx.currentTime; if (now - lastClick < 0.022) return; lastClick = now; run(); };
+const TABLE = {
+  clay: () => clicks(() => click()),
+  // A pile settling: a quick run of ticks, dying away.
+  stack: () => clicks(() => { for (let i = 0, n = 3 + (Math.random() * 3 | 0); i < n; i++) click(i * 0.026 + Math.random() * 0.012, 0.85 - i * 0.12); }),
+  // Chips sliding off a pile and coming to rest on each other.
+  spill: () => clicks(() => { for (let i = 0; i < 5; i++) click(i * 0.07 + Math.random() * 0.03, 0.9 - i * 0.1); hiss(0, 0.4, 0.04, [1500, 700], { q: 0.5, up: 0.05 }); }),
+  // Chips pushed over cloth for `secs`: a low hiss that swells and fades, and the pile rattling a little.
+  slide: (secs = 0.8) => {
+    const now = ctx.currentTime, len = Math.min(1.9, Math.max(0.3, secs));
+    if (now - lastHiss < 0.16) return;
+    lastHiss = now;
+    hiss(0, len, 0.034 + len * 0.008, [1200, 600], { q: 0.6, up: len * 0.24, hold: len * 0.2 });
+    hiss(0, len * 0.9, 0.012, 2600, { q: 0.8, up: len * 0.22, hold: len * 0.1 });
+    for (let i = 0, n = 2 + Math.round(len * 2); i < n; i++) click(len * (0.12 + 0.55 * Math.random()), 0.22);
+  },
+  // A card drawn from the shoe: paper over the lip, falling in pitch.
+  cardSlide: () => hiss(0, 0.11, 0.075, [2900, 1300], { q: 1.1, up: 0.012 }),
+  // A card landing: a soft pat on the cloth with the small snap of its edge.
+  cardDown: () => { hiss(0, 0.05, 0.11, 1100, { q: 0.5, type: "lowpass" }); hiss(0.004, 0.014, 0.05, 2800, { q: 1.2 }); knock(170, 0, 0.045, 0.07); },
+  // A card turned over: the lift, then the face slapping down.
+  cardTurn: () => { hiss(0, 0.09, 0.05, [1400, 3000], { q: 0.9, up: 0.03 }); hiss(0.1, 0.05, 0.12, 1300, { q: 0.5, type: "lowpass" }); hiss(0.102, 0.012, 0.06, 2600, { q: 1.3 }); knock(190, 0.1, 0.04, 0.06); },
+  // Cards gathered up across the cloth.
+  cardSweep: () => { hiss(0, 0.26, 0.06, [2000, 1000], { q: 0.8, up: 0.07 }); hiss(0.05, 0.16, 0.025, 2700, { q: 1, up: 0.04 }); },
+};
+const FELT = { card: "cardDown", deal: "cardSlide", flip: "cardTurn", swish: "cardSweep", chip: "clay" };
+
 const SOUNDS = {
+  ...TABLE,
   chip: () => { const f = 2300 + Math.random() * 900; tone(f, 0, 0.05, "triangle", 0.09); tone(f * 1.52, 0.012, 0.04, "sine", 0.06); slap(0, 0.02, 0.18); },
   win: () => [523, 659, 784].forEach((f, i) => tone(f, i * 0.08, 0.2)),
   jackpot: () => { slap(0, 0.2, 0.8); [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.05 + i * 0.075, 0.28)); },
@@ -70,7 +152,10 @@ const SOUNDS = {
   over: () => { tone(392, 0, 0.16); tone(523, 0.15, 0.16); tone(659, 0.3, 0.4); },
 };
 
-export function play(name) {
+export function play(name, how) {
   if (muted || !ctx || ctx.state !== "running") return;
-  SOUNDS[name]?.();
+  SOUNDS[name]?.(how);
 }
+
+/** The same call for the Blackjack table: its cards and chips get the softer table sounds, every other name plays as ever. */
+export const felt = (name, how) => play(FELT[name] ?? name, how);
