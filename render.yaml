@@ -1,0 +1,10 @@
+# The free plan has no disk: tables are lost on a redeploy or when the service sleeps.
+# To keep them, use a paid plan with a disk mounted at /data.
+services:
+  - type: web
+    name: bluff
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    # Tables live in one process, so never run more than one instance.
+    numInstances: 1
