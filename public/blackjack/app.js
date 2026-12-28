@@ -425,7 +425,7 @@ function place() {
       const at = scene.where(id, Number(el.dataset.hand) || 0), p = id === "dealer" ? at : at?.[kind];
       // Short, wide screens: names and totals stand beside the cards.
       if (at?.side && innerHeight < 480 && innerWidth > innerHeight && kind !== "bet") to = `translate(${Math.round(at.edge.x)}px,${Math.round(at.edge.y)}px) translate(${at.side < 0 ? "-100%" : "0"},${kind === "tag" ? "-100%" : "0"})`;
-      else if (p && id === "dealer") to = `translate(${Math.round(Math.min(p.x, innerWidth - el.offsetWidth - 4))}px,${Math.round(p.y)}px) translate(0,-50%)`;
+      else if (p && id === "dealer") to = `translate(${Math.round(Math.min(p.x, innerWidth - el.offsetWidth - 4))}px,${Math.round(Math.max(p.y, barSpace() + el.offsetHeight / 2 + 6))}px) translate(0,-50%)`; // never under the bar, also while the camera is close
       else if (p) { const w = el.offsetWidth / 2 + 4; to = `translate(${Math.round(Math.max(w, Math.min(innerWidth - w, p.x)))}px,${Math.round(p.y)}px) translate(-50%,${kind === "total" ? "-104%" : "0"})`; }
     }
     el.style.setProperty("visibility", to ? "visible" : "hidden");
