@@ -25,6 +25,8 @@ const UNIT = 5;
  * hand = { players: [{ id, stack }], small, big, actions: [{ id, move, to? }] }
  * players start left of the button, so the last one has the button. Moves are fold, check,
  * call, raise (to = total in front on this street) and leave (folded out of turn unless all-in).
+ * Leaving after the last decision of the hand folds nobody: whoever has nothing left to decide is
+ * in the same place as an all-in player, and has already won if everybody else folded.
  * Returns where the hand stands: { seats, street, turn, legal, over, pots, ... }. Throws on a
  * move that is not allowed.
  */
@@ -77,7 +79,7 @@ export function follow(hand) {
   settleStreets();
   for (const a of hand.actions) {
     const s = seat(a.id);
-    if (a.move === "leave") { if (s.live && s.left > 0) s.live = false; settleStreets(); continue; }
+    if (a.move === "leave") { if (s.live && s.left > 0 && whose() >= 0) s.live = false; settleStreets(); continue; }
     const at = whose();
     if (at < 0 || seats[at] !== s) throw new Error(`${a.id} acts out of turn`);
     const can = legalFor(s);
@@ -104,7 +106,8 @@ export function follow(hand) {
     legal: over ? null : legalFor(seats[at]),
     live: seats.filter((s) => s.live).map((s) => s.id),
     faceUp: over && !alone() && seats.filter(canStillBet).length <= 1,
-    gathered: potsOf(seats.map((s) => ({ id: s.id, live: s.live, total: s.before }))),
+    // Chips in the middle now. What somebody had in front when they left the table is moved there at once.
+    gathered: potsOf(seats.map((s) => ({ id: s.id, live: s.live, total: s.before + (hand.gone?.has(s.id) && !s.live ? s.street : 0) }))),
   };
 }
 
@@ -258,6 +261,9 @@ export function examples() {
   same([gone.returned, gone.chips], [null, { a: 890, b: 990, c: 1120 }], "a bet left behind is won");
   // An all-in player who leaves is still paid: a is in for 100 with Aces.
   same(settle(H({ a: 100, b: 1000 }, 5, "b r100, a c, a x", dry, { a: "AS AD", b: "KS KD" })).chips, { a: 200, b: 900 }, "all-in and gone");
+  // Nothing left to decide: b covers a, who is all-in, and leaves. The hand plays on and b's Kings win.
+  same(settle(H({ a: 100, b: 1000 }, 5, "b r100, a c, b x", dry, { a: "QS QD", b: "KS KD" })).chips, { a: 0, b: 1100 }, "leaving after the last decision");
+  same(settle(H({ a: 100, b: 1000 }, 5, "b r100, a f, b x")).chips, { a: 90, b: 1010 }, "leaving with the pot already won");
   // c had only to be waited for: when c leaves, the others are square and the flop comes.
   same(legal(H(S, 5, "c x")), "a, call 5, raise 20-1000", "the button leaves before acting");
   return n;
@@ -287,17 +293,18 @@ function makeDeck(r, players) {
     toPlace([...suits.slice(0, k).map((s) => "A" + s), ...suits.slice(0, k).map((_, i) => "K" + suits[(i + 1) % 4])], [...Array(k).keys()].flatMap((i) => [(start + i) % players]).concat([...Array(k).keys()].map((i) => ((start + i) % players) + players)));
   }
   const salts = cards.map(() => Array.from({ length: 4 }, () => Math.floor(r.next() * 2 ** 32).toString(16).padStart(8, "0")).join(""));
+  const place = new Map(cards.map((c, i) => [c, i])), secret = new Map(salts.map((x, i) => [x, i]));
   const seals = cards.map((c, i) => createHash("sha256").update(`${i}|${c}|${salts[i]}`).digest("hex"));
-  return { cards, proof: { salts, seals, root: createHash("sha256").update(seals.join("")).digest("hex") } };
+  return { cards, proof: { salts, seals, root: createHash("sha256").update(seals.join("")).digest("hex") }, place, salts: secret };
 }
 
-/** Every string anywhere inside a value. */
-function strings(x, out = []) {
-  if (typeof x === "string") out.push(x);
-  else if (x && typeof x === "object") for (const [k, v] of x instanceof Map ? x : Object.entries(x)) { out.push(String(k)); strings(v, out); }
-  return out;
+/** Calls fn with every string anywhere inside a value that could be a card or a secret (seals are longer). */
+function strings(x, fn) {
+  if (typeof x === "string") { if (x.length < 64) fn(x); return; }
+  if (!x || typeof x !== "object") return;
+  if (Array.isArray(x)) for (const v of x) strings(v, fn);
+  else for (const k in x) { fn(k); strings(x[k], fn); }
 }
-const CARD = /^(A|[2-9]|10|J|Q|K)[SHDC]$/;
 const boardPlaces = (n) => [2 * n + 1, 2 * n + 2, 2 * n + 3, 2 * n + 5, 2 * n + 7];
 const STREETS = [0, 3, 4, 5];
 
@@ -305,8 +312,8 @@ const STREETS = [0, 3, 4, 5];
 export function playTable(E, seed, { hands = 25, log = null } = {}) {
   const r = random(seed);
   const roster = new Map(); // id -> { spot, chips, sit, slow }: the referee's own books
-  const seen = { hands: 0, actions: 0, showdowns: 0, sidePots: 0, splits: 0, odd: 0, leaves: 0, timeouts: 0, refused: 0, reopened: 0, blocked: 0, shortBlinds: 0 };
-  let now = 1_000_000, names = 0, hand = null, deckNow = null, lastButton = null, buttonSpot = null, dealt = null;
+  const seen = { hands: 0, actions: 0, showdowns: 0, sidePots: 0, splits: 0, odd: 0, leaves: 0, timeouts: 0, refused: 0, reopened: 0, blocked: 0, shortBlinds: 0, buttonSkips: 0 };
+  let now = 1_000_000, names = 0, hand = null, deckNow = null, lastButton = null, buttonSpot = null, lastBig = null, dealt = null;
   const story = [];
   const say = (line) => { story.push(line); log?.(line); };
   const deck = () => { deckNow = dealt = makeDeck(r, dealtIn().length); return { cards: [...deckNow.cards], proof: deckNow.proof }; };
@@ -314,6 +321,7 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
   const dealtIn = () => [...roster].filter(([, p]) => p.chips > 0 && !p.sit).sort((a, b) => a[1].spot - b[1].spot).map(([id, p]) => ({ id, ...p }));
 
   let blinds = r.of([5, 10, 25, 50]), settings = { smallBlind: blinds, minBuy: blinds * 20, maxBuy: blinds * 400, turnTime: r.of([15, 30, 60, 0]) };
+  let limit = settings.maxBuy; // new settings count from the next hand
   const t = E.createTable({ settings });
   const buy = () => { const s = settings; return Math.min(s.maxBuy, s.minBuy + UNIT * r.int(r.of([1, 8, 60, 200]))); };
   const join = () => {
@@ -340,9 +348,9 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
       const id = r.of(ids);
       say(`${id} leaves the table`);
       goes(id);
+      if (inHand(id)) hand.gone.add(id);
       const out = E.removePlayer(t, id, ctx());
       must(out == null || out.ok !== false, "leaving", () => `removePlayer(${id}) was refused: ${out?.error}`);
-      if (liveNow(id)) hand.gone.add(id);
       roster.delete(id);
     } else if (r.chance(0.02)) {
       const id = r.of(ids), p = roster.get(id), on = !p.sit;
@@ -357,7 +365,7 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
       const before = structuredClone(t), out = E.rebuy(t, id, amount);
       if (live) must(!out.ok, "rebuy in a hand", () => `${id} could add chips in the middle of a hand`);
       if (out.ok) {
-        must(p.chips + amount <= settings.maxBuy || p.chips === 0, "rebuy over the limit", () => `${id} had ${p.chips}, added ${amount}, limit ${settings.maxBuy}`);
+        must(p.chips + amount <= Math.max(limit, settings.maxBuy), "rebuy over the limit", () => `${id} had ${p.chips}, added ${amount}, limit ${limit}`);
         if (inHand(id) && !hand.closed) hand.extra.set(id, (hand.extra.get(id) ?? 0) + amount); else p.chips += amount;
         say(`${id} adds ${amount}`);
       } else must(isDeepStrictEqual(t, before), "a refused action changed the table", () => `rebuy(${id}, ${amount})`);
@@ -375,18 +383,25 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
     }
   };
 
+  /** Where the hand stands, worked out again only when something was done. */
+  const standing = () => {
+    if (hand.known?.after !== hand.actions.length) { const f = follow(hand); hand.known = { after: hand.actions.length, f, end: f.over ? settle(withCards()) : null }; }
+    return hand.known;
+  };
+
   /** Nobody may be sent a card or a salt they are not entitled to. */
   const leaks = (v, viewer) => {
     if (!dealt || !hand) return;
-    const n = hand.players.length, place = new Map(dealt.cards.map((c, i) => [c, i]));
+    const n = hand.players.length, { place, salts } = dealt;
     const may = new Set(boardPlaces(n).slice(0, v.board.length));
-    const f = follow(hand), end = f.over ? settle(withCards()) : null;
-    hand.players.forEach((p, seat) => { if (p.id === viewer || (end?.shown.includes(p.id)) || hand.chose.has(p.id)) { may.add(seat); may.add(seat + n); } });
-    for (const s of strings(v)) {
-      if (CARD.test(s)) must(may.has(place.get(s)), "a card was leaked", () => `${viewer ?? "a watcher"} was sent ${s} (place ${place.get(s)}) in phase ${v.phase}`);
-      const at = dealt.proof.salts.indexOf(s);
-      if (at >= 0) must(may.has(at), "a secret was leaked", () => `${viewer ?? "a watcher"} was sent the salt of place ${at} in phase ${v.phase}`);
-    }
+    const { f, end } = standing();
+    hand.players.forEach((p, seat) => { if (p.id === viewer || end?.shown.includes(p.id) || hand.open.has(p.id) || hand.chose.has(p.id)) { may.add(seat); may.add(seat + n); } });
+    for (const id of end?.shown ?? []) hand.open.add(id); // what was face up once may stay face up
+    strings(v, (s) => {
+      if (place.has(s)) must(may.has(place.get(s)), "a card was leaked", () => `${viewer ?? "a watcher"} was sent ${s} (place ${place.get(s)}) in phase ${v.phase}`);
+      const at = salts.get(s);
+      if (at !== undefined) must(may.has(at), "a secret was leaked", () => `${viewer ?? "a watcher"} was sent the salt of place ${at} in phase ${v.phase}`);
+    });
     const len = f.over ? 5 : STREETS[f.street];
     must(v.board.length <= len, "the board is ahead", () => `${v.board.length} board cards on street ${f.street}`);
     v.board.forEach((c, i) => must(c === dealt.cards[boardPlaces(n)[i]], "wrong board card", () => `board card ${i + 1} is ${c}, the deck says ${dealt.cards[boardPlaces(n)[i]]}`));
@@ -404,7 +419,13 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
     seen.hands++;
     const order = before.players;
     const spots = order.map((p) => p.spot);
-    const next = lastButton == null ? null : spots.find((s) => s > lastButton) ?? spots[0];
+    // The next dealt-in player clockwise. One further when that would make somebody pay the big blind twice running
+    // (TDA does the same when a table gets down to two; the engine does it for newcomers as well).
+    let next = lastButton == null ? null : spots.find((s) => s > lastButton) ?? spots[0];
+    if (next != null) {
+      const from = spots.indexOf(next), big = order[(from + (order.length === 2 ? 1 : 2)) % order.length].id;
+      if (big === lastBig) { next = spots[(from + 1) % spots.length]; seen.buttonSkips++; }
+    }
     const said = typeof v.button === "number" ? v.button : v.players.find((p) => p.id === v.button)?.spot;
     buttonSpot = next ?? said;
     must(said === buttonSpot, "button", () => `the button is at spot ${said}, it should have moved from ${lastButton} to ${buttonSpot} (dealt in: ${spots})`);
@@ -412,10 +433,13 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
     const at = spots.indexOf(buttonSpot);
     must(at >= 0, "button", () => `the button is at spot ${buttonSpot} but nobody there is dealt in`);
     const round = [...order.slice(at + 1), ...order.slice(0, at + 1)];
-    hand = { players: round.map((p) => ({ id: p.id, stack: p.chips })), small: before.small, big: before.small * 2, actions: [], chose: new Set(), gone: new Set(), extra: new Map(), closed: false, no: v.hand, results: null, returned: null };
+    hand = { players: round.map((p) => ({ id: p.id, stack: p.chips })), small: before.small, big: before.small * 2, actions: [], chose: new Set(), gone: new Set(), open: new Set(), extra: new Map(), closed: false, no: v.hand, results: null, returned: null };
     for (const p of round) if (p.chips < hand.big) seen.shortBlinds += [round.length === 2 ? 1 : 0, round.length === 2 ? 0 : 1].includes(round.indexOf(p)) ? 1 : 0;
     const small = round[round.length === 2 ? 1 : 0].id, big = round[round.length === 2 ? 0 : 1].id;
     must(v.blinds?.small === small && v.blinds?.big === big, "blinds", () => `blinds ${J(v.blinds)}, should be ${small} and ${big}`);
+    must(big !== lastBig, "big blind twice running", () => big);
+    lastBig = big;
+    limit = settings.maxBuy;
     say(`-- hand ${v.hand}, blinds ${hand.small}/${hand.big}, left of the button first: ${round.map((p) => `${p.id} ${p.chips}`).join(", ")}`);
     say(`   deck ${dealt.cards.slice(0, 2 * round.length + 8).join(" ")}`);
   };
@@ -536,14 +560,18 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
     let guard = 0;
     while (seen.hands < hands || (hand && !hand.closed)) {
       if (++guard > hands * 400) throw new Difference("the table is stuck", `no end after ${guard} steps, phase ${E.viewFor(t, null).phase}`);
-      if (seen.hands < hands) disturb();
-      const v = E.viewFor(t, null);
+      let v = E.viewFor(t, null);
+      const look = () => {
+        if (v.results && hand) { hand.results = structuredClone(v.results); hand.returned = v.returned; }
+        if (hand && !hand.closed && v.phase === "pay") close(v);
+      };
+      look();
+      if (hand?.closed && seen.hands >= hands) break;
+      if (seen.hands < hands) { disturb(); v = E.viewFor(t, null); look(); }
       if (hand && v.hand === hand.no) {
-        if (v.results) { hand.results = structuredClone(v.results); hand.returned = v.returned; }
         leaks(v, null);
         for (const id of roster.keys()) leaks(E.viewFor(t, id), id);
       }
-      if (hand && !hand.closed && v.phase === "pay") close(v);
       if (v.phase === "bet" && v.turn) { act(v); continue; }
       // Anybody without chips buys in again or goes; at least two must be able to play.
       if (!hand || hand.closed) {
