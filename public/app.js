@@ -81,6 +81,8 @@ let lastShape = "";
 export function render() {
   const ends = [...document.querySelectorAll("[data-end]")].map((el) => [el, el.scrollHeight - el.scrollTop - el.clientHeight < 40]);
   patch(root, view().filter(Boolean));
+  // The first time a hand appears its width is not known yet, and without it there are no cards to deal.
+  if (!S.handWidth && (S.handWidth = document.querySelector(".play .hand")?.clientWidth || 0)) patch(root, view().filter(Boolean));
   for (const [el, stick] of ends) if (stick && el.isConnected) el.scrollTop = el.scrollHeight;
   const g = S.room?.game;
   const shape = g ? [innerWidth, innerHeight, S.handWidth, g.phase, g.lastPlay?.id, g.hand?.length, g.players.length, g.turnId].join() : "";
@@ -368,7 +370,7 @@ const later = (fn, ms) => beats.push(setTimeout(fn, ms));
 function suspense(e, tell) {
   const n = S.room?.game?.lastPlay?.count || 1;
   const quiet = motion.still();
-  if (!quiet) for (let i = 0; i < n; i++) later(() => sound.play("flip"), motion.turnAt(i, n) + 120);
+  if (!quiet) for (let i = 0; i < n; i++) later(() => sound.play("flip"), motion.flipAt(i, n));
   later(() => {
     sound.play("slam");
     sound.play(e.bluff ? "bluff" : "truth");

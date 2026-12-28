@@ -215,9 +215,14 @@ input:not([type=radio]):focus-visible { outline-offset: -4px; outline-color: var
 .pile .back { position: absolute; left: 50%; top: 50%; width: var(--bw); height: var(--bh); }
 .pile .back { transition: transform .3s ease-out; }
 .loose { position: fixed; z-index: 25; pointer-events: none; }
+.skin { position: absolute; inset: -1px; width: auto; height: auto; z-index: 2; pointer-events: none; }
+.hop { position: fixed; z-index: 24; pointer-events: none; border: 4px solid var(--on); }
 .win { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 35; pointer-events: none; }
 .tally { font-size: 14px; color: var(--soft); }
 .tally span { display: block; }
+/* One line, so the hand does not change size when a pile goes out of play */
+.s0 .tally span { display: inline; }
+.s0 .tally span::before { content: ", "; }
 
 /* The reveal lies over the table and scales to it. It never takes height from the hand. */
 .table > .reveal { position: absolute; inset: 0; z-index: 2; container-type: size; background: var(--on); color: var(--on-ink); font-weight: 600; font-size: 16px; }
@@ -239,6 +244,20 @@ input:not([type=radio]):focus-visible { outline-offset: -4px; outline-color: var
 .turn > * { -webkit-backface-visibility: hidden; backface-visibility: hidden; }
 .turn > .back { position: absolute; inset: 0; transform: rotateY(180deg); }
 @keyframes turn { from { transform: rotateY(180deg); } 50% { transform: rotateY(90deg) scale(1.16); } }
+/* The last card to turn is held for a moment first */
+.shown .turn:last-child { animation-name: last; animation-duration: .74s; }
+@keyframes last { from { transform: rotateY(180deg); } 45% { transform: translateY(-5%) rotateY(180deg) scale(1.1); } 72% { transform: translateY(-5%) rotateY(90deg) scale(1.2); } }
+/* With the verdict, the lies step out of the row and the true cards step back */
+.lie .shown .fake { translate: 0 -3%; rotate: 5deg; scale: 1.04; animation: turn .44s var(--at) cubic-bezier(.3, .1, .2, 1) both, caught .3s var(--d) cubic-bezier(.2, .8, .2, 1) both; }
+.lie .shown .fake:last-child { animation-name: last, caught; animation-duration: .74s, .3s; }
+.lie .shown .honest { translate: 0 5%; scale: .88; animation: turn .44s var(--at) cubic-bezier(.3, .1, .2, 1) both, caught .3s var(--d) ease-out both; }
+.lie .honest > .card { opacity: .5; animation: dim .3s var(--d) both; }
+/* All true: the row jumps as one */
+.reveal:not(.lie) .shown .turn { animation: turn .44s var(--at) cubic-bezier(.3, .1, .2, 1) both, proud .42s var(--d) ease-out both; }
+.reveal:not(.lie) .shown .turn:last-child { animation-name: last, proud; animation-duration: .74s, .42s; }
+@keyframes proud { 40% { translate: 0 -9%; scale: 1.05; } 75% { translate: 0 0; scale: .97; } }
+@keyframes caught { from { translate: 0 0; rotate: 0deg; scale: 1; } }
+@keyframes dim { from { opacity: 1; } }
 .shown { perspective: 900px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; --cw: min(100px, 26cqh, (100cqw - 24px) / var(--k) - 6px); }
 .many .shown { gap: 4px; --cw: min(60px, 15cqh, (100cqw - 24px) / 6 - 4px); }
 .many .shown :is(.pips, .court, .foot-index) { display: none; }
@@ -290,8 +309,8 @@ input:not([type=radio]):focus-visible { outline-offset: -4px; outline-color: var
 @keyframes bump { from { transform: scale(1.5); } }
 .count { display: inline-block; }
 .held .back { transition: transform .28s ease-out; }
-.claim strong { animation: say .22s ease-out; }
-@keyframes say { from { opacity: 0; transform: scale(.8); } }
+.claim strong { animation: say .26s ease-out; }
+@keyframes say { from { opacity: 0; transform: scale(1.2); } 60% { opacity: 1; transform: scale(.95); } }
 .call { animation: up .2s ease-out; }
 @keyframes up { from { transform: translateY(40%); opacity: 0; } }
 .status.mine { background: var(--on); color: var(--on-ink); }
@@ -426,6 +445,15 @@ kbd { display: inline-block; min-width: 26px; padding: 2px 6px; margin: 6px 6px 
   .pile, .table.s0 .pile { height: 46px; --bw: 28px; --bh: 38px; }
   
   .call, .idle { height: 68px; }
+}
+
+/* Whoever takes the pile comes up over the reveal, where the words leave room above them */
+@media (min-height: 760px) {
+  .seat[data-takes] { z-index: 3; }
+  [data-takes] .held { visibility: hidden; }
+  .table > .reveal .flip { padding-top: 72px; }
+  .table > .reveal.many .flip { padding-top: 58px; gap: 8px; }
+  .many .verdict { font-size: min(25cqw, 21cqh); }
 }
 
 /* Opponents' cards, where the table has room for them */
