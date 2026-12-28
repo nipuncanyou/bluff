@@ -51,7 +51,8 @@ export async function createKit(renderer, scene, redraw) {
   const PAPER = "#FCFBF8", BACK = "#B31419";
   const sharp = renderer.capabilities.getMaxAnisotropy();
   const cardSheet = (draw) => { const t = sheet(CW, CH, draw); t.anisotropy = sharp; return t; };
-  const faces = new Map();
+  const faces = new Map(), courts = {};
+  for (const r of "KQJ") for (const x of "SHDC") courts[r + x] = load(`/cards/${r + x}.svg`); // ready before they are dealt
   function face(id) {
     const r = id.slice(0, -1), s = id.at(-1), key = r + s;
     if (faces.has(key)) return faces.get(key);
@@ -73,7 +74,7 @@ export async function createKit(renderer, scene, redraw) {
     };
     const t = cardSheet(paint(null));
     faces.set(key, t);
-    if (!PIPS[r]) load(`/cards/${key}.svg`).then((img) => { if (!img || faces.get(key) !== t) return; const c = t.image.getContext("2d"); c.setTransform(1, 0, 0, 1, 0, 0); paint(img)(c, CW, CH); t.needsUpdate = true; redraw(); });
+    if (!PIPS[r]) (courts[key] ??= load(`/cards/${key}.svg`)).then((img) => { if (!img || faces.get(key) !== t) return; const c = t.image.getContext("2d"); c.setTransform(1, 0, 0, 1, 0, 0); paint(img)(c, CW, CH); t.needsUpdate = true; redraw(); });
     return t;
   }
   /** Faces nobody is holding are let go, so a long evening does not fill the memory. */

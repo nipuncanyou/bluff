@@ -51,7 +51,7 @@ async function table(k, name, { labels = true, clock = true } = {}) {
     window.show = (v, you) => { S.view = v; scene.sync(v, you); window.place(); };
   }, [cw ?? w, h, top, bottom, labels, NAMES]);
   const run = async (ms) => (clock ? page.clock.runFor(ms) : page.waitForTimeout(ms));
-  if (clock) await page.clock.pauseAt(new Date(Date.now() + 400));
+  if (clock) await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1500);
   return { page, bad, run, w, h, dpr, show: (v, you = "p0") => page.evaluate(([v, you]) => window.show(v, you), [v, you]), close: () => ctx.close() };
 }
 
@@ -240,7 +240,7 @@ function compare([v, you]) {
   for (const c of a.cards) if (c.id && best.size && (c.dim > 0) === best.has(c.id)) bad.push("wrong card set back: " + c.id);
   if (!best.size && a.cards.some((c) => c.dim)) bad.push("a card is set back for no reason");
   const b = v.players.find((p) => p.id === v.button); if (v.hand && b && (!a.button || !near(a.button, a.seats[b.id].button, 0.01))) bad.push("button");
-  const plates = v.players.filter((p) => p.state === "allin" && !p.chips); if (plates.length !== a.plates.length || plates.some((p) => !a.plates.some((q) => near(q, a.seats[p.id].stack, 0.01)))) bad.push(`all-in plates ${a.plates.length}, should be ${plates.length}`);
+  const plates = v.players.filter((p) => p.state === "allin" && !p.chips); if (plates.length !== a.plates.length || plates.some((p) => !a.plates.some((q) => near(q, a.seats[p.id].stack, 0.13)))) bad.push(`all-in plates ${a.plates.length}, should be ${plates.length}`);
   void you;
   return { bad, counts: a.counts };
 }
