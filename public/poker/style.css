@@ -166,7 +166,7 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 36px; background: var
 .result .back { font-size: 14px; line-height: 18px; color: inherit; }
 .result.many small { color: inherit; } .result.n2 span { grid-column: 1 / -1; } .result.n3 p { grid-template-columns: auto auto 1fr; }
 .result.many strong { font-size: 16px; line-height: 21px; letter-spacing: 0; }
-.result.many span { font-size: 14px; line-height: 19px; } .result.n3 span { font-size: 13px; font-stretch: 75%; } .result.n3 p { column-gap: 6px; } .result.n3 small { font-size: 12px; font-stretch: 85%; }
+.result.many span { font-size: 14px; line-height: 19px; } .result.n3 span { font-size: 13px; font-stretch: 75%; } .result.n3 p { column-gap: 6px; } .result.n3 small { font-size: 13px; font-stretch: 75%; }
 .btn.show { flex: none; border: 2px solid currentColor; padding: 0 12px; }
 
 /* ---- sitting down ---- */
