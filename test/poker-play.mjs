@@ -76,7 +76,9 @@ const open = async (name, width, height) => {
   await p.fill("#name", name); await p.click(".sit .go"); await p.waitForSelector(".head");
   return p;
 };
-const a = await open("Nia", 1280, 800), b = await open("Dev", 390, 844);
+const a = await open("Nia", 1280, 800);
+const itself = async (yes) => { await a.click("#menu"); await a.click("text=Table settings"); await a.click(`[aria-label="Deals by itself"] >> text=${yes}`); await a.waitForTimeout(300); await a.keyboard.press("Escape"); };
+await itself("No"); const b = await open("Dev", 390, 844);
 for (let i = 0; i < 3; i++) { await a.click("#menu"); await a.click("text=Add a bot"); await a.waitForTimeout(150); await a.click(".menu .shut"); }
 const faults = () => {
   const out = [], hit = (x, y) => x.left < y.right - 2 && y.left < x.right - 2 && x.top < y.bottom - 2 && y.top < x.bottom - 2;
@@ -100,6 +102,11 @@ async function act(p) {
   else if (s.on.includes("I am back")) await click("text=I am back", "back");
   else if (s.on.includes("Show my cards") && r < 0.5) await click("text=Show my cards", "show");
 }
+check(await b.locator("text=Waiting for Nia to deal").waitFor({ timeout: 6000 }).then(() => true, () => false), "without deals by itself, everybody else sees who deals");
+check((await b.locator("#do-deal").count()) === 0, "only the host has the Deal button");
+await a.waitForTimeout(400); await a.screenshot({ path: "test/shots/poker-live-deal.png" }); await a.dblclick("#do-deal");
+check(await b.waitForFunction(() => /Hand 1$/.test(document.querySelector(".rules")?.textContent ?? ""), null, { timeout: 6000 }).then(() => true, () => false), "Deal the hand begins one hand, even with a double tap");
+await itself("Yes");
 const t0 = Date.now(); let fresh = 0, shots = 0, out = false;
 while (Date.now() - t0 < secs * 1000) {
   await Promise.all([act(a), act(b)]); await a.waitForTimeout(260);

@@ -163,6 +163,7 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 36px; background: var
 .result span { font-size: 17px; line-height: 21px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result.long strong { font-size: 19px; line-height: 23px; } .result.long .show { padding: 0 8px; font-size: 14px; }
 .result.many p { grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; }
+.result .back { font-size: 14px; line-height: 18px; color: inherit; }
 .result.many small { color: inherit; } .result.n2 span { grid-column: 1 / -1; } .result.n3 p { grid-template-columns: auto auto 1fr; }
 .result.many strong { font-size: 16px; line-height: 21px; letter-spacing: 0; }
 .result.many span { font-size: 14px; line-height: 19px; }
