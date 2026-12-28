@@ -116,7 +116,7 @@ class Client {
       this.send({ t: "act", action: botAction(g, Math.random) });
     };
     // At test speed a move can hit the message limit. A person would just press again.
-    this.onRefused = () => setTimeout(() => { done = ""; if (this.ws.readyState === 1) this.onState(this.room); }, 120);
+    this.onRefused = () => setTimeout(() => { done = ""; if (this.ws.readyState === 1) this.onState?.(this.room); }, 120);
     if (this.room) this.onState(this.room);
   }
 }
@@ -479,7 +479,7 @@ test("table and socket limits", async () => {
   assert.equal(new Set(a.room.seats.map((s) => s.name)).size, 10);
   await a.refused({ t: "addBot" }, /full/);
   const others = Array.from({ length: 59 }, () => new Client(app, id));
-  await Promise.all(others.map((c) => c.until((r) => r)));
+  await Promise.all(others.map((c) => c.until((r) => r, "sixty people at one table", 20_000)));
   const extra = new Client(app, id);
   assert.equal(await extra.closed, 4008);
   await others[0].drop();

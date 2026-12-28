@@ -9,6 +9,7 @@ touched it is "sit, get cards, play". House rules, design bans and fairness rule
 - Cards are "KS", "10H" (rank + suit). One 52-card deck, freshly shuffled for every hand (unbiased, `node:crypto` randomInt).
 - All chip amounts are whole multiples of UNIT = 5. Small blind is half the big blind.
 - Players sit in fixed spots 0..7. The button moves to the next player who is dealt in. If that would make one person pay the big blind two hands running, it moves one further. Heads-up: the button posts the small blind, acts first before the flop and last after it. Someone who sits down mid-hand waits for the next hand; nobody has to post extra to join.
+- Going away saves no blinds. Someone who was sitting out, or had left the table, while a hand was dealt waits when they are back until the big blind reaches them. The button goes to the next player who is not waiting, the small blind to the next such player after the button, and the big blind to the next player after the small blind whether waiting or not: a waiting player it reaches is dealt in there, all others who wait are passed over. (With two dealt in the button is still the small blind, and the rule against two big blinds running still moves the button one further, with everything counted again from there.) If fewer than two players are ready who are not waiting, nobody waits. New players come in at once; being away without a hand being dealt costs nothing.
 - Streets: preflop, flop (3), turn, river. One card is burned before each. Betting order, minimum raise and side pots follow standard casino rules (TDA):
   - Minimum bet = big blind. Minimum raise = the size of the last full bet or raise on this street.
   - An all-in smaller than a full raise is allowed; it does not reopen raising to players who have already acted, unless several short all-ins add up to a full raise for them.
@@ -19,7 +20,9 @@ touched it is "sit, get cards, play". House rules, design bans and fairness rule
 - When betting is over because everyone (or all but one) is all-in, all live hands are turned face up and the rest of the board runs out, street by street.
 - Showdown: the last to bet or raise on the river shows first (or first left of the button), then clockwise. A hand that cannot win any pot is mucked without being shown, and its owner may choose to show it. Winning hands are always shown. If everyone folds, the winner's cards stay hidden, and they may choose to show.
 - Time runs out: check if possible, otherwise fold. Two timeouts in a row sit the player out, after that check or fold. Leaving or sitting out when nothing is left to decide does not fold the hand.
-- Leaving, being removed or sitting out during a hand: they are folded at once if they are not all-in; if all-in, their hand plays on and is paid. Chips are never made or lost except by buying in and cashing out.
+- Removed by the host during a hand: it counts when the hand is over, so nobody can win a pot that way. Until then they keep their cards and play on as usual; a table without a turn time gives them 30 s a turn. The host cannot take it back or hurry it. Somebody not in the hand goes at once.
+- Leaving or sitting out during a hand: they are folded at once if they are not all-in; if all-in, their hand plays on and is paid. Chips are never made or lost except by buying in and cashing out.
+- Coming back after leaving: the same person's score goes on from where it was. With buying again turned off they get exactly the chips they left with, and nobody who left with none can sit down again.
 - Best five of seven, all the usual ranks, A-2-3-4-5 is a straight, suits never break ties.
 
 ## Settings (host only, take effect next hand)
@@ -46,7 +49,7 @@ Changes the table in place; every action is checked fully before anything change
 
 ## What the page is sent (view.game)
 `{ hand, phase, street, actionSeq, settings, button, blinds:{small:id, big:id}, board:[ids], pots:[{amount, ids:[eligible]}], toCall, minTo, turn:{id, deadline}|null, lastAct:{id, move, amount, allIn}|null,
-players:[{id, name, spot, chips, bet, total, state:"in"|"folded"|"allin"|"out"|"waiting", sittingOut, bought, cards: null | [id|null, id|null], shown, handName|null, last: move word|null}],
+players:[{id, name, spot, chips, bet, total, state:"in"|"folded"|"allin"|"out"|"waiting", sittingOut, bought, cards: null | [id|null, id|null], shown, handName|null, last: move word|null, waiting: "bigBlind"|null, removing (leaves after this hand)}],
 can: null | {check, call, callAmount, min, max, canRaise}, canShow, canRebuy,
 results: null | [{pot, amount, winners:[{id, amount, name, best:[5 ids]}]}], returned: {id, amount}|null, proof:{...}, deadline }`
 Cards: your own always; others only when shown by the rules; otherwise `[null, null]` for a live unseen hand and `null` for no hand. `handName` for you is your best hand so far; for others only once shown. `pots` counts gathered chips only; `bet` is what is in front of a player now.

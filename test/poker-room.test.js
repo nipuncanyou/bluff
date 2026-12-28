@@ -80,7 +80,7 @@ async function newRoom(app, settings) {
 }
 
 const GAME = ["actionSeq", "blinds", "board", "button", "buttonSpot", "can", "canRebuy", "canShow", "canStart", "deadline", "hand", "lastAct", "minTo", "nextSettings", "phase", "players", "pots", "proof", "results", "returned", "settings", "street", "toCall", "turn"];
-const PLAYER = ["bet", "bought", "cards", "chips", "handName", "id", "last", "left", "name", "shown", "sittingOut", "spot", "state", "total"];
+const PLAYER = ["bet", "bought", "cards", "chips", "handName", "id", "last", "left", "name", "removing", "shown", "sittingOut", "spot", "state", "total", "waiting"];
 
 class Client {
   constructor(app, room, token) {
@@ -434,10 +434,13 @@ test("removed in the middle of a hand, in and out of turn", async () => {
     const { hand } = room.game;
     const target = (room.game.turn.id === b.id) === inTurn ? b : c;
     a.send({ t: "kick", id: target.id });
+    await a.until((r) => r.game.players.find((p) => p.id === target.id).removing);
+    assert.equal(target.me().state, "in", "the hand is still theirs");
+    for (const p of players) p.autoplay(free);
     await target.until(() => target.msgs.some((m) => m.t === "kicked"));
     await target.until((r) => r.seats.length === 2);
+    for (const p of players) p.stop();
     assert.ok(!target.g.can && !target.me());
-    assert.equal(room.game.hand, hand);
     await target.refused({ t: "sit", name: "Back" }, /removed/);
     const left = players.filter((p) => p !== target);
     for (const p of left) p.autoplay(free);
@@ -535,12 +538,17 @@ test("without a clock, somebody who dropped is played for after a while and sat 
   const [a, b, c] = players;
   await playTo(players, room, "bet", "flop");
   await b.drop();
+  await upTo(() => room.seat(b.id).offlineSince != null, "seen as away");
+  const left = room.seat(b.id).offlineSince, away = () => room.clock.now() - left;
   a.autoplay(free); c.autoplay(free);
   await upTo(() => room.game.players.find((p) => p.id === b.id).sittingOut, "sat out");
   const { hand } = room.game;
   await upTo(() => room.game.hand > hand + 2, "the others play on");
-  assert.ok(room.seat(b.id), "the chair is kept");
+  // Ten minutes are six seconds here, so a slow computer may already be past them.
+  const spent = away();
+  assert.ok(room.seat(b.id) || spent >= 600_000, `the chair is kept (gone after ${spent} ms)`);
   await upTo(() => !room.seat(b.id), "the chair is given up after ten minutes", 20_000);
+  assert.ok(away() >= 600_000, "and not sooner");
   clean(...players);
 });
 
