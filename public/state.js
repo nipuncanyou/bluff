@@ -67,7 +67,11 @@ export function quick(g) {
   }
   const r = same(picked);
   const more = r ? of(r) : [];
-  return more.length > picked.length ? { label: `All ${r}s`, cards: more } : null;
+  const label = `${r === g.rank ? "My" : "All"} ${r}s`;
+  if (more.length > picked.length) return { label, cards: more };
+  // Stays in its place once used, so a double tap cannot land on Clear.
+  if (picked.length === list.length && list.length <= g.maxPlay) return { label: list.length === 1 ? "Last card" : `All ${list.length}`, cards: list, done: true };
+  return more.length && (picked.length > 1 || r === g.rank) ? { label, cards: more, done: true } : null;
 }
 
 // Everything the player may do right now, worked out in one place.

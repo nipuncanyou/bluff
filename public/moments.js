@@ -80,7 +80,7 @@ export function event(e, you, nameOf) {
     const n = streak[e.callerId] = e.bluff ? (streak[e.callerId] || 0) + 1 : 0;
     if (n > 1) show({ small: e.callerId === you ? "You caught" : `${nameOf(e.callerId)} caught`, big: `${n} in a row`, kind: "hot", sound: "streak" }, verdictAt(e.cards.length) + READ);
   }
-  if (e.type === "aside" && fib) { fib = null; show(BOUGHT, 350); }
+  if (e.type === "aside") { show(fib ? { ...BOUGHT, small: "Everyone passed" } : { small: "Everyone passed", big: "Pile is gone", kind: "own", sound: "pass" }, 350); fib = null; }
   if (e.type === "out") out.push(e);
   if (e.type === "over") { clear(); out = []; }
 }

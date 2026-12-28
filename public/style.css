@@ -280,6 +280,9 @@ input:not([type=radio]):focus-visible { outline-offset: -4px; outline-color: var
 .quick { display: flex; gap: 6px; flex: none; margin: -3px 0; }
 .quick button { min-height: 44px; padding: 0 10px; border: 1px solid currentColor; border-width: 0 1px; font-size: 15px; font-weight: 800; white-space: nowrap; }
 .quick button + button { margin-left: -7px; }
+.quick button:disabled { opacity: .55; }
+.status > .clock { margin-left: auto; }
+.status > .own + .clock { margin-left: 0; }
 .status.mine { animation: sweep .3s ease-out; }
 @keyframes sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 .count, .call .clock { animation: bump .24s ease-out; }

@@ -347,6 +347,7 @@ function describe(e) {
   }
 }
 
+let late = false; // the clock ran out on you, and the next event is what was done for you
 function onEvent(e) {
   motion.before(e, S.youId);
   moments.event(e, S.youId, nameOf);
@@ -357,6 +358,8 @@ function onEvent(e) {
   else if (e.type === "call") { sound.play("call"); buzz(30); return void suspense(e, tell); }
   else if (e.type === "over") sound.play("over");
   tell();
+  if (late && e.playerId === S.youId) later(() => say(e.type === "pass" ? "Time ran out. You passed." : `Time ran out. ${claim(e.count, e.rank)} was played for you.`), 400);
+  late = e.type === "timeout" && e.playerId === S.youId;
 }
 
 /* The call plays out: cards turn, the verdict lands, the pile moves. The result is not given away early. */

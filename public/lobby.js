@@ -55,7 +55,7 @@ function players() {
             s.id === S.youId && "You", s.id === S.room.hostId && "Host", s.bot && "Bot", !s.bot && !s.online && "Offline",
           ].filter(Boolean).join(", ")),
           isHost() && s.id !== S.youId
-            ? btn("Remove", () => act.send({ t: "kick", id: s.id }), "text", { "aria-label": `Remove ${s.name}` }) : null)))
+            ? confirmBtn("kick" + s.id, "Remove", "Sure?", () => act.send({ t: "kick", id: s.id }), "text", { "aria-label": `${S.confirm === "kick" + s.id ? "Yes, remove" : "Remove"} ${s.name}` }) : null)))
       : h("p", { class: "note" }, "Nobody is sitting yet. The first to sit runs the table."),
     h("div", { class: "under" },
       isHost() && seats.length < 10 ? btn("Add a bot", () => act.send({ t: "addBot" }), "line") : null,
@@ -70,7 +70,7 @@ function results(g) {
     h("ol", null, list.map((r) => h("li", { key: r.id, class: r.id === S.youId ? "you" : "" },
       h("b", { class: "pos" }, place(r.place)),
       h("span", { class: "who" }, r.name),
-      h("span", { class: "left" }, r.cards ? `${cards(r.cards)} left` : "Out")))),
+      h("span", { class: "left" }, r.cards ? `${cards(r.cards)} left` : g.players.find((p) => p.id === r.id)?.status === "left" ? "Left early" : "Out")))),
     S.room.awards?.length ? h("dl", { class: "awards" }, S.room.awards.map((a, i) => h("div", { key: a.title, style: { "--i": i } },
       h("dt", null, a.title), h("dd", null, h("b", null, nameOf(a.id)), h("span", null, a.text))))) : null);
 }

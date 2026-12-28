@@ -93,8 +93,8 @@ function centre(g) {
           h("span", { class: "says" }, `${nameOf(p.playerId)} ${verb(p.playerId, "say", "says")}`),
           big(claim(p.count, p.rank)))
       : h("p", { class: "claim", key: "lead" + g.turnId },
-          h("span", { class: "says" }, `${nameOf(g.turnId)} ${verb(g.turnId, "lead", "leads")}`),
-          big(ladder && g.rank ? rankName(g.rank, 2) : g.turnId === S.youId ? "Pick a rank" : "New rank")),
+          h("span", { class: "says" }, `${nameOf(g.turnId)} ${verb(g.turnId, "lead, true or not", "leads")}`),
+          big(ladder && g.rank ? rankName(g.rank, 2) : g.turnId === S.youId ? "Pick cards" : "New rank")),
     h("div", { class: "heap", key: "heap" },
       pile(g),
       h("p", { class: "tally" },
@@ -122,7 +122,7 @@ function tools(g) {
   if (!g.hand?.length || S.room.paused || g.phase !== "turn") return null;
   const q = quick(g);
   return h("div", { class: "quick", key: "quick" },
-    q ? h("button", { key: "all", type: "button", "aria-label": `Pick ${q.label.toLowerCase()}`, onclick: () => act.take(q.cards) }, q.label) : null,
+    q ? h("button", { key: "all", type: "button", disabled: !!q.done, "aria-label": `Pick ${q.label.toLowerCase()}`, onclick: () => act.take(q.cards) }, q.label) : null,
     S.selected.size ? h("button", { key: "none", type: "button", "aria-label": "Clear picked cards", onclick: act.clear }, "Clear") : null);
 }
 
@@ -138,7 +138,7 @@ function status(g, m) {
   let title;
   let side = "";
   if (S.room.paused) title = "Paused";
-  else if (g.phase === "reveal") { title = "Next round"; side = String(seconds(g.reveal.endsAt)); }
+  else if (g.phase === "reveal") { title = ending(g) ? "Game over" : "Next round"; side = String(seconds(g.reveal.endsAt)); }
   else {
     title = m.mine ? "Your turn" : `${nameOf(g.turnId)} to play`;
     if (g.deadline) side = String(Math.min(S.room.settings.timer, seconds(g.deadline)));
@@ -242,15 +242,21 @@ function rankPad() {
     }, r)));
 }
 
+/* Said only once the verdict has been seen, or it would give the call away. */
+const ending = (g) => g.phase === "reveal" && !S.hold &&
+  (g.players.filter((p) => p.status === "in" || p.status === "pending").length < 2 || (S.room.settings.end === "first" && g.players.some((p) => p.status === "out")));
+
 function idle(g, m) {
   const me = g.players.find((p) => p.id === S.youId);
   if (!online()) return ["Reconnecting", "Your seat and cards are kept."];
+  if (ending(g)) return ["Game over", "Results are next."];
   if (g.phase === "reveal") return ["Cards are shown", "The next round starts by itself."];
   if (m.lead) return [`Say ${rankName(g.rank, 2)}`, "Pick the cards to put down."];
   if (me?.status === "out") return [`You finished ${place(me.place)}`, "Watch the rest of the game."];
-  if (me?.status === "left" || !me) return ["You are watching", "Sit down to join the next game."];
+  if (me?.status === "left" || !me) return ["You are watching", mySeat() ? "You are in the next game." : "Sit down to join the next game."];
   if (me.status === "pending") return ["Your last cards are down", "You are out unless somebody calls it."];
   if (g.lastPlay?.playerId === S.youId) return [`You said ${claim(g.lastPlay.count, g.lastPlay.rank)}`, "The others can call it."];
+  if (g.lastPlay && g.players.find((p) => p.id === g.lastPlay.playerId)?.status === "left") return [`${nameOf(g.lastPlay.playerId)} left the game`, "Nobody can call this one."];
   if (g.lastPlay) return ["No call for you here", `Only ${nameOf(g.turnId)} can call this one.`];
   return [`${nameOf(g.turnId)} leads`, g.mode === "same" ? "They name the rank for this round." : "You can call once they play."];
 }
@@ -268,7 +274,9 @@ function dock(g, m) {
     const total = S.room.settings.window * 1000;
     const part = g.windowEndsAt && total ? Math.max(0, Math.min(1, (g.windowEndsAt - now()) / total)) : 0;
     main = h("button", { key: "call", type: "button", class: "call", onpointerdown: () => act.arm(p.id), onclick: () => act.call() },
-      h("span", { class: "words" }, h("strong", null, "Call bluff"), h("span", null, `${nameOf(p.playerId)} said ${claim(p.count, p.rank)}`)),
+      h("span", { class: "words" }, h("strong", null, "Call bluff"), h("span", null, g.players.find((x) => x.id === p.playerId)?.status === "pending"
+        ? "Call now or they go out"
+        : `${nameOf(p.playerId)} said ${claim(p.count, p.rank)}`)),
       m.wait ? h("b", { key: "w" + m.wait, class: "clock", "aria-hidden": "true" }, m.wait) : null,
       part ? h("i", { class: "time", style: { transform: `scaleX(${part.toFixed(3)})` } }) : null);
   } else {

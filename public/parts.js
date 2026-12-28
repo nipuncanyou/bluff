@@ -57,10 +57,10 @@ export const btn = (label, onclick, cls = "", props = {}) =>
   h("button", { type: "button", class: "btn " + cls, onclick, ...props }, label);
 
 // Destructive actions need a second tap on the same button.
-export const confirmBtn = (key, label, again, run, cls = "") =>
+export const confirmBtn = (key, label, again, run, cls = "", props) =>
   btn(S.confirm === key ? again : label, () => {
     if (S.confirm === key) { act.confirm(null); run(); } else act.confirm(key);
-  }, cls + (S.confirm === key ? " sure" : ""));
+  }, cls + (S.confirm === key ? " sure" : ""), props);
 
 export const copyBtn = (cls) => btn(S.copied ? "Link copied" : "Copy link", act.copy, cls);
 
