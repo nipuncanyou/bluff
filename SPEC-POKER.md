@@ -8,17 +8,17 @@ touched it is "sit, get cards, play". House rules, design bans and fairness rule
 ## Rules of play
 - Cards are "KS", "10H" (rank + suit). One 52-card deck, freshly shuffled for every hand (unbiased, `node:crypto` randomInt).
 - All chip amounts are whole multiples of UNIT = 5. Small blind is half the big blind.
-- Players sit in fixed spots 0..7. The button moves to the next player who is dealt in. Heads-up: the button posts the small blind, acts first before the flop and last after it. Someone who sits down mid-hand waits for the next hand; nobody has to post extra to join.
+- Players sit in fixed spots 0..7. The button moves to the next player who is dealt in. If that would make one person pay the big blind two hands running, it moves one further. Heads-up: the button posts the small blind, acts first before the flop and last after it. Someone who sits down mid-hand waits for the next hand; nobody has to post extra to join.
 - Streets: preflop, flop (3), turn, river. One card is burned before each. Betting order, minimum raise and side pots follow standard casino rules (TDA):
   - Minimum bet = big blind. Minimum raise = the size of the last full bet or raise on this street.
   - An all-in smaller than a full raise is allowed; it does not reopen raising to players who have already acted, unless several short all-ins add up to a full raise for them.
   - A short blind goes all-in; the amount to call is still the full big blind.
-  - The part of a bet nobody can match goes back before pots are counted.
+  - The part of a bet nobody can match goes back before pots are counted. This also holds when the bettor then folds, sits out or leaves: once everyone still in is all-in, chips above their highest level go back to whoever bet them.
   - Side pots for every all-in level. Folded chips stay in the pots they were put in. Each pot goes to the best hand among those in it.
   - Split pots divide in units of 5; odd units go one each to winners starting left of the button.
 - When betting is over because everyone (or all but one) is all-in, all live hands are turned face up and the rest of the board runs out, street by street.
 - Showdown: the last to bet or raise on the river shows first (or first left of the button), then clockwise. A hand that cannot win any pot is mucked without being shown, and its owner may choose to show it. Winning hands are always shown. If everyone folds, the winner's cards stay hidden, and they may choose to show.
-- Time runs out: check if possible, otherwise fold. Two timeouts in a row sit the player out.
+- Time runs out: check if possible, otherwise fold. Two timeouts in a row sit the player out, after that check or fold. Leaving or sitting out when nothing is left to decide does not fold the hand.
 - Leaving, being removed or sitting out during a hand: they are folded at once if they are not all-in; if all-in, their hand plays on and is paid. Chips are never made or lost except by buying in and cashing out.
 - Best five of seven, all the usual ranks, A-2-3-4-5 is a straight, suits never break ties.
 

@@ -95,7 +95,7 @@ const open = (t) => t.players.filter((p) => p.state === "in");
 const ready = (t) => t.players.filter((p) => !p.sittingOut && !p.left && p.chips > 0);
 const inPlay = (t) => t.phase !== "wait" && t.phase !== "pay"; // chips are at stake
 /** Once nothing is left to decide, a hand plays on even if its owner walks away. */
-const decided = (t) => t.faceUp || t.phase === "showdown";
+const decided = (t) => t.faceUp || t.phase === "showdown" || ((t.phase === "deal" || t.phase === "street") && open(t).length <= 1 && bettingOver(t));
 /** Players clockwise, starting with the one after this spot. */
 const after = (list, spot) => {
   const far = (p) => (p.spot - spot - 1 + SPOTS) % SPOTS;
@@ -452,6 +452,7 @@ function showNext(t, now) {
 }
 
 function payOut(t, now) {
+  capLeft(t);
   const hands = new Map(liveOnes(t).map((p) => [p.id, handOf(t, p)]));
   t.results = pots(t).map(({ amount, ids }, pot) => {
     const best = ids.reduce((a, id) => (hands.get(id).score > hands.get(a).score ? id : a));
@@ -463,11 +464,24 @@ function payOut(t, now) {
   finishPaying(t, now + payTime(t.results.length));
 }
 
+/** Everyone left is all-in: chips nobody left could match go back, also to someone who bet them and then walked away. */
+function capLeft(t) {
+  if (open(t).length) return;
+  const top = highest(liveOnes(t), (p) => p.total);
+  for (const p of t.players) if (p.state === "folded" && p.total > top) {
+    const amount = p.total - top;
+    p.chips += amount; p.total = top; p.bet = 0;
+    if (!t.returned || amount > t.returned.amount) t.returned = { id: p.id, amount };
+  }
+  for (const d of t.dead) if (d.total > top) { t.bank.out += d.total - top; d.total = top; d.bet = 0; }
+}
+
 /** Everybody else folded: no cards are shown. */
 function winUnseen(t, now) {
   returnUncalled(t);
   const bets = t.players.some((p) => p.bet);
   const [p] = liveOnes(t);
+  capLeft(t);
   const amount = sum(t.players, (x) => x.total) + sum(t.dead, (d) => d.total);
   t.results = [{ pot: 0, amount, winners: [{ id: p.id, amount, name: null, best: [] }] }];
   finishPaying(t, now + (bets ? TIME.gather : 0) + payTime(1));
@@ -523,13 +537,9 @@ export function tick(t, ctx) {
 
 function timeOut(t, now) {
   const p = byId(t, t.turn.id);
-  p.timeouts++;
-  if (p.timeouts >= 2) { // away: sitting out also gives up this hand
-    p.timeouts = 0;
-    p.sittingOut = true;
-    return play(t, p, "fold", undefined, now);
-  }
+  const away = ++p.timeouts >= 2;
   play(t, p, choices(t, p.id).check ? "check" : "fold", undefined, now);
+  if (away) sitOut(t, p.id, true, { now });
 }
 
 function nextHand(t, ctx) {
