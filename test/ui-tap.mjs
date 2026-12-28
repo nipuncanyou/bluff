@@ -14,7 +14,7 @@ check("two fast rule changes", await a.evaluate(() => [".setting input[name=wind
 await a.locator(".setting input[name=timer][value='0']").check({ force: true }).catch(() => {});
 await a.getByRole("button", { name: "Start game" }).tap();
 for (const [p, n] of [[a, "phone"], [c, "landscape"]]) {
-  await p.locator(".hand button").first().waitFor(); await p.waitForTimeout(400);
+  await p.locator(".hand button").first().waitFor(); await p.waitForTimeout(3000); // after the deal has landed
   const spots = await p.evaluate(() => {
     const cards = [...document.querySelectorAll(".hand button")];
     const hit = new Map(cards.map((x) => [x, []]));
