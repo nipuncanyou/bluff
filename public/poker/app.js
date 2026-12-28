@@ -550,15 +550,16 @@ function place() {
     }
     else if (kind === "bet") { at = table.whereBet(id); order = id === S.you ? 1 : 3; }
     else if (kind === "hand") { at = table.where(id); order = 0; }
-    return { el, at, order, w, h2 };
+    // Your hand is named right under your cards. When the camera leans in and they touch by a few pixels, it stays there.
+    return { el, at, order, w, h2, stay: kind === "hand" && !low() };
   }).sort((p, q) => p.order - q.order);
-  for (const { el, at, w, h2 } of want) {
+  for (const { el, at, w, h2, stay } of want) {
     el.style.setProperty("visibility", at ? "visible" : "hidden");
     if (!at) continue;
     const fit = (x, y) => rect(Math.max(view.l + w / 2, Math.min(view.r - w / 2, x)), Math.max(view.t + h2 / 2, Math.min(view.b - h2 / 2, y)), w, h2);
     const over = (r) => taken.reduce((n, t) => n + (hit(r, t) ? (Math.min(r.r, t.r) - Math.max(r.l, t.l) + 2) * (Math.min(r.b, t.b) - Math.max(r.t, t.t) + 1) : 0), 0);
     let best = fit(at.x, at.y), least = over(best);
-    if (least > 0) {
+    if (least > 0 && !stay) {
       search: for (let d = 4; d <= 110; d += 4) for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) {
         const r = fit(at.x + dx * d, at.y + dy * d);
         const n = over(r);
