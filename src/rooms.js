@@ -480,7 +480,7 @@ export class Room {
 
   // ---- host ----
   nextHost(onlineOnly) {
-    const others = this.seats.filter((s) => !s.bot && s.id !== this.hostId);
+    const others = this.seats.filter((s) => !s.bot && s.id !== this.hostId && !this.leaving?.has(s.id));
     return others.find((s) => this.isOnline(s.id)) ?? (onlineOnly ? undefined : others[0]);
   }
   passHost(to = this.nextHost(false)) {

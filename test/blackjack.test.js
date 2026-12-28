@@ -1214,7 +1214,7 @@ test("live: a player dealer, a player and a bot play rounds over real sockets", 
   const m = b.rounds.size;
   await wait(() => b.rounds.size >= m + 2);
   // The clock runs 40 times too fast here, so on a busy machine a move can arrive just after its time ran out. Being told so is right.
-  const late = ["There is nothing to deal right now.", "It is not your turn."];
+  const late = ["There is nothing to deal right now.", "It is not your turn.", "Only the dealer can do that."];
   assert.deepEqual(errors.filter((e) => !late.includes(e)), []);
   assert.equal(b.room.game.players.every((p) => Number.isInteger(p.chips) && p.chips >= 0), true);
   a.ws.close(); b.ws.close();

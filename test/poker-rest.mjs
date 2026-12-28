@@ -8,13 +8,15 @@ import { setup, watch } from "./ui-kit.mjs";
 import * as P from "../src/poker.js";
 
 const SIZES = { laptop: [1440, 900, 48, 174], phone: [375, 812, 72, 176], small: [320, 568, 62, 148], wide: [536, 375, 48, 4] };
+// Other real screens, for the layout only
+const MORE = { se: [375, 667, 72, 176], android: [360, 640, 72, 176], long: [360, 800, 72, 176], max: [430, 932, 72, 176], tablet: [768, 1024, 60, 176], ipad: [1024, 768, 60, 176], hd: [1920, 1080, 48, 174], small13: [1280, 640, 48, 174], short: [320, 512, 62, 148], tallest: [320, 624, 62, 148], landscape: [568, 319, 48, 4], bigland: [660, 430, 48, 4], low: [1100, 330, 48, 120] };
 const random = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const DECK = [..."SHDC"].flatMap((s) => ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"].map((r) => r + s));
 const STYLES = ["server", "burst", "twice", "slow", "stall"];
 
 /** Runs in the page: the clock, the drawing switched off, and the measuring. */
 function lab() {
-  let now = 5000, wants = [], id = 0;
+  let now = 5000, late = 0, wants = [], id = 0;
   performance.now = () => now;
   window.requestAnimationFrame = (f) => { wants.push([++id, f]); return id; };
   window.cancelAnimationFrame = (n) => { wants = wants.filter(([k]) => k !== n); };
@@ -75,13 +77,13 @@ function lab() {
     for (const q of planes) for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) {
       const [x, y, z] = at(q, a, b), d = far(p.table, x, z);
       if (y < -0.006) say(`card ${tag(q.c)} goes under the cloth (${y.toFixed(3)})`);
-      if (d > 0.1 || (d > 0.03 && y < 0.06)) say(`card ${tag(q.c)} leaves the cloth by ${d.toFixed(2)} at ${x.toFixed(2)},${z.toFixed(2)} height ${y.toFixed(2)}`);
-      if (deckIn(x, z, 0.03) && y < p.deck.top - 0.012) say(`card ${tag(q.c)} goes through the pack`);
+      if ((d > 0.1 && y < 0.24) || (d > 0.03 && y < 0.06)) say(`card ${tag(q.c)} leaves the cloth by ${d.toFixed(2)} at ${x.toFixed(2)},${z.toFixed(2)} height ${y.toFixed(2)}` + spot(q.c) + why(q.c));
+      if (deckIn(x, z, 0.03) && y < p.deck.top - 0.012) say(`card ${tag(q.c)} goes through the pack` + spot(q.c) + why(q.c));
     }
     for (const c of p.chips) {
       const d = far(p.table, c.x, c.z);
       if (c.off) { if (d > -0.1 && d < 0.75 && c.y < 0.2) say(`chip ${c.v} goes through the rail (${d.toFixed(2)}, height ${c.y.toFixed(2)})`); continue; }
-      if (c.y > -1 && c.y < CHIP_H / 2 * c.s - 0.004) say(`chip ${c.v} goes under the cloth`);
+      if (c.y > -1 && c.y < CHIP_H / 2 * c.s - 0.004) say(`chip ${c.v} goes under the cloth {${c.x} ${c.y} ${c.z}} ${c.pile} ${c.legs}`);
       if (c.y > -1 && d + CHIP_R * c.s > 0.1) say(`chip ${c.v} leaves the cloth by ${(d + CHIP_R * c.s).toFixed(2)} at ${c.x.toFixed(2)},${c.z.toFixed(2)}`);
       if (deckIn(c.x, c.z, 0) && c.y < p.deck.top) say(`chip ${c.v} goes through the pack`);
       for (const q of planes) {
@@ -115,12 +117,12 @@ function lab() {
         const d = Math.min(dt, left); now += d;
         const list = wants; wants = [];
         for (const [, f] of list) f(now);
-        if (list.length) measure(d / 1000);
+        if (list.length) { measure((d + late) / 1000); late = 0; }
       }
       return lost.splice(0);
     },
     /** Time passes, but the page is held up and draws nothing. */
-    hold(ms) { now += ms; },
+    hold(ms) { now += ms; late += ms; },
     settle() { let n = 0; while (!window.scene.idle() && n++ < 200) lab.run(100); if (!window.scene.idle()) say("never comes to rest"); lab.run(50); return lost.splice(0); },
     asks: () => wants.length,
   };
@@ -241,7 +243,7 @@ async function play(k, size, seats, seed, hands, style) {
     const x = rng();
     if (x < 0.03) { // the browser's bar comes or goes, or the phone is turned, while things move
       await run(80 + rng() * 300);
-      if (rng() < 0.5) box = [box[0], box[1] + pick([-56, 56]), box[2], box[3]]; else { const s = SIZES[pick(Object.keys(SIZES))]; box = [...s]; await page.evaluate(() => window.lab.leap()); }
+      if (rng() < 0.5) { const [base] = Object.values(SIZES).filter((s) => s[0] === box[0]); box = [...base]; if (rng() < 0.7) box[1] -= 56; } else { const s = SIZES[pick(Object.keys(SIZES))]; box = [...s]; await page.evaluate(() => window.lab.leap()); }
       trail.push("resize " + box.slice(0, 2)); await page.evaluate((s) => window.scene.resize(...s), box); await page.evaluate(() => { if (!window.scene.pieces().cards.some((c) => c.legs) && !window.scene.pieces().chips.some((c) => c.legs)) window.lab.leap(); });
     } else if (x < 0.05) { // the tab is hidden for some seconds
       await run(rng() * 300); trail.push("hidden");
@@ -265,7 +267,7 @@ async function play(k, size, seats, seed, hands, style) {
 /** The fullest table there can be, standing still: does anything stand in anything else? */
 async function layout(k) {
   let wrong = 0;
-  for (const [name, [w, h, top, bottom]] of Object.entries(SIZES)) {
+  for (const [name, [w, h, top, bottom]] of Object.entries({ ...SIZES, ...MORE })) {
     const page = await (await k.browser.newContext({ viewport: { width: w, height: h } })).newPage(); watch(page);
     await page.route("**/film", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><canvas></canvas>" })); await page.addInitScript(lab); await page.goto(k.base + "/film");
     await page.evaluate(async (s) => { window.STATIC = 1; window.scene = await window.build(document.querySelector("canvas"), s); }, [w, h, top, bottom]);

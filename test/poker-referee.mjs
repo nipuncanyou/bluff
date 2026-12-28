@@ -325,13 +325,31 @@ const STREETS = [0, 3, 4, 5];
 export function playTable(E, seed, { hands = 25, log = null } = {}) {
   const r = random(seed);
   const roster = new Map(); // id -> { spot, chips, sit, slow }: the referee's own books
-  const seen = { hands: 0, actions: 0, showdowns: 0, sidePots: 0, splits: 0, odd: 0, leaves: 0, timeouts: 0, refused: 0, reopened: 0, blocked: 0, shortBlinds: 0, buttonSkips: 0, refunds: 0 };
+  const seen = { hands: 0, actions: 0, showdowns: 0, sidePots: 0, splits: 0, odd: 0, leaves: 0, timeouts: 0, refused: 0, reopened: 0, blocked: 0, shortBlinds: 0, buttonSkips: 0, waited: 0, reached: 0, returns: 0, refunds: 0 };
   let now = 1_000_000, names = 0, hand = null, deckNow = null, lastButton = null, buttonSpot = null, lastBig = null, dealt = null;
   const story = [];
   const say = (line) => { story.push(line); log?.(line); };
-  const deck = () => { deckNow = dealt = makeDeck(r, dealtIn().length); return { cards: [...deckNow.cards], proof: deckNow.proof }; };
+  const deck = () => { deckNow = dealt = makeDeck(r, lineUp(dealtIn()).players.length); return { cards: [...deckNow.cards], proof: deckNow.proof }; };
   const ctx = () => ({ now, deck });
   const dealtIn = () => [...roster].filter(([, p]) => p.chips > 0 && !p.sit).sort((a, b) => a[1].spot - b[1].spot).map(([id, p]) => ({ id, ...p }));
+  /**
+   * Who plays the next hand and in which role, walking round the eight chairs. `missed` marks a player who was sitting
+   * out or gone while a hand was dealt: they are let in only by the big blind, unless fewer than two others are ready.
+   */
+  const lineUp = (ready, forced = null) => {
+    const regulars = ready.filter((p) => !p.missed).length;
+    const free = (p) => regulars < 2 || !p.missed;
+    const walk = (spot, ok) => { for (let k = 1; k <= 8; k++) { const p = ready.find((x) => x.spot === (spot + k) % 8); if (p && ok(p)) return p; } };
+    const roles = (button) => {
+      const small = walk(button.spot, free), big = walk(small.spot, () => true);
+      const players = ready.filter((p) => free(p) || p === big);
+      return players.length === 2 ? { players, button, small: button, big: players.find((p) => p !== button) } : { players, button, small, big };
+    };
+    let found = roles(ready.find((p) => p.id === forced) ?? walk(lastButton ?? 7, free));
+    if (found.big.id === lastBig) { found = roles(walk(found.button.spot, free)); found.moved = true; }
+    return found;
+  };
+  const gone = new Map(); // id -> did they miss a hand since they left
 
   let blinds = r.of([5, 10, 25, 50]), settings = { smallBlind: blinds, minBuy: blinds * 20, maxBuy: blinds * 400, turnTime: r.of([15, 30, 60, 0]) };
   let limit = settings.maxBuy; // new settings count from the next hand
@@ -340,13 +358,17 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
   const join = () => {
     const free = [...Array(8).keys()].filter((s) => ![...roster.values()].some((p) => p.spot === s) && !E.viewFor(t, null).players.some((p) => p.spot === s));
     if (!free.length) return;
-    const id = `p${++names}`, spot = r.of(free), chips = buy();
+    const old = [...gone.keys()].filter((id) => !E.viewFor(t, null).players.some((p) => p.id === id)), back = old.length > 0 && r.chance(0.5);
+    const id = back ? r.of(old) : `p${++names}`, spot = r.of(free), chips = buy();
     const out = E.addPlayer(t, id, spot, chips);
     must(out?.ok, "seating", () => `addPlayer(${id}, spot ${spot}, ${chips}) was refused: ${out?.error}`);
-    roster.set(id, { spot, chips, sit: false, slow: 0 });
-    say(`${id} sits down in spot ${spot} with ${chips}`);
+    roster.set(id, { spot, chips, sit: false, slow: 0, missed: gone.get(id) ?? false });
+    gone.delete(id);
+    if (back) seen.returns++;
+    say(`${id} ${back ? "is back and " : ""}sits down in spot ${spot} with ${chips}`);
   };
-  const inHand = (id) => hand && !hand.closed && hand.players.some((p) => p.id === id);
+  // Whoever left and came back during a hand is a stranger to it: a new stay with a new stack.
+  const inHand = (id) => hand && !hand.closed && !hand.gone.has(id) && hand.players.some((p) => p.id === id);
   const liveNow = (id) => inHand(id) && follow(hand).live.includes(id);
   /** A player goes: folded at once unless all-in. */
   const goes = (id) => { if (liveNow(id)) { hand.actions.push({ id, move: "leave" }); seen.leaves++; } };
@@ -365,6 +387,7 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
       if (inHand(id)) hand.gone.add(id);
       const out = E.removePlayer(t, id, ctx());
       must(out == null || out.ok !== false, "leaving", () => `removePlayer(${id}) was refused: ${out?.error}`);
+      gone.set(id, roster.get(id).missed);
       roster.delete(id);
     } else if (r.chance(0.02 * restless)) {
       const id = r.of(ids), p = roster.get(id), on = !p.sit;
@@ -410,7 +433,7 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
     const n = hand.players.length, { place, salts } = dealt;
     const may = new Set(boardPlaces(n).slice(0, v.board.length));
     const { f, end } = standing();
-    hand.players.forEach((p, seat) => { if (p.id === viewer || end?.shown.includes(p.id) || hand.open.has(p.id) || hand.chose.has(p.id)) { may.add(seat); may.add(seat + n); } });
+    hand.players.forEach((p, seat) => { if ((p.id === viewer && !hand.gone.has(p.id)) || end?.shown.includes(p.id) || hand.open.has(p.id) || hand.chose.has(p.id)) { may.add(seat); may.add(seat + n); } });
     for (const id of end?.shown ?? []) hand.open.add(id); // what was face up once may stay face up
     strings(v, (s) => {
       if (place.has(s)) must(may.has(place.get(s)), "a card was leaked", () => `${viewer ?? "a watcher"} was sent ${s} (place ${place.get(s)}) in phase ${v.phase}`);
@@ -437,17 +460,21 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
   /** A new hand: who is in it, the button and the blinds, from the referee's own books. */
   const open = (before, v) => {
     seen.hands++;
-    const order = before.players;
+    // The button moves to the next player who is not waiting. One further when that would make somebody pay the big
+    // blind twice running (TDA does the same when a table gets down to two; the engine does it for newcomers as well).
+    const line = lineUp(before.players, lastButton == null ? v.button : null), order = line.players;
     const spots = order.map((p) => p.spot);
-    // The next dealt-in player clockwise. One further when that would make somebody pay the big blind twice running
-    // (TDA does the same when a table gets down to two; the engine does it for newcomers as well).
-    let next = lastButton == null ? null : spots.find((s) => s > lastButton) ?? spots[0];
-    if (next != null) {
-      const from = spots.indexOf(next), big = order[(from + (order.length === 2 ? 1 : 2)) % order.length].id;
-      if (big === lastBig) { next = spots[(from + 1) % spots.length]; seen.buttonSkips++; }
-    }
+    if (line.moved) seen.buttonSkips++;
     const said = typeof v.button === "number" ? v.button : v.players.find((p) => p.id === v.button)?.spot;
-    buttonSpot = next ?? said;
+    buttonSpot = line.button.spot;
+    for (const p of before.players) {
+      const inside = order.includes(p), got = v.players.find((x) => x.id === p.id);
+      must(["in", "allin"].includes(got.state) === inside, "who is dealt in", () => `${p.id} is ${got.state}, the referee says ${inside ? "dealt in" : "waiting for the big blind"} (${J(before.players)}, last button ${lastButton})`);
+      must((got.waiting === "bigBlind") === !inside, "told to wait", () => `${p.id}: ${got.waiting}`);
+      if (!inside) seen.waited++; else if (p.missed && order.length > 2 && p === line.big) seen.reached++;
+    }
+    for (const [id, p] of roster) p.missed = !order.some((x) => x.id === id) && (p.missed || p.sit);
+    for (const id of gone.keys()) gone.set(id, true);
     must(said === buttonSpot, "button", () => `the button is at spot ${said}, it should have moved from ${lastButton} to ${buttonSpot} (dealt in: ${spots})`);
     lastButton = buttonSpot;
     const at = spots.indexOf(buttonSpot);
@@ -457,6 +484,7 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
     for (const p of round) if (p.chips < hand.big) seen.shortBlinds += [round.length === 2 ? 1 : 0, round.length === 2 ? 0 : 1].includes(round.indexOf(p)) ? 1 : 0;
     const small = round[round.length === 2 ? 1 : 0].id, big = round[round.length === 2 ? 0 : 1].id;
     must(v.blinds?.small === small && v.blinds?.big === big, "blinds", () => `blinds ${J(v.blinds)}, should be ${small} and ${big}`);
+    must(small === line.small.id && big === line.big.id, "blinds", () => `the referee finds ${line.small.id} and ${line.big.id} by walking, ${small} and ${big} by order`);
     must(big !== lastBig, "big blind twice running", () => big);
     lastBig = big;
     limit = settings.maxBuy;
@@ -471,7 +499,7 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
     must(v.board.length === STREETS[f.street], "street", () => `${v.board.length} board cards, the referee is on street ${f.street}`);
     for (const s of f.seats) {
       const p = v.players.find((x) => x.id === s.id);
-      if (!p) continue;
+      if (!p || (hand.gone.has(s.id) && !p.left)) continue;
       must(p.bet === s.street && p.chips === s.left + (hand.extra.get(s.id) ?? 0), "chips during the hand", () => `${s.id}: engine ${p.chips} behind and ${p.bet} in front, referee ${s.left} and ${s.street}`);
       const state = !s.live ? "folded" : s.left === 0 ? "allin" : "in";
       must(p.state === state || (!s.live && ["out", "waiting"].includes(p.state)), "player state", () => `${s.id}: engine ${p.state}, referee ${state}`);
@@ -563,7 +591,7 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
     }
     for (const p of hand.players) {
       const want = end.chips[p.id] + (hand.extra.get(p.id) ?? 0), got = v.players.find((x) => x.id === p.id), mine = roster.get(p.id);
-      if (!mine) continue;
+      if (!mine || hand.gone.has(p.id)) continue;
       must(got?.chips === want, "chips at the end", () => `${p.id}: engine ${got?.chips}, referee ${want}`);
       must(!!got.shown === (end.shown.includes(p.id) || hand.chose.has(p.id)), "who shows", () => `${p.id}: engine ${got.shown ? "shown" : "not shown"}, referee must show ${J(end.shown)}, chose to ${J([...hand.chose])}${end.faceUp ? ", betting ended all-in" : ""}`);
       mine.chips = want;

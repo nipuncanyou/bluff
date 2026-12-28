@@ -369,6 +369,7 @@ function syncRaise() {
   if (typed && r.typed == null) typed.value = String(r.to);
 }
 
+const BLIND = "You are dealt in when the big blind reaches you.";
 function dock() {
   const g = game(), p = me();
   if (!p) {
@@ -405,7 +406,7 @@ function dock() {
   }
   if (p.sittingOut) return [head("You are sitting out"), row(text("Your seat and your chips are safe.")), wide("I am back", () => send({ t: "sitout", on: false }), "solid", "back")];
   if (g.phase === "wait") {
-    if (g.canStart) return [head("Next hand"), row(text(`Waiting for ${nameOf(S.room.hostId)} to deal`)), moves];
+    if (g.canStart) return [head("Next hand"), row(text(p.waiting ? BLIND : `Waiting for ${nameOf(S.room.hostId)} to deal`)), moves];
     return [head("Waiting for players"), row(text("The cards are dealt when two people are ready.")), h("div", { key: "moves", class: "moves" }, btn(navigator.share ? "Invite friends" : S.copied ? "Link copied" : "Copy the link", invite, "big solid", { key: "invite", "data-do": "invite" }), host && S.room.seats.length < 8 ? btn("Add a bot", () => send({ t: "addBot" }), "big line", { key: "bot", "data-do": "bot" }) : null)];
   }
   if (c && !locked) {
@@ -413,7 +414,7 @@ function dock() {
     return [head("Your turn", true), row(text(S.missed ? `${S.missed} It costs ${money(c.callAmount)} to stay in.` : situation(c), "ask")), moves];
   }
   const waitFor = turn && turn !== S.you ? `${nameOf(turn)}'s turn` : { deal: "Dealing", street: "Dealing", showdown: "Showing hands" }[g.phase] ?? (locked ? { fold: "Folding", check: "Checking", call: "Calling", raise: "Raising" }[S.sent.move] : "One moment");
-  if (p.state === "waiting" || p.state === "out") return [head(waitFor), row(text("You are in from the next hand.")), moves];
+  if (p.state === "waiting" || p.state === "out") return [head(waitFor), row(text(p.waiting ? BLIND : "You are in from the next hand.")), moves];
   if (p.state === "folded") return [head(waitFor), row(text("You folded. " + (wentBack(g) ? wentBack(g) + "." : "You are in the next hand."))), moves];
   if (p.state === "allin") return [head(waitFor), row(text(`You are all in with ${money(p.total)}. ${wentBack(g) ? wentBack(g) + "." : "Nothing more to decide."}`)), moves];
   if (g.phase === "bet" && !locked && (price() > 0 || !p.last || /blind/i.test(p.last))) {
@@ -430,7 +431,7 @@ function menu() {
   const g = game(), host = S.room.hostId === S.you, p = me(), s = p && seat(S.you);
   const rows = g.players.map((x) => ({ ...x, net: x.chips + (g.phase === "pay" ? 0 : x.total) - (x.bought ?? 0) })).sort((a, b) => b.net - a.net);
   return aside("menu", "Table", false,
-    h("ol", null, rows.map((x) => h("li", { key: x.id }, h("b", null, x.name ?? nameOf(x.id)), h("span", null, x.net > 0 ? `Up ${money(x.net)}` : x.net < 0 ? `Down ${money(-x.net)}` : "Even"), host && x.id !== S.you && seat(x.id) ? sure("k" + x.id, "Remove", () => send({ t: "kick", id: x.id }), "text") : null))),
+    h("ol", null, rows.map((x) => h("li", { key: x.id }, h("b", null, x.name ?? nameOf(x.id)), h("span", null, x.removing ? "Leaves after this hand" : x.net > 0 ? `Up ${money(x.net)}` : x.net < 0 ? `Down ${money(-x.net)}` : "Even"), !x.removing && host && x.id !== S.you && seat(x.id) ? sure("k" + x.id, "Remove", () => send({ t: "kick", id: x.id }), "text") : null))),
     h("div", { class: "grid" },
       btn(S.copied ? "Link copied" : "Copy link", copy, "line"),
       host && S.room.seats.length < 8 ? btn("Add a bot", () => send({ t: "addBot" }), "line") : null,
