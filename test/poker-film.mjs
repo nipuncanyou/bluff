@@ -273,8 +273,9 @@ async function check(k, hands, seed) {
     }
     if (t.phase === "pay") for (const p of t.players) if (rng() < 0.1) P.show(t, p.id);
     if (t.phase !== "bet" && P.nextDeadline(t) === null) for (const p of t.players) { if (!p.chips) P.rebuy(t, p.id, t.settings.minBuy * 2); if (p.sittingOut) P.sitOut(t, p.id, false, ctx()); }
-    if (!t.players.some((p) => p.id === you)) you = t.players[0].id;
-    if (rng() < 0.004) you = rng() < 0.3 ? "watcher" : pick(t.players).id;
+    if (!t.players.some((p) => p.id === you)) you = t.players[0]?.id ?? "watcher";
+    if (rng() < 0.004) you = rng() < 0.3 ? "watcher" : pick(t.players)?.id ?? "watcher";
+    for (let s = 0; t.players.length < 2 && s < 8; s++) if (!t.players.some((q) => q.spot === s)) P.addPlayer(t, "p" + (next++), s, t.settings.minBuy * 3);
     const v = P.viewFor(t, you), x = rng();
     if (x < 0.12) { skipped++; trail.push("(" + did + ")"); continue; } // this one never arrives
     trail.push(did + ":" + t.phase); views++;

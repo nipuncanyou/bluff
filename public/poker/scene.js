@@ -101,10 +101,10 @@ function plan(w, room) {
       deck: { x: 1.75, z: -0.98, s: 0.55 }, muck: { x: -2.6, z: 0, s: 0.55 }, line: { a: A - 2.6, b: 1.0, z: 0, n: 3 }, print: { z: 0, size: 2.6 },
     };
   }
-  const u = high / (5.1 * 0.9), A = step(Math.min(6.2, Math.max(4.2, w / u / 2 - 0.5)), 0.1), X = A - 0.76, snug = A < 4.8, big = snug ? 0.96 : 1, fan = snug ? 0.44 : 0.62, by = snug ? 0.88 : 1.05, side = all7((d, edge) => [
-    seatAt(edge, d * X * 0.76, 1.72, 0.74, big, "under", [by, 0.26], [0.92, -0.74], [0.62, -0.42], fan),
-    seatAt(edge, d * X, 0.1, 0.74, big, "under", [by + 0.02, 0.2], [snug ? 1.25 : 1.6, -0.5], [0.62, -0.56], fan),
-    seatAt(edge, d * X * 0.78, -1.62, 0.74, big, "over", [by, 0], [0.86, 0.84], [-0.1, 0.6], fan),
+  const u = high / (5.1 * 0.9), A = step(Math.min(6.2, Math.max(4.2, w / u / 2 - 0.5)), 0.1), X = A - 0.76, snug = A < 4.8, big = snug ? 0.96 : 1, fan = snug ? 0.44 : 0.54, by = snug ? 0.88 : 1.16, side = all7((d, edge) => [
+    seatAt(edge, d * X * (snug ? 0.76 : 0.83), 1.72, 0.74, big, "under", [by + (snug ? 0 : 0.06), snug ? 0.04 : 0.1], [0.92, -0.8], [0.62, -0.42], fan),
+    seatAt(edge, d * X, 0.1, 0.74, big, "under", [by + 0.02, 0.2], [snug ? 1.25 : 1.6, snug ? -0.5 : -0.4], [0.62, -0.56], fan),
+    seatAt(edge, d * X * (snug ? 0.78 : 0.82), -1.62, 0.74, big, "over", [by, 0], snug ? [0.86, 0.84] : [1.06, 0.68], [-0.1, 0.6], fan),
   ]);
   side[3] = seatAt("top", 0, -2.12, 0.74, big, "over", [by, -0.02], [0, 0.78], [-0.66, 0.36], fan);
   return {
@@ -828,9 +828,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     return { x, y, edge: seat.edge, cards: up ? large : small };
   }
   function whereBet(id) { const seat = seats.get(id); if (!L || !seat) return null; const s = seat === L.me ? L.mine : L.other;
-    // Beside the chips, towards the middle; under them where there is still nothing on the board to cover.
-    if (L.kind === "wide" && seat.edge !== "top" && seat !== L.me) return project(seat.bet.x, 0, seat.bet.z + 0.3 * s + 0.14);
-    const dir = seat.edge === "right" ? -1 : 1;
+    // Beside the chips: towards the middle, or on a wide table towards the player, where it can cover neither the board nor a stack.
+    const dir = (seat.edge === "right" ? -1 : 1) * (L.kind === "wide" && seat.edge !== "top" && seat !== L.me ? -1 : 1);
     let wide = 0;
     for (const c of stacks.get("bet:" + id)?.list ?? []) wide = Math.max(wide, (c.rest.x - seat.bet.x) * dir);
     const at = project(seat.bet.x + (wide + CHIP_R * s) * dir, 0, seat.bet.z);
