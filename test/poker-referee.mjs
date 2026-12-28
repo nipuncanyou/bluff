@@ -402,6 +402,11 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
       const at = salts.get(s);
       if (at !== undefined) must(may.has(at), "a secret was leaked", () => `${viewer ?? "a watcher"} was sent the salt of place ${at} in phase ${v.phase}`);
     });
+    const up = v.players.filter((p) => p.shown).map((p) => p.id);
+    // Somebody leaving between two streets can end the betting early; the hands then turn up with the next street.
+    if (end?.faceUp && v.phase === "street" && hand.actions.at(-1)?.move !== "leave") for (const p of v.players) if (end.shown.includes(p.id)) must(p.shown && p.cards?.every(Boolean), "all-in hands stay hidden", () => `${p.id} is not turned up in phase ${v.phase}`);
+    // Otherwise one after the other, in the right order.
+    if (end?.showdown && !end.faceUp && v.phase === "showdown") must(sameSet(up, end.shown.slice(0, up.length)), "order of showing", () => `engine ${J(up)}, referee ${J(end.shown)}`);
     const len = f.over ? 5 : STREETS[f.street];
     must(v.board.length <= len, "the board is ahead", () => `${v.board.length} board cards on street ${f.street}`);
     v.board.forEach((c, i) => must(c === dealt.cards[boardPlaces(n)[i]], "wrong board card", () => `board card ${i + 1} is ${c}, the deck says ${dealt.cards[boardPlaces(n)[i]]}`));
