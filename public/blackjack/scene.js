@@ -664,8 +664,9 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     const add = (chips && !sum ? chips : chipsFor(amount - (st.list.length ? sum : 0))).slice(0, COL * 3 - st.list.length);
     if (st.at !== at || st.s !== s) { st.at = at; st.s = s; st.list.forEach((c, i) => { c.s = s; c.m.scale.setScalar(s); c.shade?.scale.setScalar(CHIP_R * 3.1 * s); slideChip(c, stackAt(at, i, s), { ms: 420 }); }); }
     if (sum === amount) return;
-    const pile = !st.list.length && add.length > 1;
-    if (pile && loud) soon(wait, () => sound("slide", hiss));
+    const pile = !st.list.length && add.length > 1, heavy = 1 + Math.min(0.7, add.length / 24); // a big pile moves slower
+    if (pile) ms *= heavy;
+    if (pile && loud) soon(wait, () => sound("slide", hiss * heavy));
     add.forEach((v, k) => {
       const i = st.list.length, c = makeChip(v, s, i % COL === 0), to = stackAt(at, i, s);
       st.list.push(c);
@@ -673,11 +674,23 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
         // A pile is pushed in as it stands; the higher chips drag a little behind.
         const p = stackAt(from, i, s);
         c.m.position.set(p.x, p.y, p.z); c.m.rotation.y = to.r + wobble(i, 9) * 20;
-        slideChip(c, to, { ms, wait: wait + (i % COL) * LAG, ease, via, fade, done: loud && k === add.length - 1 ? () => sound(pile ? "stack" : "clay") : null });
+        slideChip(c, to, { ms, wait: wait + (i % COL) * LAG, ease, via, fade, done: k === add.length - 1 ? () => { if (loud) sound(pile ? "stack" : "clay"); if (add.length >= 8) shiver(st); } : null });
       } else {
         // One more chip is carried low and set down on top.
         c.m.position.set(from.x + wobble(i, 5) * 8, CHIP_H * s, from.z); c.m.rotation.y = to.r - 0.5;
         slideChip(c, to, { ms: 400, wait: wait + k * 80, carry: 0.11 * s, fade, done: loud ? () => sound("clay") : null });
+      }
+    });
+  }
+  /** A big pile that has just stopped: its chips tremble against each other for a moment and are still. */
+  function shiver(st) {
+    if (calm.matches || instant) return;
+    job(280, 0, (t) => {
+      for (let i = 0; i < st.list.length; i++) {
+        const c = st.list[i], j = i % COL, k = Math.min(2, i / COL | 0);
+        if (c.stop || c.lean) continue;
+        const a = Math.sin(t * 34 + i * 1.7) * 0.0045 * j * (1 - t) * st.s;
+        c.m.position.x = st.at.x + COLS[k][0] * st.s + wobble(i, 1) + a; c.m.position.z = st.at.z + COLS[k][1] * st.s + wobble(i, 2) + a * 0.6;
       }
     });
   }
@@ -686,6 +699,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     const st = stacks.get(key);
     if (!st) return;
     stacks.delete(key);
+    ms *= 1 + Math.min(0.5, st.list.length / 30);
     const dx = to.x - st.at.x, dz = to.z - st.at.z;
     st.list.forEach((c, i) => {
       const p = c.m.position, goal = c.lean ? { x: p.x + dx, y: p.y, z: p.z + dz } : stackAt(to, i, st.s);
