@@ -91,10 +91,32 @@ export class PokerRoom extends Room {
       fresh.sittingOut = p.sittingOut;
     }
     const chips = t.players.reduce((n, p) => n + p.chips, 0);
-    Object.assign(t, { hand: old.hand, actionSeq: old.actionSeq + 1, button: old.button, lastBig: old.lastBig, bank: { in: old.bank.in, out: old.bank.in - chips } });
+    Object.assign(t, { hand: old.hand, actionSeq: old.actionSeq + 1, button: old.button, lastBig: old.lastBig, cashed: old.cashed ?? {}, bank: { in: old.bank.in, out: old.bank.in - chips } });
     this.game = t;
     this.botAt = null;
     this.addLog("That hand hit a problem and was called off. Every bet went back.");
+  }
+
+  /** For a table so damaged that even calling the hand off fails: everybody gets a new stack. */
+  startAfresh() {
+    const { settings, hand, actionSeq } = this.game;
+    this.game = createTable({ settings: cleanSettings(settings ?? {}).ok ? settings ?? {} : {} });
+    Object.assign(this.game, { hand: Number(hand) || 0, actionSeq: (Number(actionSeq) || 0) + 1 });
+    this.botAt = null;
+    for (const s of this.seats) this.seated(s);
+    this.addLog("This table hit a problem and started afresh. Everybody has new chips.");
+  }
+
+  /** Called from timers, where anything thrown would end the whole server: this never throws. */
+  recover() {
+    for (const mend of [() => this.callOff(), () => this.startAfresh()]) {
+      try {
+        mend();
+        return this.commit();
+      } catch (err) {
+        console.error(`room ${this.id}: the table could not be mended`, err);
+      }
+    }
   }
 
   /** Log lines, worked out only from what a stranger at the table can see. */
@@ -329,8 +351,7 @@ export class PokerRoom extends Room {
       this.runDue();
     } catch (err) {
       console.error(`room ${this.id}: hand ${this.game.hand} failed in ${this.game.phase}`, err);
-      this.callOff();
-      this.commit();
+      this.recover();
     }
   }
 
@@ -340,8 +361,7 @@ export class PokerRoom extends Room {
     } catch (err) {
       console.error(`room ${this.id}: hand ${this.game.hand} cannot be shown`, err);
       if (!this.playing()) return;
-      this.callOff();
-      this.commit();
+      this.recover();
     }
   }
 
