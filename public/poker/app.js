@@ -262,6 +262,9 @@ function labels() {
 }
 
 /** Who won, how much and with what: said in the dock, so the board stays in view. */
+/** Chips nobody matched never were in the pot. Said only when it explains something: after everybody else folded it does not. */
+const wentBack = (g) => (g.returned && (g.phase !== "pay" || g.results?.some((r) => r.winners[0].name)) ? `${money(g.returned.amount)} ${g.returned.id === S.you ? "comes back to you" : `goes back to ${nameOf(g.returned.id)}`}` : "");
+
 function result() {
   const g = game();
   if (g.phase !== "pay" || !g.results?.length) return null;
@@ -281,10 +284,11 @@ function result() {
     told = key;
     const mine = out.some((r) => r.mine);
     sound.play(mine ? "win" : me()?.total ? "lose" : "pop");
-    live.textContent = out.map((r) => `${r.pot ? r.pot + ": " : ""}${r.big}${r.with ? ", " + r.with : ""}`).join(". ");
+    live.textContent = out.map((r) => `${r.pot ? r.pot + ": " : ""}${r.big}${r.with ? ", " + r.with : ""}`).concat(wentBack(g) || []).join(". ");
   }
+  const back = out.length === 1 && wentBack(g);
   return h("div", { key: "result", class: "result" + (out.some((r) => r.mine) ? " good" : "") + (out.length > 1 ? " many n" + out.length : out[0].big.length + (g.canShow ? 9 : 0) > 21 ? " long" : "") },
-    h("div", { class: "lines" }, out.map((r, i) => h("p", { key: i }, r.pot ? h("small", null, r.pot) : null, h("strong", null, r.big), r.with ? h("span", null, r.with) : null))),
+    h("div", { class: "lines" }, out.map((r, i) => h("p", { key: i }, r.pot ? h("small", null, r.pot) : null, h("strong", null, r.big), r.with ? h("span", null, r.with) : null, back ? h("small", { class: "back" }, back) : null))),
     g.canShow ? btn("Show my cards", () => send({ t: "show" }), "show", { "data-do": `${g.hand}.show` }) : null);
 }
 
@@ -304,6 +308,15 @@ function sitForm() {
     list.length > 1 ? picks(list, S.buy, (v) => { S.buy = v; render(); }, money, "Chips to bring") : null,
     h("button", { type: "submit", class: "btn solid go" }, "Sit down"),
     btn("New to poker? What beats what", () => open("ranks"), "text help"));
+}
+
+/** Without "deals by itself", the host begins every hand. One tap, then it rests until the table answers. */
+function deal() {
+  const key = moment();
+  if (!game().canStart || S.sent?.key === key || !send({ t: "start" })) return;
+  S.sent = { key, move: "start" };
+  setTimeout(() => { if (S.sent?.key === key) { S.sent = null; render(); } }, 3500);
+  render();
 }
 
 /** One plain sentence: what happened, and what it costs. */
@@ -376,6 +389,15 @@ function dock() {
     h("button", { key: "raise", id: "do-raise", type: "button", class: "btn big hot" + (S.raise ? " open" : "") + (locked && S.sent.move === "raise" ? " sent" : ""), disabled: !c?.canRaise || locked, "aria-expanded": String(!!S.raise), "data-key": "R", "data-do": key + ".open", onclick: openRaise }, h("span", null, g.toCall === 0 && g.phase === "bet" ? "Bet" : "Raise")));
 
   if (done) return [done, moves];
+  const host = S.room.hostId === S.you;
+  if (g.canStart && host) {
+    if (p.chips === 0 && g.canRebuy) amounts(...room4(p)); // settles how much the button offers
+    const go = (cls) => btn("Deal the hand", deal, "big " + cls, { key: "deal", id: "do-deal", disabled: locked, "data-do": "deal." + g.hand });
+    const more = p.chips === 0 && g.canRebuy ? btn(`Buy in for ${money(S.buy)}`, () => send({ t: "rebuy", amount: S.buy }), "big line", { key: "rebuy", "data-do": "rebuy." + g.hand })
+      : p.chips && p.sittingOut ? btn("I am back", () => send({ t: "sitout", on: false }), "big line", { key: "back", "data-do": "back." + g.hand }) : null;
+    const n = g.players.filter((x) => x.chips > 0 && !x.sittingOut).length;
+    return [head(p.chips === 0 ? "You are out of chips" : p.sittingOut ? "You are sitting out" : "Ready to deal"), row(text(`${n} players are ready. Deal when you like.`, "ask")), h("div", { key: "moves", class: "moves" }, go("solid"), more)];
+  }
   if (p.chips === 0 && !inHand(p)) {
     if (!g.canRebuy) return [head("You are out of chips"), row(text(rules().rebuy ? "You can buy in again when this hand is over." : "This table does not sell more chips. You can watch.")), moves];
     const list = amounts(...room4(p));
@@ -383,7 +405,7 @@ function dock() {
   }
   if (p.sittingOut) return [head("You are sitting out"), row(text("Your seat and your chips are safe.")), wide("I am back", () => send({ t: "sitout", on: false }), "solid", "back")];
   if (g.phase === "wait") {
-    const host = S.room.hostId === S.you;
+    if (g.canStart) return [head("Next hand"), row(text(`Waiting for ${nameOf(S.room.hostId)} to deal`)), moves];
     return [head("Waiting for players"), row(text("The cards are dealt when two people are ready.")), h("div", { key: "moves", class: "moves" }, btn(navigator.share ? "Invite friends" : S.copied ? "Link copied" : "Copy the link", invite, "big solid", { key: "invite", "data-do": "invite" }), host && S.room.seats.length < 8 ? btn("Add a bot", () => send({ t: "addBot" }), "big line", { key: "bot", "data-do": "bot" }) : null)];
   }
   if (c && !locked) {
@@ -392,13 +414,13 @@ function dock() {
   }
   const waitFor = turn && turn !== S.you ? `${nameOf(turn)}'s turn` : { deal: "Dealing", street: "Dealing", showdown: "Showing hands" }[g.phase] ?? (locked ? { fold: "Folding", check: "Checking", call: "Calling", raise: "Raising" }[S.sent.move] : "One moment");
   if (p.state === "waiting" || p.state === "out") return [head(waitFor), row(text("You are in from the next hand.")), moves];
-  if (p.state === "folded") return [head(waitFor), row(text("You folded. You are in the next hand.")), moves];
-  if (p.state === "allin") return [head(waitFor), row(text(`You are all in with ${money(p.total)}. Nothing more to decide.`)), moves];
+  if (p.state === "folded") return [head(waitFor), row(text("You folded. " + (wentBack(g) ? wentBack(g) + "." : "You are in the next hand."))), moves];
+  if (p.state === "allin") return [head(waitFor), row(text(`You are all in with ${money(p.total)}. ${wentBack(g) ? wentBack(g) + "." : "Nothing more to decide."}`)), moves];
   if (g.phase === "bet" && !locked && (price() > 0 || !p.last || /blind/i.test(p.last))) {
     const pick = (kind, label, sub) => h("button", { key: kind, id: "early-" + kind, type: "button", class: "early" + (S.early?.kind === kind ? " on" : ""), "aria-pressed": String(S.early?.kind === kind), "data-do": `early.${kind}.${g.hand}.${g.street}.${price()}`, onclick: () => early(kind) }, h("i", { class: "box" }), h("span", null, label), sub ? h("small", null, sub) : null);
     return [head(waitFor), h("div", { key: "row", class: "row1 earlies", role: "group", "aria-label": "Choose before your turn" }, pick("fold", "Check or fold"), pick("call", "Call any", price() ? `${money(price())} now` : "")), moves];
   }
-  return [head(waitFor), row(text(S.missed || (g.phase === "bet" ? "You are in. Nothing to do right now." : ""))), moves];
+  return [head(waitFor), row(text(S.missed || (g.phase === "bet" ? "You are in. Nothing to do right now." : wentBack(g) ? wentBack(g) + "." : ""))), moves];
 }
 
 const menuHead = (title, back) => h("div", { class: "menuhead" }, h("h2", null, title), btn(back && S.from ? "Back" : "Close", back && S.from ? () => { S.panel = null; S.menu = true; render(); focusPanel(); } : shut, "flat shut"));
@@ -440,6 +462,7 @@ function setup() {
     host ? row("Buy-in from", step("minBuy", "Buy-in from", buys)) : row("Buy-in", val(r.minBuy === r.maxBuy ? money(r.minBuy) : `${money(r.minBuy)} to ${money(r.maxBuy)}`)),
     host ? row("Buy-in to", step("maxBuy", "Buy-in to", buys)) : null,
     row("Buying in again", host ? picks([true, false], r.rebuy, (v) => tune("rebuy", v), yes, "Buying in again") : val(yes(r.rebuy))),
+    row("Deals by itself", host ? picks([true, false], r.autoStart, (v) => tune("autoStart", v), yes, "Deals by itself") : val(r.autoStart ? "Yes" : "No, the host deals")),
     row("Turn time", host ? picks([15, 30, 60, 0], r.turnTime, (v) => tune("turnTime", v), time, "Turn time") : val(r.turnTime ? `${r.turnTime} seconds` : "No limit")),
     h("p", null, `${host ? "Changes start with the next hand." : "Only the host can change these."} When the time runs out, you check if it is free and fold if it is not.`));
 }
@@ -627,7 +650,6 @@ function onMessage(m) {
         try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(40); } catch { /* not allowed */ }
       }
       show();
-      if (old && g.returned && !old.returned && g.returned.id === S.you) say(`${money(g.returned.amount)} came back to you: nobody could match it.`);
     }
   }
 }
