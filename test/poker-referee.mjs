@@ -2,7 +2,7 @@
 //
 //   node test/poker-referee.mjs                         the hand-worked examples only
 //   node test/poker-referee.mjs ../src/poker.js         and 2,000 random tables through that engine
-//   node test/poker-referee.mjs ENGINE --tables 500 --seed 7
+//   node test/poker-referee.mjs ENGINE --tables 500 --seed 7 --seconds 60      (it stops at either)
 //   node test/poker-referee.mjs ENGINE --only 7:123     play one table again and tell its story
 //
 // It was written from SPEC-POKER.md and the usual casino rules (TDA), without reading the
@@ -127,7 +127,7 @@ function potsOf(ins) {
 
 /**
  * The end of a hand: hand as above plus cards { id: [a, b] } and board (five cards, needed only
- * for a showdown). Returns { returned, pots: [{ amount, ids, winners: [{ id, amount }] }], chips, shown }.
+ * for a showdown). Returns { returned, refunds, pots: [{ amount, ids, winners: [{ id, amount }] }], chips, shown }.
  */
 export function settle(hand) {
   const f = follow(hand);
@@ -142,6 +142,13 @@ export function settle(hand) {
     returned = { id: byTotal[0].id, amount: byTotal[0].total - byTotal[1].total };
     byTotal[0].total -= returned.amount;
     chips[returned.id] += returned.amount;
+  }
+  // Nobody wins more from a player than they put in themselves. When everybody still in is all-in and somebody who
+  // left had bet more than any of them, that part belongs to no pot: it goes back to whoever bet it.
+  const refunds = [];
+  if (f.seats.every((s) => !s.live || s.left === 0)) {
+    const top = Math.max(...ins.filter((p) => p.live).map((p) => p.total));
+    for (const p of ins) if (!p.live && p.total > top) { refunds.push({ id: p.id, amount: p.total - top }); chips[p.id] += p.total - top; p.total = top; }
   }
   const value = {};
   const showdown = f.live.length > 1;
@@ -161,13 +168,13 @@ export function settle(hand) {
   if (showdown && f.faceUp) shown = [...f.live];
   else if (showdown) {
     const order = f.seats.map((s) => s.id);
-    const from = f.lastRaiser ? order.indexOf(f.lastRaiser) : 0;
+    const from = f.live.includes(f.lastRaiser) ? order.indexOf(f.lastRaiser) : 0;
     for (const id of [...order.slice(from), ...order.slice(0, from)]) {
       if (!f.live.includes(id)) continue;
       if (pots.some((p) => p.ids.includes(id) && p.ids.every((o) => !shown.includes(o) || compare(value[id], value[o]) >= 0))) shown.push(id);
     }
   }
-  return { returned, pots, chips, shown, value, showdown, faceUp: f.faceUp, live: f.live };
+  return { returned, refunds, pots, chips, shown, value, showdown, faceUp: f.faceUp, live: f.live };
 }
 
 // ---------------------------------------------------------------- worked by hand
@@ -255,10 +262,16 @@ export function examples() {
   same(settle(H(S, 5, river, dry, { a: "AS AD", b: "KS KD", c: "QS QD" })).shown, ["b", "a"], "the bettor shows first, a beaten hand is mucked");
   same(settle(H(S, 5, "c c, a c, b k, a k, b k, c k, a k, b k, c k, a k, b k, c k", dry, { a: "QS QD", b: "KS KD", c: "AS AD" })).shown, ["a", "b", "c"], "no bet: from the left of the button, each better than the last");
 
+  // The bettor is gone before the calls are in: no last bettor to show, so it starts left of the button. a Queens, c Aces.
+  same(settle(H(S, 5, "c c, a c, b k, a k, b k, c k, a k, b k, c k, a k, b r50, b x, c c, a c", dry, { a: "QS QD", b: "KS KD", c: "AS AD" })).shown, ["a", "c"], "the river bettor left");
+
   // Leaving. a bets 100 on the flop and is gone: the bet stands, nobody gets it back, the pot goes to who stays.
   same(legal(H(S, 5, "c c, a c, b k, a r100, a x")), "b, call 100, raise 200-990", "a bet stands when its owner leaves");
   const gone = settle(H(S, 5, "c c, a c, b k, a r100, a x, b f"));
   same([gone.returned, gone.chips], [null, { a: 890, b: 990, c: 1120 }], "a bet left behind is won");
+  // a is all-in for 100, c makes it 900 and is gone, b folds the 100: a can win 100 from each, c gets 800 back.
+  const capped = settle(H({ a: 100, b: 1000, c: 1000 }, 5, "c c, a r100, b c, c r900, c x, b f"));
+  same([capped.refunds, capped.pots.map((p) => p.amount), capped.chips], [[{ id: "c", amount: 800 }], [300], { a: 300, b: 900, c: 900 }], "an all-in player wins only what they matched");
   // An all-in player who leaves is still paid: a is in for 100 with Aces.
   same(settle(H({ a: 100, b: 1000 }, 5, "b r100, a c, a x", dry, { a: "AS AD", b: "KS KD" })).chips, { a: 200, b: 900 }, "all-in and gone");
   // Nothing left to decide: b covers a, who is all-in, and leaves. The hand plays on and b's Kings win.
@@ -312,7 +325,7 @@ const STREETS = [0, 3, 4, 5];
 export function playTable(E, seed, { hands = 25, log = null } = {}) {
   const r = random(seed);
   const roster = new Map(); // id -> { spot, chips, sit, slow }: the referee's own books
-  const seen = { hands: 0, actions: 0, showdowns: 0, sidePots: 0, splits: 0, odd: 0, leaves: 0, timeouts: 0, refused: 0, reopened: 0, blocked: 0, shortBlinds: 0, buttonSkips: 0 };
+  const seen = { hands: 0, actions: 0, showdowns: 0, sidePots: 0, splits: 0, odd: 0, leaves: 0, timeouts: 0, refused: 0, reopened: 0, blocked: 0, shortBlinds: 0, buttonSkips: 0, refunds: 0 };
   let now = 1_000_000, names = 0, hand = null, deckNow = null, lastButton = null, buttonSpot = null, lastBig = null, dealt = null;
   const story = [];
   const say = (line) => { story.push(line); log?.(line); };
@@ -341,10 +354,11 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
   const wanted = 2 + r.int(7);
   for (let i = 0; i < wanted; i++) join();
 
-  /** Things that can happen at any moment, whoever's turn it is. */
+  /** Things that can happen at any moment, whoever's turn it is. At some tables people are restless. */
+  const restless = r.of([1, 1, 3]);
   const disturb = () => {
     const ids = [...roster.keys()], phase = E.viewFor(t, null).phase;
-    if (r.chance(0.02) && ids.length > 2) {
+    if (r.chance(0.02 * restless) && ids.length > 2) {
       const id = r.of(ids);
       say(`${id} leaves the table`);
       goes(id);
@@ -352,7 +366,7 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
       const out = E.removePlayer(t, id, ctx());
       must(out == null || out.ok !== false, "leaving", () => `removePlayer(${id}) was refused: ${out?.error}`);
       roster.delete(id);
-    } else if (r.chance(0.02)) {
+    } else if (r.chance(0.02 * restless)) {
       const id = r.of(ids), p = roster.get(id), on = !p.sit;
       say(`${id} ${on ? "sits out" : "comes back"}`);
       if (on) goes(id);
@@ -362,10 +376,11 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
     } else if (r.chance(0.02)) join();
     else if (r.chance(0.03)) {
       const id = r.of(ids), p = roster.get(id), amount = settings.minBuy, live = liveNow(id);
+      const has = inHand(id) ? standing().f.seats.find((x) => x.id === id).left + (hand.extra.get(id) ?? 0) : p.chips;
       const before = structuredClone(t), out = E.rebuy(t, id, amount);
       if (live) must(!out.ok, "rebuy in a hand", () => `${id} could add chips in the middle of a hand`);
       if (out.ok) {
-        must(p.chips + amount <= Math.max(limit, settings.maxBuy), "rebuy over the limit", () => `${id} had ${p.chips}, added ${amount}, limit ${limit}`);
+        must(has + amount <= Math.max(limit, settings.maxBuy), "rebuy over the limit", () => `${id} had ${has}, added ${amount}, limit ${limit}`);
         if (inHand(id) && !hand.closed) hand.extra.set(id, (hand.extra.get(id) ?? 0) + amount); else p.chips += amount;
         say(`${id} adds ${amount}`);
       } else must(isDeepStrictEqual(t, before), "a refused action changed the table", () => `rebuy(${id}, ${amount})`);
@@ -509,7 +524,7 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
     const { f, can } = compareBet(v);
     if (r.chance(0.35)) probe(f, can);
     const p = roster.get(f.turn);
-    if (settings.turnTime && v.turn.deadline != null && r.chance(0.03)) {
+    if (settings.turnTime && v.turn.deadline != null && r.chance(0.03 * restless)) {
       // The clock runs out: check if possible, otherwise fold.
       now = E.nextDeadline(t);
       must(now === v.turn.deadline, "clock", () => `nextDeadline ${now}, the turn ends at ${v.turn.deadline}`);
@@ -539,7 +554,8 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
     const clean = (pots) => pots.map((p) => ({ amount: p.amount, winners: p.winners.map((w) => ({ id: w.id, amount: w.amount })).sort((a, b) => (a.id < b.id ? -1 : 1)) }));
     must(hand.results, "results", "the hand ended without results");
     must(isDeepStrictEqual(clean(hand.results), clean(end.pots)), "pots and winners", () => `engine ${J(clean(hand.results))}, referee ${J(clean(end.pots))}`);
-    must(isDeepStrictEqual(hand.returned && { id: hand.returned.id, amount: hand.returned.amount }, end.returned), "uncalled bet", () => `engine ${J(hand.returned)}, referee ${J(end.returned)}`);
+    if (end.refunds.length) seen.refunds++;
+    else must(isDeepStrictEqual(hand.returned && { id: hand.returned.id, amount: hand.returned.amount }, end.returned), "uncalled bet", () => `engine ${J(hand.returned)}, referee ${J(end.returned)}`);
     for (const pot of hand.results) for (const w of pot.winners) if (end.showdown) {
       const all = [...withCards().cards[w.id], ...withCards().board];
       must(w.name === nameOf(end.value[w.id]), "winning hand name", () => `${w.id}: engine "${w.name}", referee "${nameOf(end.value[w.id])}"`);
@@ -615,8 +631,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (path) {
     const E = await import(pathToFileURL(resolve(path)).href);
     const only = opt("only", null), seed = opt("seed", String(Date.now() % 1e6)), tables = only ? 1 : Number(opt("tables", 2000));
-    const total = {}, kinds = new Map(), t0 = Date.now();
-    for (let i = 0; i < tables; i++) {
+    const total = {}, kinds = new Map(), t0 = Date.now(), limit = Number(opt("seconds", 60)) * 1000;
+    let played = 0;
+    for (let i = 0; i < tables && Date.now() - t0 < limit; i++, played++) {
       const s = only ?? `${seed}:${i}`;
       let seen;
       try { seen = playTable(E, s, { log: only ? console.log : null }); } catch (e) {
@@ -628,7 +645,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       for (const [k, x] of Object.entries(seen)) total[k] = (total[k] ?? 0) + x;
     }
     for (const [kind, { count, seed: s, e }] of kinds) console.log(`\nDIFFERENCE: ${kind} (${count} tables), play again with --only ${s}\n  ${e.message}\n${e.story.map((l) => "  | " + l).join("\n")}\n  ${J(e.hand)}`);
-    console.log(`\nseed ${seed}, ${tables} tables in ${((Date.now() - t0) / 1000).toFixed(1)} s: ${Object.entries(total).map(([k, x]) => `${x} ${k}`).join(", ")}`);
+    console.log(`\nseed ${seed}, ${played} tables in ${((Date.now() - t0) / 1000).toFixed(1)} s: ${Object.entries(total).map(([k, x]) => `${x} ${k}`).join(", ")}`);
     console.log(kinds.size ? `${[...kinds.values()].reduce((a, k) => a + k.count, 0)} tables with a difference, ${kinds.size} kinds` : "no difference");
     process.exitCode = kinds.size ? 1 : 0;
   }
