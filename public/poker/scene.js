@@ -898,14 +898,14 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     if (button.m.visible) lying.push({ x: button.rest.x, z: button.rest.z, w: 0.2, h: 0.2 });
     view.results.forEach((r, i) => {
       const from = stacks.get("pot:" + i);
-      if (!from) return;
+      if (!from || !r.winners.length) return;
       const at = potTime(i) + (seen ? TIMES.win.read : TIMES.win.unseen), many = r.winners.length, taken = [];
       const shares = many > 1 ? cut(from, r.winners.map((w) => w.amount)) : [take(from, Math.min(r.winners[0].amount, sum(from.list)))];
       r.winners.forEach((w, k) => {
-        const to = stacks.get("stack:" + w.id);
-        if (!to || !shares[k].length) return void from.list.push(...shares[k]);
+        const to = stacks.get("stack:" + w.id), seat = seats.get(w.id);
+        if (!to || !seat || !shares[k].length) return void from.list.push(...shares[k]);
         if (many > 1) heapUp(shares[k], from, k - (many - 1) / 2, many, at - TIMES.win.cut - 40);
-        pushPot(shares[k], from, to, seats.get(w.id), at + k * Math.min(TIMES.win.share, 400 / many), lying, taken);
+        pushPot(shares[k], from, to, seat, at + k * Math.min(TIMES.win.share, 400 / many), lying, taken);
       });
     });
   }
@@ -945,7 +945,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     to.list.push(...chips);
     if (spot) {
       const top = Math.max(...heap.map((h) => h.y)), far = Math.hypot(spot.x - mid.x, spot.z - mid.z);
-      taken.push(spot);
+      taken.push(spot.room);
       chips.forEach((c, i) => go(c, { x: spot.x + heap[i].x, y: heap[i].y, z: spot.z + heap[i].z, r: c.rest.r, s: to.s }, { at, ms: TIMES.win.push, flock, ease: shoved(heap[i].y / top, far), snd: i ? null : "slide", how: 0.9, end: i ? null : "stack" }));
     }
     arrange(to, new Set(chips), draw + TIMES.win.draw - SET);
@@ -957,7 +957,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     let best = null, least = 1.6;
     for (let i = -10; i <= 10; i++) for (let j = -10; j <= 10; j++) {
       const x = seat.bet.x + i * 0.12, z = seat.bet.z + j * 0.12, far = Math.hypot(i, j) * 0.12 + Math.hypot(x - seat.stack.x, z - seat.stack.z) * 0.4;
-      if (far < least && (Math.abs((Math.abs(x) + w) / L.A)) ** L.n + ((Math.abs(z) + h) / L.B) ** L.n < 1 && !lying.some((b) => Math.abs(b.x - x - dx) < b.w + w && Math.abs(b.z - z - dz) < b.h + h)) { least = far; best = { x, z, w, h }; }
+      if (far < least && (Math.abs((Math.abs(x) + w) / L.A)) ** L.n + ((Math.abs(z) + h) / L.B) ** L.n < 1 && !lying.some((b) => Math.abs(b.x - x - dx) < b.w + w && Math.abs(b.z - z - dz) < b.h + h)) { least = far; best = { x, z, room: { x: x + dx, z: z + dz, w, h } }; }
     }
     return best;
   }
