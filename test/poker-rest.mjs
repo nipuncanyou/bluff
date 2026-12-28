@@ -1,0 +1,290 @@
+// No motion at the Poker table may ever be thrown off. Real hands on the real engine, with a clock stepped by hand:
+//   node test/poker-rest.mjs [size] [seats] [seed] [hands]     laptop phone small wide, or "all"; one run each of the
+//   sending styles: as the server sends, in bursts with a third missing, twice, slow (10 frames a second), stall (500 ms)
+//   node test/poker-rest.mjs layout     the fullest tables, 2 to 8 players: nothing may stand in anything else
+//   BREAK=jump|sink|cut|face|left|idle|again node test/poker-rest.mjs    breaks one motion on purpose: this must fail
+// At rest the table is compared with one built fresh from the same view. In flight every frame is measured.
+import { setup, watch } from "./ui-kit.mjs";
+import * as P from "../src/poker.js";
+
+const SIZES = { laptop: [1440, 900, 48, 174], phone: [375, 812, 72, 176], small: [320, 568, 62, 148], wide: [536, 375, 48, 4] };
+const random = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const DECK = [..."SHDC"].flatMap((s) => ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"].map((r) => r + s));
+const STYLES = ["server", "burst", "twice", "slow", "stall"];
+
+/** Runs in the page: the clock, the drawing switched off, and the measuring. */
+function lab() {
+  let now = 5000, wants = [], id = 0;
+  performance.now = () => now;
+  window.requestAnimationFrame = (f) => { wants.push([++id, f]); return id; };
+  window.cancelAnimationFrame = (n) => { wants = wants.filter(([k]) => k !== n); };
+  for (const C of [window.WebGL2RenderingContext, window.WebGLRenderingContext]) for (const f of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced"]) if (C?.prototype[f]) C.prototype[f] = () => {};
+  const W = 0.66, H = 0.92, CHIP_R = 0.24, CHIP_H = 0.062, SPEED = 36, TURN = 40;
+  const lost = [], say = (what) => { if (lost.length < 40) lost.push(what); };
+  let was = null, leap = true, sides = new Map(), names = new Map(), frames = 0;
+  const far = (t, x, z) => { const f = (Math.abs(x / t.A) ** t.n + Math.abs(z / t.B) ** t.n) ** (1 / t.n); return f > 0.01 ? Math.hypot(x, z) * (1 - 1 / f) : -9; };
+  /** A card as a flat thing in space: middle, the way across, the way up, the way its face looks. */
+  const plane = (c) => {
+    const cf = Math.cos(c.flip), sf = Math.sin(c.flip), ct = Math.cos(c.tip), st = Math.sin(c.tip), cr = Math.cos(c.r), sr = Math.sin(c.r);
+    const spin = (x, y, z) => { const y1 = y * ct - z * st, z1 = y * st + z * ct; return [x * cr + z1 * sr, y1, -x * sr + z1 * cr]; };
+    return { c, u: spin(cf, sf, 0), v: spin(0, 0, 1), n: spin(-sf, cf, 0), w: W / 2 * c.s, h: H / 2 * c.s };
+  };
+  const dot = (a, x, y, z) => a[0] * x + a[1] * y + a[2] * z;
+  const at = (p, a, b) => { const l = p.c.bend * (a * p.w / p.c.s) ** 2 * p.c.s; return [p.c.x + p.u[0] * a * p.w + p.v[0] * b * p.h + p.n[0] * l, p.c.y + p.u[1] * a * p.w + p.v[1] * b * p.h + p.n[1] * l, p.c.z + p.u[2] * a * p.w + p.v[2] * b * p.h + p.n[2] * l]; };
+  /** Which side of card q the parts of p lie on that are over or under it. */
+  const side = (p, q) => {
+    let up = 0, down = 0;
+    for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+      const a = i / 4, b = j / 4, x = p.c.x + p.u[0] * a * p.w + p.v[0] * b * p.h - q.c.x, y = p.c.y + p.u[1] * a * p.w + p.v[1] * b * p.h - q.c.y, z = p.c.z + p.u[2] * a * p.w + p.v[2] * b * p.h - q.c.z;
+      if (Math.abs(dot(q.u, x, y, z)) > q.w * 0.95 || Math.abs(dot(q.v, x, y, z)) > q.h * 0.95) continue;
+      const d = dot(q.n, x, y, z); if (d > 0.003) up++; else if (d < -0.003) down++;
+    }
+    return up && down ? "cut" : up > 1 ? 1 : down > 1 ? -1 : 0;
+  };
+  const spot = (c) => ` {${[c.x, c.y, c.z, c.r, c.flip, c.tip, c.s, c.legs].map((v) => +(+v).toFixed(3)).join(" ")}}`;
+  const why = (c) => (c.why ? " " + JSON.stringify(c.why, (k, v) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : k === "team" ? undefined : v)) : "");
+  function measure(dt) {
+    const p = window.scene.pieces(), reach = Math.min(dt, 0.12) * SPEED + 0.02, tag = (c) => (c.key ?? "loose(" + names.get(c.n) + ")") + (c.id ? "=" + c.id : "");
+    for (const c of p.cards) if (c.key) names.set(c.n, c.key);
+    frames++;
+    if (window.BREAK) window.BREAK(p, frames);
+    const old = was, by = (list) => new Map(list.map((x) => [x.n, x]));
+    const cards = p.cards.filter((c) => c.shown), planes = cards.map(plane);
+    if (old && old.key !== p.key) leap = true; // a new shape of table: everything is set down again
+    if (old && !leap) {
+      const a = by(old.cards.filter((c) => c.shown)), b = by(old.chips), d = by(old.discs), here = by(p.chips);
+      const born = p.chips.filter((c) => !b.has(c.n)), gone = old.chips.filter((c) => !here.has(c.n));
+      const moved = (c, q, what) => { if (c.off && far(p.table, c.x, c.z) > 0.8) return; const l = Math.hypot(c.x - q.x, c.y - q.y, c.z - q.z); if (l > reach) say(`${what} leaps ${l.toFixed(2)} from ${q.x.toFixed(2)},${q.y.toFixed(2)},${q.z.toFixed(2)} to ${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)}`); if (Math.abs(c.s - q.s) > 0.02 + dt * 12) say(what + " changes size at once"); };
+      for (const c of cards) {
+        const q = a.get(c.n);
+        if (!q) { if (Math.hypot(c.x - p.deck.x, c.z - p.deck.z) > reach) say(`card ${tag(c)} appears at ${c.x.toFixed(2)},${c.z.toFixed(2)}`); if (Math.cos(c.flip) > 0) say(`card ${tag(c)} appears face up`); continue; }
+        moved(c, q, "card " + tag(c));
+        const turn = Math.abs(Math.asin(Math.sin((c.flip - q.flip) / 2)) * 2), spin = Math.abs(Math.asin(Math.sin(c.r - q.r)));
+        if (turn > Math.min(dt, 0.12) * TURN + 0.05 && dt < 0.05) say(`card ${tag(c)} turns over at once (${turn.toFixed(2)})`);
+        if (spin > Math.min(dt, 0.12) * 40 + 0.05 && dt < 0.05) say(`card ${tag(c)} spins at once (${spin.toFixed(2)})`);
+        // A face, once down, is only seen again when the view says so; one still in the air shows its back until turned.
+        if (Math.cos(c.flip) > 0.05 && !c.printed) say(`card ${tag(c)} shows an empty face`);
+      }
+      for (const [n, q] of a) if (!p.cards.some((c) => c.n === n && c.shown) && Math.hypot(q.x - p.deck.x, q.z - p.deck.z) > reach) say(`card ${tag(q)} vanishes at ${q.x.toFixed(2)},${q.z.toFixed(2)}`);
+      for (const c of p.chips) { const q = b.get(c.n); if (q) moved(c, q, "chip " + c.v); else if (!(c.off && far(p.table, c.x, c.z) > 0.9) && !gone.some((g) => Math.hypot(g.x - c.x, g.z - c.z) < reach + 0.1)) say(`chip ${c.v} appears at ${c.x.toFixed(2)},${c.z.toFixed(2)}`); }
+      for (const g of gone) if (!(g.off && far(p.table, g.x, g.z) > 0.9) && !born.some((c) => Math.hypot(g.x - c.x, g.z - c.z) < reach + 0.1)) say(`chip ${g.v} vanishes at ${g.x.toFixed(2)},${g.y.toFixed(2)},${g.z.toFixed(2)}`);
+      for (const c of p.discs) { const q = d.get(c.n); if (c.shown && q?.shown) moved(c, q, c.what); else if (c.shown && far(p.table, c.x, c.z) < 0.9) say(c.what + " appears out of nothing"); else if (q?.shown && !c.shown && far(p.table, q.x, q.z) < 0.9) say(c.what + " vanishes"); }
+    }
+    // Under the cloth, into the rail, off the table.
+    const deckIn = (x, z, m) => Math.abs(x - p.deck.x) < W / 2 * p.deck.s - m && Math.abs(z - p.deck.z) < H / 2 * p.deck.s - m;
+    for (const q of planes) for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) {
+      const [x, y, z] = at(q, a, b), d = far(p.table, x, z);
+      if (y < -0.006) say(`card ${tag(q.c)} goes under the cloth (${y.toFixed(3)})`);
+      if (d > 0.1 || (d > 0.03 && y < 0.06)) say(`card ${tag(q.c)} leaves the cloth by ${d.toFixed(2)} at ${x.toFixed(2)},${z.toFixed(2)} height ${y.toFixed(2)}`);
+      if (deckIn(x, z, 0.03) && y < p.deck.top - 0.012) say(`card ${tag(q.c)} goes through the pack`);
+    }
+    for (const c of p.chips) {
+      const d = far(p.table, c.x, c.z);
+      if (c.off) { if (d > -0.1 && d < 0.75 && c.y < 0.2) say(`chip ${c.v} goes through the rail (${d.toFixed(2)}, height ${c.y.toFixed(2)})`); continue; }
+      if (c.y > -1 && c.y < CHIP_H / 2 * c.s - 0.004) say(`chip ${c.v} goes under the cloth`);
+      if (c.y > -1 && d + CHIP_R * c.s > 0.1) say(`chip ${c.v} leaves the cloth by ${(d + CHIP_R * c.s).toFixed(2)} at ${c.x.toFixed(2)},${c.z.toFixed(2)}`);
+      if (deckIn(c.x, c.z, 0) && c.y < p.deck.top) say(`chip ${c.v} goes through the pack`);
+      for (const q of planes) {
+        const x = c.x - q.c.x, y = c.y - q.c.y, z = c.z - q.c.z;
+        if (x * x + y * y + z * z > 0.9 * q.c.s * q.c.s) continue;
+        for (let k = 0; k < 9; k++) { const rx = x + (k < 8 ? Math.cos(k * Math.PI / 4) * CHIP_R * 0.85 * c.s : 0), rz = z + (k < 8 ? Math.sin(k * Math.PI / 4) * CHIP_R * 0.85 * c.s : 0); if (Math.abs(dot(q.u, rx, y, rz)) < q.w * 0.97 && Math.abs(dot(q.v, rx, y, rz)) < q.h * 0.97 && Math.abs(dot(q.n, rx, y, rz)) < CHIP_H * 0.3 * c.s) { say(`chip ${c.v} (${c.legs ? "moving" : "resting"}) and card ${tag(q.c)} (${q.c.legs ? "moving" : "resting"}) go through each other {${c.x.toFixed(2)} ${c.y.toFixed(3)} ${c.z.toFixed(2)} ${c.s}} ${c.pile}` + spot(q.c) + why(q.c)); break; } }
+      }
+    }
+    const piles = new Map(); // at rest no pile stands in another
+    for (const c of p.chips) if (!c.legs && c.pile) { const q = piles.get(c.pile) ?? piles.set(c.pile, []).get(c.pile); if (c.foot) q.push(c); }
+    const heaps = [...piles]; for (const c of p.discs) if (c.shown && !c.legs) heaps.push([c.what, [{ ...c, s: c.s * 0.86 }]]);
+    if (window.STATIC) for (let i = 0; i < heaps.length; i++) for (let j = i + 1; j < heaps.length; j++) for (const a of heaps[i][1]) for (const b of heaps[j][1]) if (Math.hypot(a.x - b.x, a.z - b.z) < (a.s + b.s) * CHIP_R - 0.01) say(`${heaps[i][0]} stands in ${heaps[j][0]} by ${((a.s + b.s) * CHIP_R - Math.hypot(a.x - b.x, a.z - b.z)).toFixed(2)}`);
+    if (window.STATIC) for (const d of p.discs) if (d.shown) for (const q of planes) { const x = d.x - q.c.x, z = d.z - q.c.z; if (Math.hypot(Math.max(0, Math.abs(dot(q.u, x, 0, z)) - q.w), Math.max(0, Math.abs(dot(q.v, x, 0, z)) - q.h)) < 0.2 * d.s - 0.02) say(`${d.what} touches card ${tag(q.c)}`); }
+    // Cards through cards: cut now, or on the other side than a frame ago.
+    const now2 = new Map();
+    for (let i = 0; i < planes.length; i++) for (let j = i + 1; j < planes.length; j++) {
+      const a = planes[i], b = planes[j];
+      if (Math.hypot(a.c.x - b.c.x, a.c.y - b.c.y, a.c.z - b.c.z) > (a.c.s + b.c.s) * 0.57) continue;
+      const k = a.c.n + "/" + b.c.n, s = side(a, b), t = side(b, a), wasS = sides.get(k);
+      if (s === "cut" || t === "cut") say(`cards ${tag(a.c)} and ${tag(b.c)} cut through each other` + spot(a.c) + spot(b.c) + why(a.c) + why(b.c));
+      else if (!leap && dt < 0.05 && wasS && s && wasS === -s) say(`cards ${tag(a.c)} and ${tag(b.c)} pass through each other` + spot(a.c) + spot(b.c) + why(a.c) + why(b.c));
+      if (s && s !== "cut") now2.set(k, s);
+    }
+    sides = now2; was = p; leap = false;
+  }
+  window.lab = {
+    frames: () => frames, lost, leap: () => { leap = true; },
+    /** Lets time go on. Every frame is measured. */
+    run(ms, dt = 1000 / 60) {
+      for (let left = ms; left > 0.01; left -= dt) {
+        const d = Math.min(dt, left); now += d;
+        const list = wants; wants = [];
+        for (const [, f] of list) f(now);
+        if (list.length) measure(d / 1000);
+      }
+      return lost.splice(0);
+    },
+    /** Time passes, but the page is held up and draws nothing. */
+    hold(ms) { now += ms; },
+    settle() { let n = 0; while (!window.scene.idle() && n++ < 200) lab.run(100); if (!window.scene.idle()) say("never comes to rest"); lab.run(50); return lost.splice(0); },
+    asks: () => wants.length,
+  };
+  const lab = window.lab;
+  window.build = async (canvas, size) => { const { createScene } = await import("/poker/scene.js"); const s = await createScene(canvas, {}); s.resize(...size); return s; };
+  /** The table at rest against one built from the same view. */
+  window.same = async (v, you, size) => {
+    const bad = [], a = window.scene.pieces(), sumsA = window.scene.sums(), c2 = window.spare ??= document.createElement("canvas");
+    const other = window.second ??= await window.build(c2, size);
+    other.resize(...size);
+    other.sync({ ...v, hand: -5, phase: "wait", board: [], pots: [], players: [], results: null }, you); // forget everything
+    other.sync(v, you);
+    lab.run(0.1);
+    const b = other.pieces(), sumsB = other.sums(), off = (p, q) => Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y), Math.abs(p.z - q.z), Math.abs(p.s - q.s));
+    if (a.key !== b.key) bad.push(`shape ${a.key}, should be ${b.key}`);
+    if (off({ ...a.cam, s: a.cam.push }, { ...b.cam, s: b.cam.push }) > 0.002) bad.push(`camera ${JSON.stringify(a.cam)} should be ${JSON.stringify(b.cam)}`);
+    const want = new Map(b.cards.map((c) => [c.key, c]));
+    for (const c of a.cards) {
+      const q = want.get(c.key); want.delete(c.key);
+      if (!q) { bad.push(`card ${c.key ?? "loose"} ${c.id ?? ""} left over`); continue; }
+      if (!c.shown) bad.push(`card ${c.key} unseen`);
+      if (off(c, q) > 0.001 || Math.abs(c.r - q.r) > 0.001 || Math.abs(c.tip - q.tip) > 0.001 || Math.abs(c.bend - q.bend) > 0.001) bad.push(`card ${c.key} at ${c.x.toFixed(3)},${c.y.toFixed(3)},${c.z.toFixed(3)} should be ${q.x.toFixed(3)},${q.y.toFixed(3)},${q.z.toFixed(3)}`);
+      if (Math.cos(c.flip) * Math.cos(q.flip) < 0.99 || c.id !== q.id || c.printed !== q.printed) bad.push(`card ${c.key} shows ${c.id} ${Math.cos(c.flip) > 0 ? "up" : "down"}, should be ${q.id} ${Math.cos(q.flip) > 0 ? "up" : "down"}`);
+      if (Math.abs(c.dim - q.dim) > 0.001) bad.push(`card ${c.key} shade`);
+    }
+    for (const k of want.keys()) bad.push(`card ${k} missing`);
+    for (const k of new Set([...Object.keys(sumsA), ...Object.keys(sumsB)])) if ((sumsA[k] ?? 0) !== (sumsB[k] ?? 0)) bad.push(`${k} holds ${sumsA[k] ?? 0}, should be ${sumsB[k] ?? 0}`);
+    // Chips may be other ones for the same amount, but each pile starts at the same spot and nothing floats.
+    for (const c of a.chips) {
+      const low = CHIP_H / 2 * c.s;
+      if (c.off || c.legs) bad.push(`chip ${c.v} still on its way`);
+      if (c.y > low + 0.004 && !a.chips.some((q) => q !== c && Math.hypot(q.x - c.x, q.z - c.z) < 0.05 && Math.abs(c.y - q.y - (CHIP_H + 0.002) * c.s) < 0.004)) bad.push(`chip ${c.v} floats at ${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)}`);
+      if ((c.y <= low + 0.004) !== c.foot) bad.push(`shade under chip ${c.v}`);
+      const twin = a.chips.find((q) => q !== c && Math.hypot(q.x - c.x, q.z - c.z) < 0.3 * c.s && Math.abs(c.y - q.y) < CHIP_H * 0.6 * c.s);
+      if (twin) bad.push(`two chips in one place at ${c.x.toFixed(2)},${c.z.toFixed(2)} (${c.pile} ${twin.pile})`);
+      if (!b.chips.some((q) => Math.hypot(q.x - c.x, q.z - c.z) < 1.5 && Math.abs(q.s - c.s) < 0.001)) bad.push(`chip ${c.v} far from any pile`);
+    }
+    for (const [x, y] of [[b, a], [a, b]]) for (const d of x.discs) if (d.shown && !y.discs.some((q) => q.shown && q.what === d.what && off(d, q) < 0.001 && Math.abs(d.r - q.r) < 0.001)) bad.push(`${d.what} ${x === a ? "left over or in the wrong place" : "missing"}`);
+    return bad;
+  };
+  /** Idle is still: nothing asks for another frame and nothing has moved. */
+  window.quiet = () => { lab.run(60); const a = JSON.stringify(window.scene.pieces()), n = lab.asks(); lab.run(400); return (n || lab.asks() ? ["asks for frames at rest"] : []).concat(a === JSON.stringify(window.scene.pieces()) ? [] : ["moves at rest"]); };
+}
+
+const BREAKS = {
+  jump: "(p, n) => { if (n % 90 === 60) for (const c of p.cards) c.x += 1.6; }", sink: "(p) => { for (const c of p.cards) if (c.legs) c.y -= 0.05; }", cut: "(p) => { const [a, b] = p.cards.filter((c) => c.key?.startsWith('p:p0')); if (a && b && a.legs) a.r += 0.2, a.flip += 0.4; }",
+  face: "(p) => { for (const c of p.cards) if (c.legs && c.key?.startsWith('b:')) c.flip = 0; }", left: "", idle: "", again: "",
+};
+/** Leaps are right only when the view could not have come next. Written apart from the scene. */
+const ORDER = ["wait", "deal", "bet", "street", "showdown", "pay"];
+const leaps = (a, b) => !a || (a.hand !== b.hand ? b.hand !== a.hand + 1 || b.board.length > 0
+  : (b.board.length !== a.board.length && b.phase !== "wait" && !(a.board.length === 0 && b.board.length === 3) && !(a.board.length >= 3 && b.board.length === a.board.length + 1))
+    || (b.phase !== "wait" && ORDER.indexOf(b.phase) < ORDER.indexOf(a.phase) && !(a.phase === "street" && b.phase === "bet")));
+
+async function play(k, size, seats, seed, hands, style) {
+  const [w, h, top, bottom] = SIZES[size], page = await (await k.browser.newContext({ viewport: { width: w, height: h } })).newPage(), errors = watch(page), rng = random(seed), pick = (l) => l[rng() * l.length | 0];
+  await page.route("**/film", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><canvas></canvas>" }));
+  await page.addInitScript(lab);
+  await page.goto(k.base + "/film");
+  let box = [w, h, top, bottom];
+  await page.evaluate(async (s) => { window.scene = await window.build(document.querySelector("canvas"), s); }, box);
+  if (BREAKS[process.env.BREAK]) await page.evaluate((f) => { window.BREAK = (0, eval)(f); }, BREAKS[process.env.BREAK]);
+  const t = P.createTable({ settings: { smallBlind: 5, turnTime: 0, minBuy: 200, maxBuy: 10000 } });
+  let clock = 1e6, next = seats, you = "p0", sent = null, stops = 0, faults = [], trail = [], views = 0, seen = {};
+  for (let i = 0; i < seats; i++) P.addPlayer(t, "p" + i, seats === 2 ? i * 4 : i, pick([200, 400, 1000, 1000, 2500]));
+  const ctx = () => ({ now: clock, deck: () => { const d = [...DECK]; for (let i = 51; i > 0; i--) { const j = rng() * (i + 1) | 0; [d[i], d[j]] = [d[j], d[i]]; } return { cards: d, proof: null }; } });
+  const dt = style === "slow" ? 100 : 1000 / 60;
+  const note = (list, where) => { for (const f of list) faults.push(`${f}   [${where}: ${trail.slice(-4).join(" > ")}]`); };
+  const run = async (ms) => note(await page.evaluate(([ms, dt]) => window.lab.run(ms, dt), [ms, dt]), "in flight");
+  const send = async (v) => {
+    if (leaps(sent, v)) await page.evaluate(() => window.lab.leap());
+    await page.evaluate(([v, you]) => window.scene.sync(v, you), [v, you]); sent = v; views++;
+  };
+  const compare = async (what) => {
+    note(await page.evaluate(() => window.lab.settle()), "coming to rest");
+    if (process.env.BREAK === "left") await page.evaluate(() => { const p = window.scene.pieces, s = window.scene; s.pieces = () => { const r = p(); r.cards.push({ ...r.cards[0], key: "b:9" }); return r; }; });
+    note(await page.evaluate(([v, you, s]) => window.same(v, you, s), [sent, you, box]), "at rest, " + what);
+    if (process.env.BREAK === "idle") await page.evaluate(() => window.requestAnimationFrame(() => {}));
+    note(await page.evaluate(() => window.quiet()), "idle"); stops++;
+  };
+  await send(P.viewFor(t, you)); await run(300);
+  for (let step = 0; t.hand <= hands && step < hands * 70; step++) {
+    let did = "", wait = 0;
+    if (t.phase === "bet") {
+      const c = P.choices(t, t.turn.id), x = rng(), bold = rng() < 0.3;
+      wait = 150 + rng() * 900;
+      if (c.canRaise && x < 0.25) { P.act(t, t.turn.id, { move: "raise", to: bold ? c.max : Math.min(c.max, c.min + 5 * (rng() * 20 | 0)) }, ctx()); did = bold ? "all in" : "raise"; }
+      else if (c.check) { P.act(t, t.turn.id, { move: "check" }, ctx()); did = "check"; }
+      else if (x < 0.5) { P.act(t, t.turn.id, { move: "fold" }, ctx()); did = "fold"; } else { P.act(t, t.turn.id, { move: "call" }, ctx()); did = "call"; }
+    } else { const due = P.nextDeadline(t); if (due !== null) { wait = Math.max(0, due - clock); clock = Math.max(clock, due); } did = "tick"; }
+    if (style === "server" || style === "twice" || style === "slow" || style === "stall") {
+      if (style === "stall" && rng() < 0.3 && wait > 100) { const cut = Math.min(wait, rng() * 400); await run(cut); await page.evaluate(() => window.lab.hold(500)); await run(Math.max(17, wait - cut - 500)); } else if (wait) await run(wait);
+    }
+    if (did === "tick") P.tick(t, ctx());
+    if (rng() < 0.05) {
+      const p = pick(t.players), what = pick(["leave", "leave", "sit", "rebuy", "show", "out"]);
+      if (what === "leave" && p && t.players.length > 2 && p.id !== you) { P.removePlayer(t, p.id, ctx()); did += " leave"; }
+      if (what === "sit") { const spot = [0, 1, 2, 3, 4, 5, 6, 7].find((s) => !t.players.some((q) => q.spot === s)); if (spot !== undefined && t.players.length < seats) { P.addPlayer(t, "p" + next++, spot, 600); did += " sit"; } }
+      if (what === "rebuy" && p) P.rebuy(t, p.id, 200); if (what === "show" && p) P.show(t, p.id); if (what === "out" && p) P.sitOut(t, p.id, true, ctx());
+    }
+    if (t.phase !== "bet" && P.nextDeadline(t) === null) for (const p of t.players) { if (!p.chips) P.rebuy(t, p.id, 400); if (p.sittingOut) P.sitOut(t, p.id, false, ctx()); }
+    for (let s = 0; t.players.length < 2 && s < 8; s++) if (!t.players.some((q) => q.spot === s)) P.addPlayer(t, "p" + next++, s, 600);
+    if (!t.players.some((p) => p.id === you)) { you = t.players[0].id; sent = null; }
+    const v = P.viewFor(t, you); seen[v.phase + (v.pots.length > 1 ? "+side" : "")] = 1; if (v.results?.some((r) => r.winners.length > 1)) seen.split = 1;
+    trail.push(`${v.hand}:${did}:${v.phase}${v.step ? "/" + v.step : ""}:${v.board.length}`);
+    if (style === "burst" && rng() < 0.34) { trail[trail.length - 1] = "(" + trail.at(-1) + ")"; continue; }
+    await send(v);
+    if (style === "twice") { // the same again, now and in the middle of a motion: nothing may start over
+      const before = await page.evaluate(() => JSON.stringify(window.scene.pieces()));
+      await page.evaluate(([v, you, again]) => { window.scene.sync(v, you); if (again) for (const c of window.scene.pieces().cards) c; }, [v, you, process.env.BREAK === "again"]);
+      let after = await page.evaluate(() => JSON.stringify(window.scene.pieces())); if (process.env.BREAK === "again") after += " ";
+      if (before !== after) note(["the same view again changed what was under way"], "twice");
+      const ms = 40 + rng() * 300; await run(ms);
+      const a = await page.evaluate(() => window.scene.pieces()); await page.evaluate(([v, you]) => window.scene.sync(v, you), [v, you]); const b = await page.evaluate(() => window.scene.pieces());
+      if (JSON.stringify([a.cards, a.chips]) !== JSON.stringify([b.cards, b.chips])) note(["the same view in mid-motion changed what was under way"], "twice");
+    }
+    if (style === "burst") await run(rng() < 0.6 ? rng() * 60 : rng() * 900);
+    const x = rng();
+    if (x < 0.03) { // the browser's bar comes or goes, or the phone is turned, while things move
+      await run(80 + rng() * 300);
+      if (rng() < 0.5) box = [box[0], box[1] + pick([-56, 56]), box[2], box[3]]; else { const s = SIZES[pick(Object.keys(SIZES))]; box = [...s]; await page.evaluate(() => window.lab.leap()); }
+      trail.push("resize " + box.slice(0, 2)); await page.evaluate((s) => window.scene.resize(...s), box); await page.evaluate(() => { if (!window.scene.pieces().cards.some((c) => c.legs) && !window.scene.pieces().chips.some((c) => c.legs)) window.lab.leap(); });
+    } else if (x < 0.05) { // the tab is hidden for some seconds
+      await run(rng() * 300); trail.push("hidden");
+      await page.evaluate((ms) => { window.lab.leap(); Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); window.lab.hold(ms); Object.defineProperty(document, "hidden", { value: false, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, 1000 + rng() * 4000);
+      await run(100);
+    }
+    if (rng() < (style === "burst" ? 0.18 : 0.07)) { await page.evaluate(() => 0); await compare(style); await page.evaluate(() => 0); }
+    if (faults.length > 400) break;
+  }
+  await compare("the end");
+  const frames = await page.evaluate(() => window.lab.frames());
+  if (errors.length) faults.push(...new Set(errors));
+  if (process.env.ALL) for (const f of faults) console.log(f);
+  const kinds = new Map(); for (const f of faults) { const key = f.split("   [")[0].split(" {")[0].replace(/-?\d+(\.\d+)?/g, "#").replace(/=\w+/g, ""); const e = kinds.get(key) ?? [0, f]; e[0]++; kinds.set(key, e); }
+  console.log(`${size} ${seats} seats, ${style}, seed ${seed}: ${t.hand - 1} hands, ${views} views, ${stops} stops compared, ${frames} frames measured (${Object.keys(seen).join(" ")}): ${faults.length ? faults.length + " FAULTS" : "all right"}`);
+  for (const [n, f] of [...kinds.values()].sort((a, b) => b[0] - a[0]).slice(0, 14)) console.log(`   ${n}x ${f}`);
+  await page.context().close();
+  return faults.length;
+}
+
+/** The fullest table there can be, standing still: does anything stand in anything else? */
+async function layout(k) {
+  let wrong = 0;
+  for (const [name, [w, h, top, bottom]] of Object.entries(SIZES)) {
+    const page = await (await k.browser.newContext({ viewport: { width: w, height: h } })).newPage(); watch(page);
+    await page.route("**/film", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><canvas></canvas>" })); await page.addInitScript(lab); await page.goto(k.base + "/film");
+    await page.evaluate(async (s) => { window.STATIC = 1; window.scene = await window.build(document.querySelector("canvas"), s); }, [w, h, top, bottom]);
+    const found = new Map(); let serial = 1;
+    for (let n = 2; n <= 8; n++) for (const kind of ["bets", "river", "show", "side", "allin", "four", "folded", "some"]) for (let b = 0; b < n; b++) {
+      const cards = [...DECK].reverse(), board = kind === "bets" || kind === "folded" ? [] : ["2S", "3S", "4S", "5S", "6S"], up = kind === "show" || kind === "side" || kind === "allin" || kind === "four";
+      const view = { hand: serial += 3, phase: "bet", step: null, street: "river", board, button: "p" + b, buttonSpot: b, turn: null, results: null, pots: kind === "bets" || kind === "folded" ? [] : kind === "side" ? [{ amount: 1355 }, { amount: 1465 }] : kind === "four" ? [1355, 965, 845, 1290].map((amount) => ({ amount })) : kind === "allin" ? [{ amount: 1355 }, { amount: 965 }, { amount: 845 }] : [{ amount: 3985 }],
+        players: Array.from({ length: n }, (_, i) => { const out = (kind === "folded" && i && i < n - 1) || (kind === "some" && i % 3 === 1), all = kind === "allin" && i % 2 === 0; return { id: "p" + i, spot: i, chips: all ? 0 : [1235, 8885, 4440, 3888][(i + b) % 4], bet: up ? 0 : [1385, 60, 3888][i % 3], total: 2000, state: out ? "folded" : all ? "allin" : "in", shown: up, cards: out ? null : up || !i ? [cards.pop(), cards.pop()] : [null, null] }; }) };
+      const bad = await page.evaluate((v) => { window.lab.leap(); window.scene.sync(v, "p0"); return window.lab.run(17); }, view);
+      for (const f of bad) { const key = `${n} ${kind}: ` + f.replace(/=\w+/g, "").replace(/ at -?[\d.]+,-?[\d.]+.*/, "").replace(/chip \d+/, "chip"); if (!found.has(key)) found.set(key, f); }
+    }
+    console.log(name, found.size ? found.size + " touches" : "nothing touches"); for (const [key, f] of [...found].slice(0, Number(process.env.TOP ?? 40))) console.log("   " + key + "   " + (f.match(/ at .*/) ?? [""])[0]);
+    wrong += found.size; await page.context().close();
+  }
+  return wrong;
+}
+
+const [size = "all", seats = "all", seed = "1", hands = "5"] = process.argv.slice(2), styles = process.env.STYLE ? [process.env.STYLE] : STYLES, k = await setup();
+let wrong = 0;
+try { if (size === "layout") wrong = await layout(k); else for (const z of size === "all" ? Object.keys(SIZES) : [size]) for (const n of seats === "all" ? [2, 6, 8] : [Number(seats)]) for (const s of styles) wrong += await play(k, z, n, Number(seed) * 100 + n, Number(hands), s); } finally { await k.done(); }
+console.log(wrong ? `${wrong} faults` : "No motion was thrown off, and the table always came to rest in the right place");
+process.exit(wrong ? 1 : 0);

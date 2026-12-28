@@ -25,8 +25,7 @@ async function table(k, name) {
   await page.route("**/film", (r) => r.fulfill({ contentType: "text/html", body: PAGE }));
   await page.clock.install();
   await page.goto(k.base + "/film");
-  await page.evaluate(async ([w, h, top, bottom, names, pick]) => {
-    window.PKV = pick;
+  await page.evaluate(async ([w, h, top, bottom, names]) => {
     const { createScene } = await import("/poker/scene.js");
     const root = document.querySelector("#l"), S = window.S = {};
     document.querySelector("#dock").style.height = bottom + "px";
@@ -41,7 +40,7 @@ async function table(k, name) {
       [...root.children].forEach((el, i) => { const r = rows[i]; el.hidden = !r; if (!r) return; el.className = r[0]; if (el.innerHTML !== r[2]) el.innerHTML = r[2]; const a = el.offsetWidth, x = Math.max(a / 2 + 2, Math.min(w - a / 2 - 2, r[1].x)); el.style.transform = `translate(${x - a / 2}px,${r[1].y - el.offsetHeight / 2}px)`; });
     };
     window.show = (v, you) => { S.view = v; scene.sync(v, you); window.place(); };
-  }, [w, h, top, bottom, NAMES, JSON.parse(process.env.PICK ?? "{}")]);
+  }, [w, h, top, bottom, NAMES]);
   await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 6000);
   return { page, bad, w, h, run: (ms) => page.clock.runFor(ms), show: (v, you = "p0") => page.evaluate(([v, you]) => window.show(v, you), [v, you]), close: () => ctx.close() };
 }
