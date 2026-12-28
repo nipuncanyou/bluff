@@ -1,0 +1,62 @@
+// A caught liar gets the whole pile back, on screen: middle of a hand, and on the very last cards.
+import { chromium } from "playwright-core";
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { startServer } from "../src/server.js";
+const dir = mkdtempSync(path.join(tmpdir(), "bluff-back-"));
+let app = await startServer({ port: 0, dataDir: dir });
+const b = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
+const mk = async (w, h, touch) => (await b.newContext({ viewport: { width: w, height: h }, isMobile: touch, hasTouch: touch })).newPage();
+const [a, c] = [await mk(375, 700, true), await mk(1280, 800, false)];
+let bad = 0;
+const check = (name, ok, more = "") => { if (!ok) bad++; console.log(ok ? "ok " : "BAD", name, more); };
+const base = `http://localhost:${app.port}`;
+await a.goto(base); await a.getByRole("button", { name: "Create a table" }).click(); await a.waitForURL(/\/r\//); await c.goto(a.url());
+for (const [p, n] of [[a, "Riya"], [c, "Dev"]]) { await p.locator(".join input").fill(n); await p.locator(".join button").click(); await p.locator(".players li b", { hasText: n }).waitFor(); }
+await a.getByRole("button", { name: "Start game" }).click(); await a.locator(".hand button").first().waitFor();
+const labels = (p) => p.evaluate(() => [...document.querySelectorAll(".hand button")].filter((x) => { const r = x.getBoundingClientRect(); return r.width && r.height; }).map((x) => x.getAttribute("aria-label")).sort());
+const pick = (p, i) => p.evaluate((n) => document.querySelectorAll(".hand button")[n].click(), i);
+for (let round = 1; round <= 6; round++) {
+  const lead = (await a.locator(".status.mine").count()) ? a : c;
+  const other = lead === a ? c : a;
+  const before = await labels(lead);
+  const k = Math.min(4, 1 + (round % 4));
+  for (let i = 0; i < k; i++) await pick(lead, i * 3);
+  const first = await lead.evaluate(() => document.querySelector('.hand button[aria-pressed="true"]').getAttribute("aria-label"));
+  await lead.locator(".ranks button").nth(/^King/.test(first) ? 0 : 12).click();
+  await lead.locator(".pair button.solid").click();
+  await other.locator("button.call").click();
+  await lead.locator(".reveal").waitFor();
+  await lead.waitForTimeout(3300);
+  const shownNow = await labels(lead);
+  check(`round ${round}: ${k} cards back while cards are shown`, JSON.stringify(shownNow) === JSON.stringify(before), `${before.length} before, ${shownNow.length} now`);
+  if (round === 1) await lead.screenshot({ path: new URL("./shots/takeback.png", import.meta.url).pathname });
+  await lead.locator(".reveal").waitFor({ state: "detached", timeout: 9000 });
+  const after = await labels(lead);
+  check(`round ${round}: still there next round`, JSON.stringify(after) === JSON.stringify(before), `${after.length}`);
+}
+// The very last card: the room file is edited so the leader holds one card, then the lie is called.
+const port = app.port;
+await app.close();
+const file = path.join(dir, readdirSync(dir).find((f) => f.endsWith(".json")));
+const room = JSON.parse(readFileSync(file, "utf8"));
+const g = room.game;
+const [x, y] = g.players;
+const all = [...x.hand, ...y.hand];
+x.hand = [all.find((k) => k.startsWith("7"))]; y.hand = all.filter((k) => k !== x.hand[0]);
+Object.assign(g, { phase: "turn", turnId: x.id, leaderId: x.id, rank: null, plays: [], reveal: null });
+if (g.settings.timer) g.deadline = room.gameAt + 60000;
+writeFileSync(file, JSON.stringify(room));
+app = await startServer({ port, dataDir: dir });
+const p1 = x.name === "Riya" ? a : c;
+const p2 = p1 === a ? c : a;
+await Promise.all([a.reload(), c.reload()]); await p1.locator(".status.mine").waitFor({ timeout: 15000 }); await p2.locator(".hand button").first().waitFor();
+check("last card: one card held", (await labels(p1)).length === 1);
+await pick(p1, 0); await p1.locator(".ranks button").nth(12).click(); await p1.locator(".pair button.solid").click();
+await p1.waitForFunction(() => !document.querySelectorAll(".hand button").length);
+await p2.locator("button.call").click(); await p1.locator(".reveal").waitFor(); await p1.waitForTimeout(2600);
+check("last card: back in hand after being caught", (await labels(p1)).length === 1, JSON.stringify(await labels(p1)));
+await p1.screenshot({ path: new URL("./shots/takeback-last.png", import.meta.url).pathname });
+await b.close(); await app.close();
+process.exit(bad ? 1 : 0);

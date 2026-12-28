@@ -1,7 +1,8 @@
 import { h } from "./vdom.js";
-import { S, act, now, seconds, moves, nameOf, wide, roomy, short, tight, isHost, mySeat, online } from "./state.js";
+import { S, act, now, seconds, moves, nameOf, wide, roomy, short, tight, isHost, mySeat, online, leadRank, quick, handNow } from "./state.js";
 import { RANKS, rankOf, rankName, claim, cards, place } from "./words.js";
-import { btn, card, handCard, topbar, sitForm } from "./parts.js";
+import { turnAt, verdictAt } from "./motion.js";
+import { btn, turned, handCard, topbar, sitForm } from "./parts.js";
 
 const verb = (id, you, other) => (id === S.youId ? you : other);
 
@@ -35,13 +36,14 @@ function seat(p, g) {
   else if (g.passedIds.includes(p.id)) mark = "Passed";
   else if (last) mark = `Played ${last.count}`;
   const off = p.status === "out" || p.status === "left";
-  return h("div", { key: p.id, class: "seat" + (turn ? " turn" : "") + (off ? " off" : "") + (g.lastPlay?.playerId === p.id ? " claims" : "") },
+  const count = S.hold?.counts[p.id] ?? p.count;
+  return h("div", { key: p.id, "data-seat": p.id, class: "seat" + (turn ? " turn" : "") + (off ? " off" : "") + (g.lastPlay?.playerId === p.id ? " claims" : "") },
     h("span", { class: "who" }, p.name),
     h("span", { class: "row" },
-      off ? null : h("b", { class: "count", "aria-label": cards(p.count) }, p.count),
+      off ? null : h("b", { key: "n" + count, class: "count", "aria-label": cards(count) }, count),
       h("span", { class: "mark-text" }, mark)),
     turn ? timeBar(g) : null,
-    off ? null : held(p.count));
+    off ? null : held(count));
 }
 
 function timeBar(g) {
@@ -61,7 +63,7 @@ function pile(g) {
   g.plays.slice(0, -1).slice(-9).forEach((p) => {
     for (let i = 0; i < Math.min(p.count, 4); i++) {
       const s = Number(p.id) || String(p.id).length;
-      out.push(h("i", { key: `${p.id}.${i}`, class: "back", style: {
+      out.push(h("i", { key: `${p.id}.${i}`, class: "back", "data-play": p.id, style: {
         transform: `translate(-50%,-50%) translate(${(rnd(s, i) * 46).toFixed(1)}%,${(rnd(i + 3, s) * 9).toFixed(1)}%) rotate(${(rnd(s + 9, i) * 38).toFixed(1)}deg)`,
       } }));
     }
@@ -70,13 +72,16 @@ function pile(g) {
     const n = g.lastPlay.count;
     for (let i = 0; i < n; i++) {
       const k = i - (n - 1) / 2;
-      out.push(h("i", { key: `${g.lastPlay.id}.top.${i}`, class: "back fresh", style: {
+      out.push(h("i", { key: `${g.lastPlay.id}.${i}`, class: "back", "data-play": g.lastPlay.id, style: {
         transform: `translate(-50%,-50%) translate(${(k * Math.min(42, 170 / n)).toFixed(1)}%,0) rotate(${(k * Math.min(6, 26 / n)).toFixed(1)}deg)`,
       } }));
     }
   }
   return h("div", { class: "pile", "aria-hidden": "true" }, out);
 }
+
+/* Set as large as the words allow: short claims print bigger. */
+const big = (text) => h("strong", { style: { "--n": text.length } }, text);
 
 function centre(g) {
   const p = g.lastPlay;
@@ -85,10 +90,10 @@ function centre(g) {
     p
       ? h("p", { class: "claim", key: "c" + p.id },
           h("span", { class: "says" }, `${nameOf(p.playerId)} ${verb(p.playerId, "say", "says")}`),
-          h("strong", null, claim(p.count, p.rank)))
+          big(claim(p.count, p.rank)))
       : h("p", { class: "claim", key: "lead" + g.turnId },
           h("span", { class: "says" }, `${nameOf(g.turnId)} ${verb(g.turnId, "lead", "leads")}`),
-          h("strong", null, ladder && g.rank ? rankName(g.rank, 2) : g.turnId === S.youId ? "Pick a rank" : "New rank")),
+          big(ladder && g.rank ? rankName(g.rank, 2) : g.turnId === S.youId ? "Pick a rank" : "New rank")),
     h("div", { class: "heap", key: "heap" },
       pile(g),
       h("p", { class: "tally" },
@@ -98,11 +103,26 @@ function centre(g) {
 
 function reveal(r) {
   const n = r.cards.length;
-  return h("div", { class: "reveal" + (r.bluff ? " lie" : ""), key: "reveal" },
-    h("strong", { class: "verdict" }, r.bluff ? "Bluff" : "Not a bluff"),
-    h("p", null, `${nameOf(r.playerId)} said ${claim(n, r.rank)}. ${nameOf(r.callerId)} called.`),
-    h("div", { class: "shown" + (n > 6 ? " many" : "") }, r.cards.map((c) => card(c))),
-    h("p", { class: "takes" }, `${nameOf(r.takerId)} ${verb(r.takerId, "take", "takes")} ${cards(r.taken)}`));
+  const mine = r.takerId === S.youId;
+  const said = `${nameOf(r.callerId)} ${verb(r.callerId, "call", "calls")}`;
+  return h("div", { class: "reveal" + (r.bluff ? " lie" : "") + (n > 6 ? " many" : ""), key: "reveal", style: { "--d": `${verdictAt(n)}ms` } },
+    h("div", { class: "flip" },
+      h("div", { class: "word" },
+        h("span", { class: "calls", "aria-hidden": "true", style: { "--n": said.length } }, said),
+        h("strong", { class: "verdict" }, r.bluff ? "Bluff" : "True")),
+      h("div", { class: "shown", style: { "--k": n } }, r.cards.map((c, i) => turned(c, turnAt(i, n)))),
+      h("div", { class: "why" },
+        h("p", null, `${nameOf(r.playerId)} said ${claim(n, r.rank)}. ${nameOf(r.callerId)} called.`),
+        h("p", { class: "takes" }, mine ? `${cards(r.taken)} ${r.taken === 1 ? "goes" : "go"} into your hand` : `${nameOf(r.takerId)} takes ${cards(r.taken)}`))));
+}
+
+/* Quick picks: every card of a rank in one tap, and clear. */
+function tools(g) {
+  if (!g.hand?.length || S.room.paused || g.phase !== "turn") return null;
+  const q = quick(g);
+  return h("div", { class: "quick", key: "quick" },
+    q ? h("button", { key: "all", type: "button", "aria-label": `Pick ${q.label.toLowerCase()}`, onclick: () => act.take(q.cards) }, q.label) : null,
+    S.selected.size ? h("button", { key: "none", type: "button", "aria-label": "Clear picked cards", onclick: act.clear }, "Clear") : null);
 }
 
 function status(g, m) {
@@ -116,7 +136,8 @@ function status(g, m) {
   }
   return h("div", { class: "status" + (m.mine && !S.room.paused ? " mine" : "") },
     h("strong", null, title),
-    g.hand ? h("span", { class: "own" }, S.selected.size ? `${S.selected.size} of ${cards(g.hand.length)}` : cards(g.hand.length)) : null,
+    tools(g),
+    g.hand && (roomy.matches || !S.selected.size) ? h("span", { class: "own" }, S.selected.size ? `${S.selected.size} picked` : S.back.size && !S.hold ? `${cards(g.hand.length)}, ${S.back.size} new` : cards(handNow(g).length)) : null,
     side ? h("b", { class: "clock" }, side) : null,
     m.mine ? timeBar(g) : null);
 }
@@ -182,7 +203,7 @@ function fan(list, W) {
     line.forEach((stack, i) => stack.forEach((id, j) => {
       const under = stack.length - 1 - j;
       const on = S.selected.has(id);
-      out.push(handCard(id, on, under > 0, {
+      out.push(handCard(id, on, under > 0, S.back.has(id), {
         left: `${(left + i * l.step).toFixed(1)}px`,
         top: `${(y + l.drop(i - mid) - under * l.strip).toFixed(1)}px`,
         "transform-origin": `50% ${(l.tall + under * l.strip).toFixed(1)}px`,
@@ -195,17 +216,18 @@ function fan(list, W) {
 }
 
 function hand(g) {
-  const list = g.hand || [];
+  const list = handNow(g);
   const { out, small, style } = list.length && S.handWidth ? fan(list, S.handWidth) : { out: [], style: { height: "0px" } };
   return h("div", { class: "hand", key: "hand", role: "group", "aria-label": "Your cards", init: act.watchHand },
     h("div", { class: "cards" + (small ? " small" : ""), style }, out));
 }
 
 function rankPad() {
+  const said = leadRank();
   return h("div", { class: "ranks", role: "group", "aria-label": "Rank to claim", key: "ranks" },
     h("span", { class: "say" }, "Say"),
     RANKS.map((r) => h("button", {
-      key: r, type: "button", class: S.rank === r ? "on" : "", "aria-pressed": String(S.rank === r),
+      key: r, type: "button", class: said === r ? "on" : "", "aria-pressed": String(said === r),
       "aria-label": rankName(r, 2), onclick: () => act.pick(r),
     }, r)));
 }
@@ -237,7 +259,7 @@ function dock(g, m) {
     const part = g.windowEndsAt && total ? Math.max(0, Math.min(1, (g.windowEndsAt - now()) / total)) : 0;
     main = h("button", { key: "call", type: "button", class: "call", onpointerdown: () => act.arm(p.id), onclick: () => act.call() },
       h("span", { class: "words" }, h("strong", null, "Call bluff"), h("span", null, `${nameOf(p.playerId)} said ${claim(p.count, p.rank)}`)),
-      m.wait ? h("b", { class: "clock", "aria-hidden": "true" }, m.wait) : null,
+      m.wait ? h("b", { key: "w" + m.wait, class: "clock", "aria-hidden": "true" }, m.wait) : null,
       part ? h("i", { class: "time", style: { transform: `scaleX(${part.toFixed(3)})` } }) : null);
   } else {
     const [a, b] = idle(g, m);
@@ -249,7 +271,7 @@ function dock(g, m) {
     low = sitForm("Sit for the next game");
   } else if (g.hand && g.players.some((p) => p.id === S.youId && p.status === "in")) {
     const n = S.selected.size;
-    const rank = m.needsRank ? S.rank : g.rank;
+    const rank = m.needsRank ? leadRank() : g.rank;
     let label = n ? `Play ${n}` : "Play";
     if (m.mine && !S.room.paused) {
       if (m.wait) label = `Play in ${m.wait}`;
@@ -272,6 +294,7 @@ export function playView() {
   return h("div", { class: "play" + (g.hand?.length ? "" : " nohand"), key: "play" },
     topbar(),
     h("section", { class: `table n${r.top.length} s${r.left.length}${g.players.length < 7 ? " few" : ""}`, "aria-label": "Table" },
+      h("div", { class: "print", key: "print", "aria-hidden": "true" }),
       col("left", r.left), col("top", r.top), col("right", r.right),
       g.phase === "reveal" ? reveal(g.reveal) : centre(g)),
     status(g, m),

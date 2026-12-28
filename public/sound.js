@@ -49,6 +49,10 @@ function slap(at, len, vol) {
 }
 
 const SOUNDS = {
+  swish: () => slap(0, 0.13, 0.12),
+  deal: () => slap(0, 0.045, 0.22),
+  flip: () => slap(0, 0.05, 0.3),
+  slam: () => { slap(0, 0.2, 0.9); tone(74, 0, 0.3, "sine", 0.4); },
   card: () => slap(0, 0.07, 0.35),
   pass: () => tone(190, 0, 0.09, "sine", 0.14),
   turn: () => { tone(523, 0, 0.14); tone(784, 0.11, 0.22); },

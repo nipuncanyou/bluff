@@ -1,6 +1,6 @@
 import { h } from "./vdom.js";
 import { S, act, wide, isHost, mySeat, playing } from "./state.js";
-import { btn, confirmBtn, copyBtn } from "./parts.js";
+import { btn, confirmBtn, copyBtn, themes } from "./parts.js";
 import { muted } from "./sound.js";
 
 const TABS = [["chat", "Chat"], ["log", "Log"], ["scores", "Scores"], ["game", "Game"]];
@@ -51,6 +51,7 @@ function game() {
       btn(muted ? "Sound is off" : "Sound is on", act.mute, "line", { "aria-pressed": String(!muted) }),
       host && playing() ? btn(S.room.paused ? "Resume game" : "Pause game", () => act.send({ t: "pause", on: !S.room.paused }), "line") : null,
       host && playing() ? confirmBtn("end", "End game", "Tap again to end the game", () => act.send({ t: "endGame" }), "line") : null),
+    themes("Table colour, only for you"),
     me ? h("form", { class: "sit", key: "rename", onsubmit: (e) => { e.preventDefault(); act.rename(e.target.elements.nick.value); } },
       h("label", { for: "nick" }, "Your name"),
       h("div", { class: "field" },
@@ -64,7 +65,9 @@ function game() {
         confirmBtn("kick" + s.id, "Remove", "Sure?", () => act.send({ t: "kick", id: s.id }), "text"))))) : null,
     h("section", { key: "keys", class: "keys" },
       h("h2", null, "Keys"),
-      h("p", null, h("kbd", null, "Enter"), " play"), h("p", null, h("kbd", null, "P"), " pass"), h("p", null, h("kbd", null, "B"), " call bluff")),
+      h("p", null, h("kbd", null, "Enter"), " play"), h("p", null, h("kbd", null, "P"), " pass"), h("p", null, h("kbd", null, "B"), " call bluff"),
+      h("p", null, h("kbd", null, "S"), " quick pick"), h("p", null, h("kbd", null, "Esc"), " clear picked cards"),
+      h("p", null, h("kbd", null, "2"), " to ", h("kbd", null, "0"), ", J Q K A", " name a rank")),
     h("div", { class: "stack", key: "z" },
       me ? confirmBtn("stand", "Leave seat", playing() ? "Tap again, your cards go out" : "Tap again to leave", () => act.send({ t: "stand" }), "line") : null));
 }

@@ -1,15 +1,23 @@
 import { h, patch } from "./vdom.js";
-import { S, act, moves, now, wide, roomy, short, tight, playing, online, nameOf } from "./state.js";
+import { S, act, leadRank, quick, moves, now, wide, roomy, short, tight, playing, online, nameOf } from "./state.js";
 import { connect } from "./net.js";
 import { save } from "./store.js";
-import { claim, cards, place, rankName } from "./words.js";
+import { RANKS, rankOf, claim, cards, place, rankName } from "./words.js";
 import * as sound from "./sound.js";
-import { btn, card, topbar } from "./parts.js";
+import * as motion from "./motion.js";
+import { btn, turned, themes } from "./parts.js";
 import { lobbyView } from "./lobby.js";
 import { playView } from "./play.js";
 import { panelView } from "./panel.js";
 
 const root = document.getElementById("app");
+const PAGE = { red: "#9E0E14", green: "#0A2A20", white: "#D3D7D5" };
+function dress() {
+  if (!PAGE[S.theme]) S.theme = "red";
+  document.documentElement.dataset.theme = S.theme;
+  document.querySelector("meta[name=theme-color]").content = PAGE[S.theme];
+}
+dress();
 const live = document.getElementById("live");
 let net = null;
 let opener = null;
@@ -18,12 +26,15 @@ let opener = null;
 
 function homeView() {
   return h("main", { class: "home", key: "home" },
-    h("h1", null, "BLUFF"),
-    h("div", { class: "sample", "aria-hidden": "true" }, card("KS0"), card("KH0"), card("4C0")),
+    h("h1", { "aria-label": "Bluff" }, [..."BLUFF"].map((c, i) => h("span", { key: i, "aria-hidden": "true", style: { "--i": i } }, c))),
+    h("div", { class: "sample", "aria-hidden": "true" },
+      h("p", null, "\u201C3 Kings\u201D"),
+      h("div", { class: "trio" }, [["KS0", 500], ["KH0", 720], ["4C0", 1500]].map(([id, at]) => h("span", { key: id, class: "slot" }, turned(id, at))))),
     h("div", { class: "pitch" },
       h("p", { class: "what" }, "Put cards face down, say what they are, and get rid of your hand before anyone else."),
       btn(S.creating ? "Creating" : "Create a table", act.create, "solid big", { disabled: S.creating }),
-      h("p", { class: "note" }, "2 to 10 players. No sign-up.")),
+      h("p", { class: "note" }, "2 to 10 players. No sign-up."),
+      themes("Table colour")),
     h("section", { class: "how" },
       h("h2", null, "How it works"),
       h("ol", null,
@@ -185,11 +196,60 @@ act.copy = async () => {
 };
 
 act.toggle = (id) => {
+  if (skipClick) { skipClick = false; return; }
   if (S.selected.has(id)) S.selected.delete(id);
   else if (S.selected.size >= S.room.game.maxPlay) return say(`${S.room.game.maxPlay} cards at most`);
   else S.selected.add(id);
   render();
 };
+
+act.take = (list) => { S.selected = new Set(list); buzz(8); render(); };
+act.clear = () => { S.selected.clear(); S.rank = null; render(); };
+
+/* Fingers on the hand: slide across cards to pick them, hold one to pick its whole rank. */
+const buzz = (ms) => { if (!sound.muted) try { navigator.vibrate?.(ms); } catch { /* not allowed */ } };
+const cardAt = (x, y) => document.elementFromPoint(x, y)?.closest?.(".hand .card")?._v.key;
+let slide = null;
+let skipClick = false;
+function press(e) {
+  const el = e.target.closest(".card");
+  if (!el || e.button) return;
+  skipClick = false;
+  const id = el._v.key;
+  slide = { id, x: e.clientX, y: e.clientY, on: !S.selected.has(id), moving: false, seen: new Set() };
+  slide.timer = setTimeout(() => {
+    slide = null;
+    skipClick = true;
+    act.take(S.room.game.hand.filter((c) => rankOf(c) === rankOf(id)).slice(0, S.room.game.maxPlay));
+  }, 420);
+}
+function move(e) {
+  if (!slide) return;
+  if (!slide.moving) {
+    const x = Math.abs(e.clientX - slide.x), y = Math.abs(e.clientY - slide.y);
+    if (Math.max(x, y) < 9) return;
+    clearTimeout(slide.timer);
+    if (y > x * 1.5) { slide = null; return; }
+    slide.moving = skipClick = true;
+    paint(slide.id);
+  }
+  paint(cardAt(e.clientX, e.clientY));
+}
+function paint(id) {
+  if (!id || slide.seen.has(id)) return;
+  slide.seen.add(id);
+  if (slide.on === S.selected.has(id)) return;
+  if (slide.on && S.selected.size >= S.room.game.maxPlay) return;
+  if (slide.on) S.selected.add(id); else S.selected.delete(id);
+  buzz(6);
+  render();
+}
+const lift = () => { clearTimeout(slide?.timer); slide = null; };
+addEventListener("pointermove", move, { passive: true });
+addEventListener("pointerup", lift);
+addEventListener("pointercancel", lift);
+
+act.theme = (id) => { S.theme = id; save("theme", id); dress(); render(); };
 
 act.pick = (r) => { S.rank = r; render(); };
 
@@ -197,9 +257,10 @@ act.play = () => {
   const g = S.room?.game;
   const m = moves();
   if (!m.play || !S.selected.size) return;
-  if (m.needsRank && !S.rank) return;
+  const rank = leadRank();
+  if (m.needsRank && !rank) return;
   const list = g.hand.filter((c) => S.selected.has(c));
-  act.send({ t: "act", action: m.needsRank ? { type: "play", cards: list, rank: S.rank } : { type: "play", cards: list } });
+  act.send({ t: "act", action: m.needsRank ? { type: "play", cards: list, rank } : { type: "play", cards: list } });
 };
 
 act.pass = () => { if (moves().pass) act.send({ t: "act", action: { type: "pass" } }); };
@@ -239,7 +300,10 @@ const handSize = new ResizeObserver(([e]) => {
   const w = Math.floor(e.contentRect.width);
   if (w && w !== S.handWidth) { S.handWidth = w; render(); }
 });
-act.watchHand = (el) => { handSize.disconnect(); handSize.observe(el); };
+act.watchHand = (el) => {
+  el.addEventListener("pointerdown", press);
+  el.addEventListener("contextmenu", (e) => e.preventDefault());
+  handSize.disconnect(); handSize.observe(el); };
 
 /* Messages from the server */
 
@@ -266,12 +330,40 @@ function describe(e) {
 }
 
 function onEvent(e) {
-  if (e.type === "play") sound.play("card");
-  else if (e.type === "pass") sound.play("pass");
-  else if (e.type === "call") { sound.play("call"); sound.play(e.bluff ? "bluff" : "truth"); }
-  else if (e.type === "over") sound.play("over");
+  motion.before(e, S.youId);
   const text = describe(e);
-  if (text) live.textContent = text;
+  const tell = () => { if (text) live.textContent = text; };
+  if (e.type === "play") { sound.play("swish"); setTimeout(sound.play, motion.still() ? 0 : 300, "card"); }
+  else if (e.type === "pass") sound.play("pass");
+  else if (e.type === "call") { sound.play("call"); buzz(30); return void suspense(e, tell); }
+  else if (e.type === "over") sound.play("over");
+  tell();
+}
+
+/* The call plays out: cards turn, the verdict lands, the pile moves. The result is not given away early. */
+let beats = [];
+const later = (fn, ms) => beats.push(setTimeout(fn, ms));
+function suspense(e, tell) {
+  const n = S.room?.game?.lastPlay?.count || 1;
+  const quiet = motion.still();
+  if (!quiet) for (let i = 0; i < n; i++) later(() => sound.play("flip"), motion.turnAt(i, n) + 120);
+  later(() => {
+    sound.play("slam");
+    sound.play(e.bluff ? "bluff" : "truth");
+    if (e.takerId === S.youId) buzz([60, 40, 90]);
+    motion.shake(e.bluff ? 9 : 5);
+    tell();
+  }, quiet ? 0 : motion.verdictAt(n));
+}
+function endHold(show) {
+  const h = S.hold;
+  if (!h) return;
+  clearTimeout(h.timer);
+  S.hold = null;
+  if (!show) return;
+  render();
+  motion.give(h.takerId, S.youId, h.taken);
+  for (let i = 0; i < Math.min(7, h.taken); i++) later(() => sound.play("deal"), i * 70 + 120);
 }
 
 function onState(room) {
@@ -290,13 +382,39 @@ function onState(room) {
     live.textContent = m.lead ? "Your turn to lead." : `Your turn. The rank is ${rankName(g.rank, 2)}.`;
   }
   if (!before && g) S.selected.clear();
+  // Marked until the next play goes down, so you can see exactly what you picked up.
+  if (!g || g.phase === "over" || g.plays.length) S.back.clear();
+  else if (g.phase === "reveal" && g.reveal.takerId === S.youId && before?.hand && before.phase === "turn") {
+    const had = new Set(before.hand);
+    S.back = new Set(g.hand.filter((c) => !had.has(c)));
+  }
+  if (g?.phase !== "reveal") endHold(false);
+  else if (before?.phase === "turn" && !motion.still()) {
+    const { takerId, taken } = g.reveal;
+    S.hold = { takerId, taken, counts: Object.fromEntries(before.players.map((p) => [p.id, p.count])) };
+    S.hold.timer = setTimeout(endHold, motion.pileAt(g.reveal.cards.length), true);
+  }
 }
 
 function onMessage(m) {
   setClock(m.now);
   switch (m.t) {
     case "welcome": S.youId = m.id; break;
-    case "state": S.conn = "open"; onState(m.room); break;
+    case "state": {
+      const old = S.room?.game;
+      const fresh = !S.room;
+      S.conn = "open";
+      onState(m.room);
+      render();
+      const g = m.room.game;
+      motion.after(g?.lastPlay);
+      if (!fresh && g?.phase === "turn" && (!old || old.phase === "over")) {
+        const n = motion.deal(S.youId);
+        for (let i = 0; i < n; i++) later(() => sound.play("deal"), i * 90);
+      }
+      if (g?.phase === "over" && old && old.phase !== "over") motion.cascade();
+      return;
+    }
     case "event": if (S.room) onEvent(m.event); return;
     case "chat": {
       if (!S.room) return;
@@ -317,6 +435,11 @@ function onMessage(m) {
 
 function enter() {
   net?.stop();
+  beats.forEach(clearTimeout);
+  beats = [];
+  if (S.hold) clearTimeout(S.hold.timer);
+  S.hold = null;
+  S.back.clear();
   const id = location.pathname.match(/^\/r\/([a-z0-9]+)\/?$/i)?.[1];
   Object.assign(S, { roomId: id || null, room: null, youId: null, conn: "connecting", gone: null, drawer: false, unread: 0, rank: null, tab: "chat" });
   S.selected.clear();
@@ -330,7 +453,7 @@ function enter() {
 addEventListener("keydown", (e) => {
   sound.unlock();
   if (e.key === "Escape") {
-    if (S.showLink) { S.showLink = false; render(); } else if (S.drawer) act.close();
+    if (S.showLink) { S.showLink = false; render(); } else if (S.drawer) act.close(); else if (S.selected.size) act.clear();
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || !playing()) return;
@@ -338,7 +461,10 @@ addEventListener("keydown", (e) => {
   const el = e.target;
   if (el.closest?.("input, textarea, select")) return;
   const key = e.key.toLowerCase();
-  if (key === "p") act.pass();
+  const named = moves().needsRank && (key === "0" ? "10" : RANKS.find((r) => r.toLowerCase() === key));
+  if (named) act.pick(named);
+  else if (key === "s") { const q = S.room.game.hand && quick(S.room.game); if (q) act.take(q.cards); }
+  else if (key === "p") act.pass();
   else if (key === "b") { armed = null; act.call(); }
   else if (key === "enter" && (!el.closest?.("button, a") || el.closest(".hand, .ranks"))) { e.preventDefault(); act.play(); }
 });

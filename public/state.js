@@ -1,4 +1,5 @@
 import { load } from "./store.js";
+import { rankOf } from "./words.js";
 
 export const S = {
   roomId: null,
@@ -9,6 +10,9 @@ export const S = {
   gone: null,         // "noroom" | "kicked"
   offset: 0,
   selected: new Set(),
+  back: new Set(), // cards that just came back to the hand
+  hold: null, // while a reveal plays out: the counts from before it
+  theme: load("theme") || "red",
   rank: null,
   name: load("name") || "",
   drawer: false,
@@ -42,6 +46,26 @@ export function nameOf(id) {
   if (id === S.youId) return "You";
   const g = S.room.game?.players.find((p) => p.id === id);
   return g?.name || S.room.seats.find((s) => s.id === id)?.name || "Someone";
+}
+
+/* Picking cards. The rank you lead with is filled in when every picked card is that rank. */
+const same = (list) => (list.length && list.every((c) => rankOf(c) === rankOf(list[0])) ? rankOf(list[0]) : null);
+export const leadRank = () => S.rank || same([...S.selected]);
+export const handNow = (g) => (S.hold && S.back.size ? g.hand.filter((c) => !S.back.has(c)) : g.hand || []);
+
+/* One helpful pick for right now: { label, cards } or null. */
+export function quick(g) {
+  const list = handNow(g);
+  const picked = [...S.selected];
+  const of = (r) => list.filter((c) => rankOf(c) === r).slice(0, g.maxPlay);
+  if (!picked.length) {
+    if (list.length && list.length <= g.maxPlay) return { label: list.length === 1 ? "Last card" : `All ${list.length}`, cards: list };
+    const mine = g.rank ? of(g.rank) : [];
+    return mine.length ? { label: `My ${g.rank}s`, cards: mine } : null;
+  }
+  const r = same(picked);
+  const more = r ? of(r) : [];
+  return more.length > picked.length ? { label: `All ${r}s`, cards: more } : null;
 }
 
 // Everything the player may do right now, worked out in one place.

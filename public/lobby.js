@@ -1,6 +1,6 @@
 import { h } from "./vdom.js";
 import { S, act, isHost, mySeat, nameOf, online } from "./state.js";
-import { btn, confirmBtn, copyBtn, topbar, sitForm } from "./parts.js";
+import { btn, confirmBtn, copyBtn, topbar, sitForm, themes } from "./parts.js";
 import { cards, place } from "./words.js";
 
 const OPTIONS = [
@@ -95,7 +95,8 @@ export function lobbyView() {
         over ? null : h("section", { class: "invite", key: "invite" },
           h("h2", null, "Invite link"),
           h("div", { class: "field" }, h("output", null, location.host + location.pathname), copyBtn(me ? "solid" : "line"))),
-        players()),
+        players(),
+        themes("Table colour, only for you")),
       settings()),
     foot ? h("footer", { class: "foot" }, foot) : null);
 }

@@ -42,10 +42,14 @@ export const cardFace = (id) => {
 export const card = (id, key) =>
   h("span", { key: key || id, class: "card" + red(id), role: "img", "aria-label": cardLabel(id) }, cardFace(id));
 
+/** A card that starts face down and turns over after `at` milliseconds. */
+export const turned = (id, at) => h("span", { key: "t" + id, class: "turn", style: { "--at": `${at}ms` } },
+  card(id), h("i", { class: "back", "aria-hidden": "true" }));
+
 /** peek: another card of the same rank lies on top, so only the top strip shows. */
-export const handCard = (id, on, peek, style) =>
+export const handCard = (id, on, peek, back, style) =>
   h("button", {
-    key: id, type: "button", class: "card" + red(id) + (peek ? " peek" : "") + (on ? " on" : ""), style,
+    key: id, type: "button", class: "card" + red(id) + (peek ? " peek" : "") + (back ? " got" : "") + (on ? " on" : ""), style,
     "aria-pressed": String(on), "aria-label": cardLabel(id), onclick: () => act.toggle(id),
   }, peek ? index(id) : cardFace(id));
 
@@ -59,6 +63,14 @@ export const confirmBtn = (key, label, again, run, cls = "") =>
   }, cls + (S.confirm === key ? " sure" : ""));
 
 export const copyBtn = (cls) => btn(S.copied ? "Link copied" : "Copy link", act.copy, cls);
+
+const THEMES = [["red", "Red"], ["green", "Green"], ["white", "White"]];
+export const themes = (label) => h("fieldset", { class: "setting themes", key: "themes" },
+  h("legend", null, label),
+  h("div", { class: "choice" }, THEMES.map(([v, text]) =>
+    h("label", { key: v },
+      h("input", { type: "radio", name: "theme", value: v, checked: S.theme === v, onchange: () => act.theme(v) }),
+      h("span", null, h("i", { class: "chip " + v, "aria-hidden": "true" }), text)))));
 
 export function topbar(copy = true) {
   return h("header", { class: "bar" },

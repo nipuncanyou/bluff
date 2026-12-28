@@ -29,9 +29,9 @@ const SCENES = [
   ["call", [PHONE, SAFARI, SMALL, LAND, DESK, TABLET, BIG, LAPTOP], () => room(4, claimed({ hand: 13 }))],
   ["myturn", [PHONE, DESK], () => room(5, { ...mine, hand: 21 }), pick(2)],
   ["wait", [PHONE, DESK], () => room(4, { ...mode, plays: [...plays, { id: 14, playerId: "p0", count: 2, rank: "K" }], turnId: "p1", hand: 9 })],
-  ["bluff", [PHONE, SMALL, LAND, DESK], () => room(4, shown(true, ["KS0", "7H0", "4D0"]))],
-  ["truth", [PHONE, DESK], () => room(4, shown(false, ["KS0", "KH0", "KD0"]))],
-  ["reveal12", [PHONE, SMALL, LAND, DESK], () => room(10, { ...shown(true, lots), ...status })],
+  ["bluff", [PHONE, SMALL, LAND, DESK], () => room(4, shown(true, ["KS0", "7H0", "4D0"])), null, 2600],
+  ["truth", [PHONE, DESK], () => room(4, shown(false, ["KS0", "KH0", "KD0"])), null, 2600],
+  ["reveal12", [PHONE, SMALL, LAND, DESK], () => room(10, { ...shown(true, lots), ...status }), null, 2600],
   ["hand40", [PHONE, SAFARI, SMALL, LAND, DESK], () => room(5, { ...mine, hand: 40 }), pick(3)],
   ["hand60", [PHONE, SAFARI, DESK], () => room(10, { ...lead, ...status, hand: 60 }), pick(2, "Q")],
   ["ten", [PHONE, SAFARI, SMALL, LAND, DESK, LAPTOP], () => mixed(room(10, { ...claimed({ hand: 15 }), ...status, plays: [...plays.slice(0, 2), { id: 13, playerId: "p1", count: 12, rank: "Q" }] }))],
@@ -54,21 +54,22 @@ try {
     const problems = watch(page);
     await page.goto(base);
     await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(2300);
     await page.screenshot({ path: path.join(SHOTS, `home-${size.width}x${size.height}.png`), fullPage: true });
     const bad = [...await audit(page, false), ...problems];
     if (bad.length) { faults++; console.log("home", size.width, bad); }
   }
-  for (const [name, sizes, make, then] of SCENES) {
-    if (only && !name.match(new RegExp(`^(${only})$`))) continue;
+  await Promise.all(SCENES.map(async ([name, sizes, make, then, wait]) => {
+    if (only && !name.match(new RegExp(`^(${only})$`))) return;
     for (const size of sizes) {
       const page = await openFixture(browser, base, size, make);
       try { await then?.(page, size); } catch (e) { faults++; console.log(name, size.width, "step failed", e.message.split("\n")[0]); }
+      if (wait) await page.waitForTimeout(wait);
       await page.screenshot({ path: path.join(SHOTS, `${name}-${size.width}x${size.height}.png`) });
       const bad = [...await audit(page, !!make().game && make().game.phase !== "over"), ...page.problems];
       if (bad.length) { faults++; console.log(name, `${size.width}x${size.height}`, bad); }
       await page.context().close();
     }
-  }
+  }));
 } finally { await done(); }
 console.log(faults ? `${faults} screens with faults` : "All screens clean");
