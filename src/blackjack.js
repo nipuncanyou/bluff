@@ -145,7 +145,10 @@ const playing = (g) => !["bet", "pay"].includes(g.phase);
 export function addPlayer(g, id, spot, chips = buyIn(g.settings, null).amount, { make } = {}) {
   const was = g.book[id] ?? { bought: 0, out: 0 };
   delete g.book[id];
-  g.players.push({ id, spot, chips, bought: was.bought + chips, out: was.out, bet: 0, last: 0, hands: [] });
+  // Where buying more is off, whoever comes back sits down with exactly the chips they left with.
+  const back = !g.settings.rebuy && Number.isInteger(was.left);
+  if (back) chips = was.left;
+  g.players.push({ id, spot, chips, bought: was.bought + (back ? 0 : chips), out: was.out - (back ? chips : 0), bet: 0, last: 0, hands: [] });
   g.players.sort((a, b) => a.spot - b.spot); // the dealer goes round in this order
   trim(g);
   fit(g, make);
@@ -153,7 +156,7 @@ export function addPlayer(g, id, spot, chips = buyIn(g.settings, null).amount, {
 /** Somebody walks away with their chips. */
 function goes(g, p) {
   g.players = g.players.filter((x) => x !== p);
-  g.book[p.id] = { bought: p.bought, out: p.out + p.chips };
+  g.book[p.id] = { bought: p.bought, out: p.out + p.chips, left: p.chips };
   const ids = Object.keys(g.book);
   if (ids.length > BOOK) delete g.book[ids[0]];
 }
@@ -569,7 +572,7 @@ function sound(g) {
   if (g.last !== null && !(isObject(g.last) && Array.isArray(g.last.cards) && isText(g.last.seal) && isText(g.last.salt))) return false;
   if (!Array.isArray(g.dealer) || !Array.isArray(g.players) || g.players.length > SPOTS * 2) return false;
   if (![g.deadline, g.ready, g.share].every((t) => t === null || Number.isFinite(t)) || !Number.isInteger(g.round) || !Number.isFinite(g.house)) return false;
-  if (!isObject(g.book) || !Object.values(g.book).every((b) => isObject(b) && Number.isFinite(b.bought) && Number.isFinite(b.out))) return false;
+  if (!isObject(g.book) || !Object.values(g.book).every((b) => isObject(b) && Number.isFinite(b.bought) && Number.isFinite(b.out) && (b.left === undefined || (Number.isInteger(b.left) && b.left >= 0 && b.left <= b.out)))) return false;
   const count = (v) => Number.isInteger(v) && v >= 0;
   const table = [...g.dealer];
   for (const p of g.players) {
@@ -622,7 +625,7 @@ export function restore(raw, { settings, make, force = false } = {}) {
     const bought = Number.isFinite(p.bought) ? whole(p.bought) : BUY * (1 + whole(p.refills)); // the old version gave 1,000 at a time
     g.players.push({ id: p.id, spot, chips, bought, out: whole(p.out), bet: 0, last: whole(p.last), hands: [] });
   }
-  if (isObject(raw.book)) for (const [id, b] of Object.entries(raw.book).slice(-BOOK)) if (isObject(b) && !find(g, id)) g.book[id] = { bought: whole(b.bought), out: whole(b.out) };
+  if (isObject(raw.book)) for (const [id, b] of Object.entries(raw.book).slice(-BOOK)) if (isObject(b) && !find(g, id)) g.book[id] = { bought: whole(b.bought), out: whole(b.out), ...(b.left === undefined ? {} : { left: Math.min(whole(b.left), whole(b.out)) }) };
   g.players.sort((a, b) => a.spot - b.spot);
   return g;
 }

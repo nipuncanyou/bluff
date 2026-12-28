@@ -570,7 +570,7 @@ test("leaving, or being removed, in the middle of a hand does not wipe the hand"
   assert.deepEqual([p.hands[0].result, p.chips, who(g, "d").chips], ["win", 1100, 900 - 100 + 100], "paid in full from the bank; p1 lost 100 to it");
   step(g);
   assert.equal(who(g, "p0"), undefined);
-  assert.deepEqual(g.book.p0, { bought: 1000, out: 1100 });
+  assert.deepEqual(g.book.p0, { bought: 1000, out: 1100, left: 1100 });
   // a hand left before its turn is played by the book, not stood on: 5 and 6 against a 9 hits
   g = begin(table("K 5 9 9 6 6 5 5 K", [100, 100]));
   removePlayer(g, "p1", { now: g.t });
@@ -597,7 +597,7 @@ test("leaving, or being removed, in the middle of a hand does not wipe the hand"
   addPlayer(g, "x", 4, 500);
   removePlayer(g, "x", { now: g.t });
   assert.equal(who(g, "x"), undefined);
-  assert.deepEqual(g.book.x, { bought: 500, out: 500 });
+  assert.deepEqual(g.book.x, { bought: 500, out: 500, left: 500 });
   go(g, "p0", "stand"); finish(g);
   addPlayer(g, "y", 4, 500);
   removePlayer(g, "y", { now: g.t });
@@ -683,7 +683,7 @@ test("standing up and sitting down again hides nothing that was bought", () => {
   addPlayer(g, "a", 0, 1000);
   who(g, "a").chips = 300; // lost 700
   removePlayer(g, "a", { now: 0 });
-  assert.deepEqual(g.book.a, { bought: 1000, out: 300 });
+  assert.deepEqual(g.book.a, { bought: 1000, out: 300, left: 300 });
   addPlayer(g, "a", 3, 500);
   const v = viewFor(g, "a").players[0];
   assert.deepEqual([v.chips, v.bought, v.out], [500, 1500, 300]);
@@ -1216,4 +1216,21 @@ test("live: a player dealer, a player and a bot play rounds over real sockets", 
   assert.deepEqual(errors, []);
   assert.equal(b.room.game.players.every((p) => Number.isInteger(p.chips) && p.chips >= 0), true);
   a.ws.close(); b.ws.close();
+});
+
+test("with buying more switched off, standing up and sitting down again gives no new chips", () => {
+  const g = createTable({ settings: { rebuy: false } });
+  addPlayer(g, "a", 0, 1000);
+  g.players[0].chips = 0; g.house += 1000; // everything lost
+  removePlayer(g, "a", { now: 0 });
+  addPlayer(g, "a", 0, 1000);
+  assert.deepEqual([g.players[0].chips, g.players[0].bought, g.players[0].out], [0, 1000, 0]);
+  g.players[0].chips = 400; g.house -= 400;
+  removePlayer(g, "a", { now: 0 });
+  addPlayer(g, "a", 0, 5000);
+  assert.deepEqual([g.players[0].chips, g.players[0].bought, g.players[0].out], [400, 1000, 0]);
+  assert.equal(setSettings(g, { rebuy: true }).ok, true);
+  removePlayer(g, "a", { now: 0 });
+  addPlayer(g, "a", 0, 1000);
+  assert.deepEqual([g.players[0].chips, g.players[0].bought, g.players[0].out], [1000, 2000, 400]);
 });
