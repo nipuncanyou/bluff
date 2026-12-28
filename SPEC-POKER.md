@@ -20,6 +20,7 @@ touched it is "sit, get cards, play". House rules, design bans and fairness rule
 - Showdown: the last to bet or raise on the river shows first (or first left of the button), then clockwise. A hand that cannot win any pot is mucked without being shown, and its owner may choose to show it. Winning hands are always shown. If everyone folds, the winner's cards stay hidden, and they may choose to show.
 - Time runs out: check if possible, otherwise fold. Two timeouts in a row sit the player out, after that check or fold. Leaving or sitting out when nothing is left to decide does not fold the hand.
 - Leaving, being removed or sitting out during a hand: they are folded at once if they are not all-in; if all-in, their hand plays on and is paid. Chips are never made or lost except by buying in and cashing out.
+- Coming back after leaving: the same person's score goes on from where it was. With buying again turned off they get exactly the chips they left with, and nobody who left with none can sit down again.
 - Best five of seven, all the usual ranks, A-2-3-4-5 is a straight, suits never break ties.
 
 ## Settings (host only, take effect next hand)
