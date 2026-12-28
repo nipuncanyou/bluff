@@ -210,9 +210,7 @@ const boardPlaces = (t) => {
 const boardCards = (t) => (t.deck ? boardPlaces(t).slice(0, t.board).map((i) => t.deck[i]) : []);
 const cardsOf = (t, p) => p.places.map((i) => t.deck[i]);
 
-function deal(t, ctx) {
-  const now = clock(ctx);
-  const { cards, proof } = freshDeck(ctx);
+function deal(t, now, { cards, proof }) {
   const list = ready(t);
   let order = after(list, t.button?.spot ?? -1); // order[0] is the button
   const bigAt = () => order[list.length === 2 ? 1 : 2];
@@ -248,18 +246,21 @@ function put(p, amount) {
 export function start(t, ctx) {
   if (t.phase !== "wait") return fail("A hand is already being played.");
   if (!canStart(t)) return fail("Two players with chips are needed to start.");
-  deal(t, ctx);
+  deal(t, clock(ctx), freshDeck(ctx));
   return done();
 }
 
 // ---- betting
+
+/** The biggest bet on this street by anybody else, those who folded or left included. */
+const highestOther = (t, me) => Math.max(highest(t.players, (p) => (p === me ? 0 : p.bet)), highest(t.dead, (d) => d.bet));
 
 const needsToAct = (t, p) => p.state === "in" && (!p.acted || p.bet < t.level);
 /** Nothing left to ask: all have matched, or one player is left with chips and nobody to bet against. */
 function bettingOver(t) {
   const list = open(t);
   if (!list.some((p) => needsToAct(t, p))) return true;
-  return list.length === 1 && list[0].bet >= highest(liveOnes(t), (p) => (p === list[0] ? 0 : p.bet));
+  return list.length === 1 && list[0].bet >= highestOther(t, list[0]);
 }
 
 function giveTurn(t, spot, now) {
@@ -343,8 +344,7 @@ function afterFold(t, now) {
 /** The part of a bet that nobody matched goes back. */
 function returnUncalled(t) {
   const top = liveOnes(t).reduce((a, b) => (b.bet > a.bet ? b : a));
-  const next = Math.max(highest(t.players, (p) => (p === top ? 0 : p.bet)), highest(t.dead, (d) => d.bet));
-  const extra = top.bet - next;
+  const extra = top.bet - highestOther(t, top);
   if (extra <= 0) return;
   top.bet -= extra;
   top.total -= extra;
@@ -509,7 +509,7 @@ export function tick(t, ctx) {
   switch (t.phase) {
     case "wait":
       if (t.deadline === null) t.deadline = now + TIME.between;
-      else deal(t, ctx);
+      else deal(t, now, freshDeck(ctx));
       break;
     case "deal": giveTurn(t, t.big.spot, now); break;
     case "bet": timeOut(t, now); break;
@@ -533,8 +533,9 @@ function timeOut(t, now) {
 }
 
 function nextHand(t, ctx) {
+  const fresh = t.settings.autoStart && ready(t).length >= 2 ? freshDeck(ctx) : null; // before anything changes
   clear(t);
-  if (t.settings.autoStart && canStart(t)) deal(t, ctx);
+  if (fresh) deal(t, clock(ctx), fresh);
 }
 
 // ---- what one person may see
