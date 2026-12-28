@@ -206,7 +206,7 @@ input:focus-visible { outline-color: var(--ink); }
 .ranks small { color: var(--soft); }
 .ranks li.you { margin: 0 -16px; padding: 7px 16px; background: var(--white); color: var(--ink); }
 .ranks li.you small { color: var(--ink); }
-.ranks em { margin-left: 8px; font-size: 13px; color: var(--red); }
+.ranks em { font-weight: 700; color: var(--red); }
 .potrow b small { display: block; font-weight: 500; color: var(--soft); white-space: normal; }
 .potrow { padding: 8px 0; }
 .potrow strong { font-size: 19px; }
