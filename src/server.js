@@ -132,6 +132,13 @@ async function onRequest(req, res, rooms, mayCreate) {
   }
   if (pathname === "/healthz") return reply(req, res, 200, "ok", { "Content-Type": TYPES[".txt"] });
   if (pathname === "/" || /^\/r\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "index.html"));
+  // Seat photos: only for people who know the table and the photo's own random key.
+  const seat = /^\/photo\/([a-z2-9]{8})\/([A-Za-z0-9_-]{22})$/.exec(pathname);
+  if (seat) {
+    const photo = [...(rooms.get(seat[1])?.photos.values() ?? [])].find((p) => p.key === seat[2]);
+    if (!photo) return reply(req, res, 404, "Not found", { "Content-Type": TYPES[".txt"] });
+    return reply(req, res, 200, photo.data, { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=300", "X-Robots-Tag": "noindex" });
+  }
   return serveFile(req, res, publicFile(pathname));
 }
 
@@ -177,6 +184,7 @@ function onSocket(ws, room) {
   const helloTimer = setTimeout(() => ws.terminate(), HELLO_WAIT);
   const mayTalk = bucket(10, 30);
   const mayChat = bucket(1, 5);
+  const mayPhoto = bucket(0.2, 4);
   const mayReact = bucket(0.5, 3);
   const mayRename = bucket(0.2, 4);
   let strikes = 0;
@@ -216,6 +224,7 @@ function onSocket(ws, room) {
       if (!member.id) return say({ t: "error", message: "Say hello first." });
       if (msg.t === "chat" && !mayChat()) return say({ t: "error", message: "Slow down a little." });
       if (msg.t === "react" && !mayReact()) return; // extra taps are dropped quietly
+      if (msg.t === "photo" && !mayPhoto()) return say({ t: "error", message: "Slow down a little." });
       if (msg.t === "rename" && !mayRename()) return say({ t: "error", message: "Slow down a little." });
       const error = room.handle(member, msg);
       if (error) say({ t: "error", message: error });

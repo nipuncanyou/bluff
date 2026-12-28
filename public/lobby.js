@@ -1,6 +1,6 @@
 import { h } from "./vdom.js";
 import { S, act, isHost, mySeat, nameOf, online } from "./state.js";
-import { btn, confirmBtn, copyBtn, topbar, sitForm, themes } from "./parts.js";
+import { btn, photoOf, confirmBtn, copyBtn, topbar, sitForm, themes } from "./parts.js";
 import { cards, place } from "./words.js";
 
 /* Phones have a share sheet: straight to WhatsApp instead of copy and paste. */
@@ -50,10 +50,12 @@ function players() {
     h("h2", null, "Players", h("span", null, `${seats.length} of 10`)),
     seats.length
       ? h("ol", null, seats.map((s) => h("li", { key: s.id },
+          photoOf(s.id),
           h("b", null, s.name),
           h("span", { class: "tag" }, [
             s.id === S.youId && "You", s.id === S.room.hostId && "Host", s.bot && "Bot", !s.bot && !s.online && "Offline",
           ].filter(Boolean).join(", ")),
+          s.id === S.youId ? btn(s.photo ? "Change photo" : "Add photo", act.photo, "text") : null,
           isHost() && s.id !== S.youId
             ? confirmBtn("kick" + s.id, "Remove", "Sure?", () => act.send({ t: "kick", id: s.id }), "text", { "aria-label": `${S.confirm === "kick" + s.id ? "Yes, remove" : "Remove"} ${s.name}` }) : null)))
       : h("p", { class: "note" }, "Nobody is sitting yet. The first to sit runs the table."),
@@ -69,6 +71,7 @@ function results(g) {
     h("h1", null, first.id === S.youId ? "You win" : `${first.name} wins`),
     h("ol", null, list.map((r) => h("li", { key: r.id, class: r.id === S.youId ? "you" : "" },
       h("b", { class: "pos" }, place(r.place)),
+      photoOf(r.id),
       h("span", { class: "who" }, r.name),
       h("span", { class: "left" }, r.cards ? `${cards(r.cards)} left` : g.players.find((p) => p.id === r.id)?.status === "left" ? "Left early" : "Out")))),
     S.room.awards?.length ? h("dl", { class: "awards" }, S.room.awards.map((a, i) => h("div", { key: a.title, style: { "--i": i } },

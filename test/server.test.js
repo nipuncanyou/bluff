@@ -8,6 +8,7 @@ import { after, test } from "node:test";
 import WebSocket from "ws";
 import { botAction, rankOf } from "../src/engine.js";
 import { startServer } from "../src/server.js";
+import { readPhoto } from "../src/rooms.js";
 
 const CARD = /"((?:10|[A2-9JQK])[SHDC][0-2])"/g;
 const cleanups = [];
@@ -45,7 +46,7 @@ function assertClean(msg, raw) {
   if (msg.t !== "state") return;
   if (msg.room.game && msg.room.game.phase !== "over") assert.equal(msg.room.awards, null, "awards name lies, so never during a game");
   assert.deepEqual(Object.keys(msg.room).sort(), ["awards", "chat", "game", "gameNo", "hostId", "id", "log", "paused", "seats", "settings", "watchers", "youId"]);
-  for (const s of msg.room.seats) assert.deepEqual(Object.keys(s).sort(), ["bot", "id", "name", "online", "stats"]);
+  for (const s of msg.room.seats) assert.deepEqual(Object.keys(s).sort(), ["bot", "id", "name", "online", "photo", "stats"]);
   if (msg.room.game) {
     assert.deepEqual(Object.keys(msg.room.game).sort(), ["asideCount", "can", "canCallIds", "deadline", "decks", "hand", "isLead", "lastPlay", "leaderId", "maxPlay", "mode", "passedIds", "phase", "pileCount", "players", "plays", "rank", "results", "reveal", "turnId", "windowEndsAt"]);
     for (const p of msg.room.game.players) assert.deepEqual(Object.keys(p).sort(), ["count", "id", "name", "place", "status"]);
@@ -571,4 +572,52 @@ test("awards appear when the game ends and match what was played", async () => {
   const caught = a.events("call").filter((e) => e.bluff && e.playerId === liar?.id).length;
   if (liar) assert.match(liar.text, new RegExp(`^\\d+ lies?, caught ${caught}$`));
   for (const c of [a, b]) assert.deepEqual(c.problems, []);
+});
+
+const jpeg = (w = 112, h = 112, pad = 300) => Buffer.concat([
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 0x11, 0, 0xff, 0xda]), Buffer.alloc(pad, 7), Buffer.from([0xff, 0xd9])]).toString("base64");
+
+test("only small real jpegs count as photos", () => {
+  assert.ok(readPhoto(jpeg()));
+  for (const x of [null, 5, "", "hello", "data:image/jpeg;base64," + jpeg(), jpeg(60000, 60000), jpeg(0, 9), jpeg(112, 112, 9000),
+    Buffer.from("<svg onload=alert(1)>".repeat(20)).toString("base64"), Buffer.alloc(400, 0xff).toString("base64"), jpeg().slice(0, 60)]) assert.equal(readPhoto(x), null);
+});
+
+test("seat photos: own seat only, served by key, gone when taken off, removed or left", async () => {
+  const { app, id, players: [a, b] } = await table(["Ann", "Ben"]);
+  const photo = (c, who) => c.room.seats.find((s) => s.id === who.id)?.photo;
+  const get = (key, room = id) => fetch(`${app.url}/photo/${room}/${key}`);
+  b.send({ t: "photo", data: jpeg() });
+  const key = await a.until(() => photo(a, b));
+  const res = await get(key);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "image/jpeg");
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(Buffer.from(await res.arrayBuffer()).toString("base64"), jpeg());
+  assert.equal((await get(key, await newRoom(app))).status, 404);
+  assert.equal((await get("A".repeat(22))).status, 404);
+  await b.refused({ t: "photo", data: "nope" }, /did not work/);
+  await b.refused({ t: "photoOff", id: a.id }, /Only the host/);
+  const w = await join(app, id);
+  await w.refused({ t: "photo", data: jpeg() }, /Sit down/);
+  a.send({ t: "photoOff", id: b.id });
+  await b.until(() => photo(b, b) === null);
+  assert.equal((await get(key)).status, 404);
+  await b.refused({ t: "photo", data: jpeg() }, /host took your photo off/);
+  a.send({ t: "photo", data: jpeg() });
+  const mine = await b.until(() => photo(b, a));
+  a.send({ t: "stand" });
+  await b.until((r) => r.seats.length === 1);
+  assert.equal((await get(mine)).status, 404);
+  for (const c of [a, b, w]) assert.deepEqual(c.problems, []);
+});
+
+test("photos never reach the disk", async () => {
+  const { app, id, players: [a] } = await table(["Ann"]);
+  a.send({ t: "photo", data: jpeg() });
+  await a.until(() => a.me().photo);
+  await new Promise((r) => setTimeout(r, 700));
+  const text = await readFile(path.join(app.dataDir, `${id}.json`), "utf8").catch(async () => (await Promise.all((await readdir(app.dataDir, { recursive: true })).map((f) => readFile(path.join(app.dataDir, f), "utf8").catch(() => "")))).join(""));
+  assert.ok(text.includes("Ann"));
+  assert.ok(!text.includes(jpeg().slice(0, 80)) && !text.includes("photo"));
 });

@@ -82,6 +82,12 @@ export function topbar(copy = true) {
       wide.matches ? null : btn("Menu", () => act.open("game"), "flat")));
 }
 
+/** The picture on somebody's seat, if they put one there. */
+export const photoOf = (id) => {
+  const key = S.room.seats.find((s) => s.id === id)?.photo;
+  return key ? h("img", { key: "ph" + key, class: "photo", src: `/photo/${S.room.id}/${key}`, alt: "" }) : null;
+};
+
 /** One tap says it and closes the row. */
 export const wordRow = () => h("div", { class: "words-row", key: "words", role: "group", "aria-label": "Reactions" },
   REACTIONS.map((w, k) => h("button", { key: k, type: "button", onclick: () => act.react(k) }, w)));

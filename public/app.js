@@ -1,5 +1,5 @@
 import { h, patch } from "./vdom.js";
-import { S, act, leadRank, quick, moves, now, wide, roomy, short, tight, playing, online, nameOf } from "./state.js";
+import { S, act, leadRank, quick, moves, now, wide, roomy, short, tight, playing, online, nameOf, mySeat } from "./state.js";
 import { connect } from "./net.js";
 import { save } from "./store.js";
 import { REACTIONS, RANKS, rankOf, claim, cards, place, rankName } from "./words.js";
@@ -28,9 +28,14 @@ let opener = null;
 function homeView() {
   return h("main", { class: "home", key: "home" },
     h("h1", { "aria-label": "Bluff" }, [..."BLUFF"].map((c, i) => h("span", { key: i, "aria-hidden": "true", style: { "--i": i } }, c))),
-    h("div", { class: "sample", "aria-hidden": "true" },
+    h("div", { class: "sample", "aria-hidden": "true", onclick: act.again },
       h("p", null, "\u201C3 Kings\u201D"),
-      h("div", { class: "trio" }, [["KS0", 500], ["KH0", 720], ["4C0", 1500]].map(([id, at]) => h("span", { key: id, class: "slot" }, turned(id, at))))),
+      h("div", { class: "trio", key: "take" + S.take },
+        [["KS0", 500], ["KH0", 720]].map(([id, at]) => h("span", { key: id, class: "slot" }, turned(id, at))),
+        h("span", { key: "joker", class: "slot joker" },
+          h("span", { class: "turn", style: { "--at": "1500ms" } },
+            h("span", { class: "card" }, h("img", { src: "/cards/joker.jpg", alt: "" }), h("b", null, "Trust me bro")),
+            h("i", { class: "back" }))))),
     h("div", { class: "pitch" },
       h("p", { class: "what" }, "Put cards face down, say what they are, and get rid of your hand before anyone else."),
       btn(S.creating ? "Creating" : "Create a table", act.create, "solid big", { disabled: S.creating }),
@@ -205,6 +210,43 @@ act.toggle = (id) => {
   else S.selected.add(id);
   render();
 };
+
+/* Seat photo: cut to a small square here, so the original and its location data never leave the phone. */
+async function shrink(file) {
+  const img = await createImageBitmap(file);
+  const side = Math.min(img.width, img.height);
+  const c = document.createElement("canvas");
+  c.width = c.height = 112;
+  // Faces sit high in portrait pictures.
+  c.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) * 0.15, side, side, 0, 0, 112, 112);
+  img.close();
+  for (let q = 0.86; q > 0.2; q -= 0.08) {
+    const data = c.toDataURL("image/jpeg", q).split(",")[1];
+    if (data.length < 7600) return data;
+  }
+  throw new Error("too big");
+}
+/* The home page joke, once more, now with sound. */
+act.again = () => { S.take++; sound.play("flip"); later(() => sound.play("slam"), 2150); render(); };
+act.photo = () => {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "image/*";
+  input.hidden = true;
+  document.body.append(input);
+  input.addEventListener("cancel", () => input.remove());
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    input.remove();
+    if (!file) return;
+    try { S.photo = await shrink(file); } catch { return say("That picture did not open. Try another one."); }
+    save("photo", S.photo);
+    act.send({ t: "photo", data: S.photo });
+  });
+  input.click();
+};
+act.noPhoto = () => { S.photo = ""; save("photo", ""); act.send({ t: "photo", data: null }); };
+let worn = false; // your saved photo has been put on this seat already
 
 act.words = () => { S.words = !S.words; render(); };
 act.react = (k) => { S.words = false; act.send({ t: "react", k }); render(); };
@@ -397,6 +439,9 @@ function onState(room) {
   const seen = S.room;
   S.room = room;
   S.youId = room.youId ?? S.youId;
+  const seat = mySeat();
+  if (!seat) worn = false;
+  else if (!worn) { worn = true; if (S.photo && !seat.photo) act.send({ t: "photo", data: S.photo }); }
   const g = room.game;
   const held = new Set(g?.hand || []);
   for (const id of S.selected) if (!held.has(id)) S.selected.delete(id);
@@ -425,7 +470,7 @@ function onState(room) {
 function onMessage(m) {
   setClock(m.now);
   switch (m.t) {
-    case "welcome": S.youId = m.id; break;
+    case "welcome": S.youId = m.id; worn = false; break;
     case "state": {
       const old = S.room?.game;
       const fresh = !S.room;

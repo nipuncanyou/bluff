@@ -2,7 +2,7 @@ import { h } from "./vdom.js";
 import { S, act, now, seconds, moves, nameOf, wide, roomy, short, tight, isHost, mySeat, online, leadRank, quick, handNow } from "./state.js";
 import { REACTIONS, RANKS, rankOf, rankName, claim, cards, place } from "./words.js";
 import { turnAt, verdictAt } from "./motion.js";
-import { btn, wordRow, turned, handCard, topbar, sitForm } from "./parts.js";
+import { btn, photoOf, wordRow, turned, handCard, topbar, sitForm } from "./parts.js";
 
 const verb = (id, you, other) => (id === S.youId ? you : other);
 
@@ -37,7 +37,8 @@ function seat(p, g) {
   else if (last) mark = `Played ${last.count}`;
   const off = p.status === "out" || p.status === "left";
   const count = S.hold?.counts[p.id] ?? p.count;
-  return h("div", { key: p.id, "data-seat": p.id, class: "seat" + (turn ? " turn" : "") + (off ? " off" : "") + (g.lastPlay?.playerId === p.id ? " claims" : "") },
+  return h("div", { key: p.id, "data-seat": p.id, class: "seat" + (turn ? " turn" : "") + (off ? " off" : "") + (g.lastPlay?.playerId === p.id ? " claims" : "") + (info?.photo ? " pic" : "") },
+    photoOf(p.id),
     h("span", { class: "who" }, p.name),
     h("span", { class: "row" },
       off ? null : h("b", { key: "n" + count, class: "count", "aria-label": cards(count) }, count),

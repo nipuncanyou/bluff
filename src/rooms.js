@@ -32,6 +32,23 @@ const rng = () => randomInt(2 ** 47) / 2 ** 47;
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const rankText = (rank, n) => (RANK_WORDS[rank] ?? rank) + (n === 1 ? "" : "s");
 const cardsText = (n) => `${n} card${n === 1 ? "" : "s"}`;
+/** Checks a small JPEG by its own header: the size has to be small in pixels too. */
+export function readPhoto(data) {
+  if (typeof data !== "string" || data.length > 8000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return null;
+  const b = Buffer.from(data, "base64");
+  if (b.length < 100 || b[0] !== 0xff || b[1] !== 0xd8 || b[b.length - 2] !== 0xff || b[b.length - 1] !== 0xd9) return null;
+  for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+    const kind = b[i + 1];
+    if (kind === 0xc0 || kind === 0xc2) {
+      const tall = b.readUInt16BE(i + 5), wide = b.readUInt16BE(i + 7);
+      return tall > 0 && wide > 0 && tall <= 256 && wide <= 256 ? b : null;
+    }
+    if (kind < 0xc0 || kind === 0xd9 || kind === 0xda) return null;
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return null;
+}
+
 const REACTIONS = 6; // the words live in the client
 /** What each player did this game. Lies nobody called stay secret until the game is over. */
 const newTally = () => ({ plays: 0, lies: 0, caught: 0, calls: 0, good: 0, took: 0 });
@@ -126,6 +143,8 @@ class Room {
     this.seats = []; // {id,name,bot,stats,offlineSince}
     this.chat = [];
     this.log = [];
+    this.photos = new Map(); // seat id -> {key, data}; memory only, gone with the table
+    this.noPhoto = new Set(); // people whose photo the host took off
     this.kicked = [];
     this.game = null;
     this.lastLoserId = null;
@@ -224,7 +243,7 @@ class Room {
     const online = new Set([...this.members].map((m) => m.id));
     return {
       id: this.id, settings: this.settings, hostId: this.hostId, paused: this.paused, gameNo: this.gameNo,
-      seats: this.seats.map((s) => ({ id: s.id, name: s.name, bot: s.bot, online: s.bot || online.has(s.id), stats: { ...s.stats } })),
+      seats: this.seats.map((s) => ({ id: s.id, name: s.name, bot: s.bot, online: s.bot || online.has(s.id), photo: this.photos.get(s.id)?.key ?? null, stats: { ...s.stats } })),
       watchers: [...online].filter((id) => !this.seat(id)).length,
       chat: this.chat, log: this.log, awards: this.playing() ? null : this.awards,
     };
@@ -499,6 +518,7 @@ class Room {
     this.seats = this.seats.filter((s) => s.id !== id);
     this.botPlans.delete(id);
     this.botDecided.delete(id);
+    this.photos.delete(id);
     if (this.hostId === id) this.passHost();
     if (!this.seats.some((s) => !s.bot) && this.playing()) this.stopGame("Nobody is left at the table, so the game ended.");
   }
@@ -515,7 +535,7 @@ class Room {
   handle(member, msg) {
     const me = this.seat(member.id);
     const isHost = !!me && this.hostId === me.id;
-    const hostOnly = ["start", "settings", "addBot", "kick", "pause", "endGame", "makeHost"];
+    const hostOnly = ["start", "settings", "addBot", "kick", "pause", "endGame", "makeHost", "photoOff"];
     if (hostOnly.includes(msg.t) && !isHost) return "Only the host can do that.";
     switch (msg.t) {
       case "sit": {
@@ -544,6 +564,22 @@ class Room {
         if (next === me.name) return;
         this.addLog(`${me.name} is now called ${next}.`);
         me.name = next;
+        break;
+      }
+      case "photo": {
+        if (!me) return "Sit down first.";
+        if (msg.data === null) { if (!this.photos.delete(me.id)) return; break; }
+        if (this.noPhoto.has(me.id)) return "The host took your photo off at this table.";
+        const data = readPhoto(msg.data);
+        if (!data) return "That picture did not work. Try another one.";
+        this.photos.set(me.id, { key: randomBytes(16).toString("base64url"), data });
+        break;
+      }
+      case "photoOff": {
+        const target = typeof msg.id === "string" ? this.seat(msg.id) : null;
+        if (!target) return "That player is not at the table.";
+        if (!this.photos.delete(target.id)) return;
+        if (target !== me) this.noPhoto.add(target.id);
         break;
       }
       case "chat": {

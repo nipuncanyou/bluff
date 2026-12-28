@@ -11,6 +11,7 @@ export const S = {
   offset: 0,
   selected: new Set(),
   back: new Set(), // cards that just came back to the hand
+  photo: load("photo") || "", // your own seat photo, kept on this device
   says: new Map(), // seat id -> index of the word it is showing
   words: false, // the reaction row is open
   hold: null, // while a reveal plays out: the counts from before it
@@ -27,6 +28,7 @@ export const S = {
   handWidth: 0,
   handMax: 0, // free height for the hand, measured by app.js
   creating: false,
+  take: 0, // times the home page joke was replayed
 };
 
 // Filled in by app.js, so the views never import it back.
