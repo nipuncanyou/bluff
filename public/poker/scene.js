@@ -81,10 +81,10 @@ function plan(w, room) {
     side[3] = seatAt("top", 0, z.top, s, big, "over", [0.74, 0.02], [0, 0.6], [-0.66, 0.1], 0.42);
     const b = q ? 1.16 : Math.min(1.14, A * 0.475), mine = q ? 1.3 : 1.42, myX = q ? -0.235 : -0.32;
     return {
-      kind: q ? "squat" : "tall", key: (q ? "q" : "t") + A, A, B: q ? 2.72 : 3.56, n: 3.7, tilt: 0.28, fit: { x: A + 0.2, z0: z.top - 0.3, z1: z.me + mine * H / 2 + 0.02 }, side,
+      kind: q ? "squat" : "tall", key: (q ? "q" : "t") + A, A, B: q ? 2.74 : 3.56, n: q ? 6.5 : 3.7, tilt: 0.28, fit: { x: A + 0.2, z0: z.top - 0.3, z1: z.me + mine * H / 2 + 0.02 }, side,
       me: { edge: "bottom", tag: "under", dir: 1, tip: 0.12, fan: q ? 0.52 : 0.66, cards: { x: myX, z: z.me, s: mine }, shown: { x: myX, z: z.me, s: mine }, stack: q ? { x: 0.72, z: z.me + 0.3 } : { x: 1.06, z: z.me + 0.22 }, bet: { x: 0, z: z.bet }, button: q ? { x: -0.72, z: 1.16 } : { x: -1.46, z: z.me + 0.3 } },
       other: q ? 0.5 : 0.58, mine: q ? 0.56 : 0.84, board: { x: 0, z: z.board, s: b, gap: q ? 0.815 : (A * 2 - 0.24) / 5 }, pot: { x: 0, z: z.pot, s: 0.7, wide: 0.6 },
-      deck: { x: q ? 0.56 : 0.33, z: z.deck, s: 0.48 }, muck: { x: q ? -0.56 : -0.33, z: z.deck, s: 0.48 }, line: { a: A - 0.12, b: q ? 2.5 : 3.34, z: 0, n: 3.5 }, print: { z: 0.4, size: 2.5 },
+      deck: { x: q ? 0.74 : 0.33, z: z.deck, s: 0.48 }, muck: { x: q ? -0.74 : -0.33, z: z.deck, s: 0.48 }, line: { a: A - 0.12, b: q ? 2.52 : 3.34, z: 0, n: q ? 6 : 3.5 }, print: { z: 0.4, size: 2.5 },
     };
   }
   if (ratio > 3) {
@@ -102,15 +102,15 @@ function plan(w, room) {
     };
   }
   const u = high / (5.1 * 0.9), A = step(Math.min(6.2, Math.max(4.2, w / u / 2 - 0.5)), 0.1), X = A - 0.76, snug = A < 4.8, big = snug ? 0.96 : 1, fan = snug ? 0.44 : 0.54, by = snug ? 0.88 : 1.16, side = all7((d, edge) => [
-    seatAt(edge, d * X * (snug ? 0.76 : 0.83), 1.72, 0.74, big, "under", [by + (snug ? 0 : 0.06), snug ? 0.04 : 0.1], [0.92, -0.8], [0.62, -0.42], fan),
+    seatAt(edge, d * X * (snug ? 0.8 : 0.83), 1.72, 0.74, big, "under", [by + (snug ? 0 : 0.06), snug ? -0.02 : 0.1], [0.92, -0.8], [0.62, -0.42], fan),
     seatAt(edge, d * X, 0.1, 0.74, big, "under", [by + 0.02, 0.2], [snug ? 1.25 : 1.6, snug ? -0.5 : -0.4], [0.62, -0.56], fan),
     seatAt(edge, d * X * (snug ? 0.78 : 0.82), -1.62, 0.74, big, "over", [by, 0], snug ? [0.86, 0.84] : [1.06, 0.68], [-0.1, 0.6], fan),
   ]);
   side[3] = seatAt("top", 0, -2.12, 0.74, big, "over", [by, -0.02], [0, 0.78], [-0.66, 0.36], fan);
   return {
     kind: "wide", key: "w" + A, A, B: 2.74, n: 2.7, tilt: 0.5, fit: { x: A + 0.5, z0: -2.5, z1: 2.62 }, side,
-    me: { edge: "bottom", tag: "under", dir: 1, tip: 0.24, fan: 0.66, cards: { x: 0, z: 2.02, s: 1.32 }, shown: { x: 0, z: 2.02, s: 1.32 }, stack: { x: 1.36, z: 2.28 }, bet: { x: 0.55, z: 1 }, button: { x: -1.16, z: 1.5 } },
-    other: snug ? 0.58 : 0.68, mine: snug ? 0.8 : 0.86, board: { x: 0, z: -0.34, s: snug ? 1.14 : 1.24, gap: snug ? 0.8 : 0.88 }, pot: { x: -0.35, z: 0.6, s: snug ? 0.7 : 0.8, wide: 0.74 },
+    me: { edge: "bottom", tag: "under", dir: 1, tip: 0.24, fan: 0.66, cards: { x: 0, z: 2.02, s: 1.32 }, shown: { x: 0, z: 2.02, s: 1.32 }, stack: { x: snug ? 1.3 : 1.36, z: snug ? 2.34 : 2.28 }, bet: { x: 0.55, z: 1 }, button: { x: -1.16, z: 1.5 } },
+    other: snug ? 0.58 : 0.68, mine: snug ? 0.74 : 0.86, board: { x: 0, z: -0.34, s: snug ? 1.14 : 1.24, gap: snug ? 0.8 : 0.88 }, pot: { x: -0.35, z: 0.6, s: snug ? 0.7 : 0.8, wide: 0.74 },
     deck: { x: snug ? 1.06 : 1.24, z: -1.36, s: snug ? 0.52 : 0.56 }, muck: { x: snug ? -1.06 : -1.24, z: -1.36, s: snug ? 0.52 : 0.56 }, line: { a: A - 1.3, b: 1.62, z: -0.1, n: 2.8 }, print: { z: 0.1, size: 3.6 },
   };
 }
@@ -441,6 +441,9 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   const COLS = [[0, 0], [1, 0], [0.5, -0.87], [1.5, -0.87], [2, 0], [2.5, -0.87], [0, -1.74], [1, -1.74], [2, -1.74]];
   const HEAP = [[0, 0], [1, 0.1], [0.45, 0.92], [-0.55, 0.88], [-1.02, 0.08], [1.5, 0.98], [-1.55, 0.95], [2.05, 0.1], [-2.05, 0.05], [2.5, 0.95], [-2.55, 0.9], [3.05, 0.1], [-3.05, 0.05]], HIGH = [5, 4, 6, 3, 5, 4, 2, 4, 3, 5, 3, 4, 3];
   const crowd = []; for (let k = 0; k < HEAP.length; k++) for (let j = 0; j < HIGH[k]; j++) crowd.push([k, j]);
+  // Side by side, pots are narrower and higher. Your own stack on a phone grows away from the rail.
+  const TIGHT = [[0, 0], [1, 0.1], [-1, 0.06], [0.45, 0.92], [-0.55, 0.9]], TALL = [7, 5, 6, 8, 6], beside = []; for (let k = 0; k < TIGHT.length; k++) for (let j = 0; j < TALL[k]; j++) beside.push([k, j]);
+  const MINE = [[0, 0], [1, 0], [0.5, -0.87], [1.5, -0.87], [1, -1.74], [2, -1.74], [0.5, -2.61], [1.5, -2.61], [2.5, -2.61]];
   const many = (list, v) => { let n = 0; for (const c of list) if (c.v === v) n++; return n; };
   /** Puts every chip of a pile in its place: `rest` is where, and the last leg of its path is made to end there. */
   function arrange(st, coming = null) {
@@ -452,13 +455,13 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     list.forEach((c, i) => {
       let ox, oz;
       if (kind === "pot") {
-        const [k, up] = crowd[i % crowd.length]; j = up + (i >= crowd.length ? HIGH[k] : 0);
-        ox = HEAP[k][0] * 1.04 + jitter(k, 3) * 0.06; oz = HEAP[k][1] * 1.04 + jitter(k, 5) * 0.06;
+        const all = at.tight ? beside : crowd, places = at.tight ? TIGHT : HEAP, [k, up] = all[i % all.length]; j = up + Math.floor(i / all.length) * (at.tight ? TALL : HIGH)[k];
+        ox = places[k][0] * 1.04 + jitter(k, 3) * 0.06; oz = places[k][1] * 1.04 + jitter(k, 5) * 0.06;
       } else {
         if (single) { if (!i) { col = 0; j = 0; } else j++; }
         else if (col < 0 || j >= 9 || (c.v !== prev && j + many(list, c.v) > 9)) { col++; j = 0; } else j++;
         prev = c.v;
-        const o = COLS[col % COLS.length]; ox = (o[0] - mid) * dir; oz = o[1];
+        const cells = at === L.me.stack && (L.kind === "tall" || L.kind === "squat") ? MINE : COLS, o = cells[col % cells.length]; ox = (o[0] - mid) * dir; oz = o[1];
       }
       const loose = kind === "pot" ? 0.022 : 0.009;
       const to = { x: at.x + (ox * DIA + jitter(i, 1) * loose) * s, y: (CHIP_H / 2 + j * (CHIP_H + 0.002)) * s, z: at.z + (oz * DIA + jitter(i, 2) * loose) * s, r: jitter(i * 7.1, 4) * 3, s };
@@ -535,8 +538,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   const potSpots = (n) => { // the main pot, and side pots beside it
     const p = L.pot, w = p.wide;
     if (n <= 1) return [{ x: p.x, z: p.z, s: p.s }];
-    const s = p.s * (n === 2 ? 0.84 : n === 3 ? 0.72 : 0.52), gap = (n === 2 ? w * 1.5 : n === 3 ? w * 1.36 : Math.min(w, w * 4.2 / n));
-    return Array.from({ length: n }, (_, i) => ({ x: p.x + (i - (n - 1) / 2) * gap, z: p.z, s }));
+    const slim = L.kind === "tall", s = p.s * (n === 2 ? (slim ? 0.74 : 0.84) : n === 3 ? 0.72 : 0.52), gap = (n === 2 ? w * (slim ? 1.34 : 1.5) : n === 3 ? w * 1.36 : Math.min(w, w * 4.2 / n));
+    return Array.from({ length: n }, (_, i) => ({ x: p.x + (i - (n - 1) / 2) * gap, z: p.z, s, tight: true }));
   };
   const buttonAt = (view) => view.players.find((p) => p.id === view.button)?.spot ?? view.buttonSpot ?? -1;
   const burnt = (n) => (n >= 3 ? n - 2 : 0);
@@ -828,8 +831,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     return { x, y, edge: seat.edge, cards: up ? large : small };
   }
   function whereBet(id) { const seat = seats.get(id); if (!L || !seat) return null; const s = seat === L.me ? L.mine : L.other;
-    // Beside the chips: towards the middle, or on a wide table towards the player, where it can cover neither the board nor a stack.
-    const dir = (seat.edge === "right" ? -1 : 1) * (L.kind === "wide" && seat.edge !== "top" && seat !== L.me ? -1 : 1);
+    // Beside the chips: towards the middle, or on a wide or small table towards the player, where it can cover neither the board nor a stack.
+    const dir = (seat.edge === "right" ? -1 : 1) * ((L.kind === "wide" || L.kind === "squat") && seat.edge !== "top" && seat !== L.me ? -1 : 1);
     let wide = 0;
     for (const c of stacks.get("bet:" + id)?.list ?? []) wide = Math.max(wide, (c.rest.x - seat.bet.x) * dir);
     const at = project(seat.bet.x + (wide + CHIP_R * s) * dir, 0, seat.bet.z);
