@@ -71,6 +71,7 @@ class Client {
       this.raws.push(raw);
       if (msg.t === "welcome") { this.id = msg.id; this.token = msg.token; }
       if (msg.t === "state") { this.room = msg.room; this.now = msg.now; this.onState?.(msg.room); }
+      if (msg.t === "error" && this.onRefused) this.onRefused();
       this.poke();
     });
     cleanups.push(() => this.ws.terminate());
@@ -112,6 +113,8 @@ class Client {
       done = key;
       this.send({ t: "act", action: botAction(g, Math.random) });
     };
+    // At test speed a move can hit the message limit. A person would just press again.
+    this.onRefused = () => setTimeout(() => { done = ""; if (this.ws.readyState === 1) this.onState(this.room); }, 120);
     if (this.room) this.onState(this.room);
   }
 }

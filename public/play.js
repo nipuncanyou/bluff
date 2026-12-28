@@ -1,9 +1,17 @@
 import { h } from "./vdom.js";
 import { S, act, now, seconds, moves, nameOf, wide, roomy, short, tight, isHost, mySeat, online } from "./state.js";
-import { RANKS, rankName, claim, cards, place } from "./words.js";
+import { RANKS, rankOf, rankName, claim, cards, place } from "./words.js";
 import { btn, card, handCard, topbar, sitForm } from "./parts.js";
 
 const verb = (id, you, other) => (id === S.youId ? you : other);
+
+/* The cards somebody else is holding, seen from the back. */
+function held(count) {
+  const n = Math.min(count, 9);
+  const mid = (n - 1) / 2;
+  return h("span", { class: "held", "aria-hidden": "true" }, Array.from({ length: n }, (_, i) =>
+    h("i", { key: i, class: "back", style: { transform: `translateX(${((i - mid) * 34).toFixed(0)}%) rotate(${((mid - i) * 5).toFixed(1)}deg)` } })));
+}
 
 /* Seats run clockwise from the viewer: up the left, along the top, down the right. */
 function ring(g) {
@@ -32,7 +40,8 @@ function seat(p, g) {
     h("span", { class: "row" },
       off ? null : h("b", { class: "count", "aria-label": cards(p.count) }, p.count),
       h("span", { class: "mark-text" }, mark)),
-    turn ? timeBar(g) : null);
+    turn ? timeBar(g) : null,
+    off ? null : held(p.count));
 }
 
 function timeBar(g) {
@@ -112,32 +121,84 @@ function status(g, m) {
     m.mine ? timeBar(g) : null);
 }
 
+/* The hand is held like real cards: one stack per rank, stacks fanned left to right.
+   Suits do not matter in Bluff, so how many of each rank you hold is what you read first.
+   The biggest cards that fit the free space win, in one row or more. */
+const TILT = 6.6 * Math.PI / 180;
+const LIFT = 12;
+
+function layout(sizes, W, max, w, rows, { tuck = false, narrow = 0.42, force = false } = {}) {
+  const per = Math.ceil(sizes.length / rows);
+  const lines = [];
+  for (let i = 0; i < sizes.length; i += per) lines.push(sizes.slice(i, i + per));
+  const tall = Math.round(w * 1.4);
+  const deep = lines.map((l) => Math.max(...l) - 1);
+  const layers = deep.reduce((a, b) => a + b, 0);
+  const swing = (tall + Math.max(...deep) * w * 0.3) * Math.sin(TILT); // how far a tilted end stack leans out
+  const step = per > 1 ? Math.min(w * 0.82, (W - w - 2 * swing - 6) / (per - 1)) : 0;
+  if (!force && per > 1 && step < Math.max(narrow ? 23 : 20, w * narrow)) return null;
+  const turn = per > 1 ? Math.min(2.2, 13 / (per - 1)) : 0; // degrees between neighbours
+  const drop = (t) => (step * turn * Math.PI / 180) * t * t / 2;
+  const sag = drop((per - 1) / 2);
+  const show = Math.max(36, w * 0.54); // keeps rank and suit clear of the row in front
+  const above = LIFT + (lines.length - 1) * (show + sag);
+  // Tucked: the front row runs past the bottom edge, like cards held in a fist.
+  const least = Math.max(42, w * 0.7) + sag;
+  const seen = tuck ? Math.max(least, Math.min(tall + sag + 4, max - above - layers * 20)) : tall + sag + 4;
+  const fixed = above + seen;
+  const room = layers ? (max - fixed) / layers : 0;
+  if (!force && (fixed > max || (layers && room < 17))) return null;
+  return { w, tall, per, deep, step, turn, drop, sag, show, seen, strip: layers ? Math.max(17, Math.min(w * 0.34, room)) : 0 };
+}
+
+function pick(sizes, W, max, largest) {
+  const tries = [[56, {}], [50, { tuck: true }], [44, { tuck: true, narrow: 0 }]];
+  for (const [smallest, how] of tries) {
+    for (let w = largest; w >= smallest; w -= 2) {
+      for (let rows = 1; rows <= 3 && rows <= sizes.length; rows++) {
+        const l = layout(sizes, W, max, w, rows, how);
+        if (l) return l;
+      }
+    }
+  }
+  return layout(sizes, W, max, 46, max < 130 ? 1 : Math.min(2, sizes.length), { tuck: true, force: true });
+}
+
+function fan(list, W) {
+  const stacks = [];
+  for (const id of list) {
+    if (stacks.length && rankOf(stacks.at(-1)[0]) === rankOf(id)) stacks.at(-1).push(id);
+    else stacks.push([id]);
+  }
+  const max = S.handMax || innerHeight * 0.26;
+  const l = pick(stacks.map((s) => s.length), W, max, wide.matches ? 92 : roomy.matches ? 92 : 78);
+  const out = [];
+  let y = LIFT;
+  for (let r = 0; r < l.deep.length; r++) {
+    const line = stacks.slice(r * l.per, (r + 1) * l.per);
+    y += l.deep[r] * l.strip;
+    const mid = (line.length - 1) / 2;
+    const left = (W - (l.step * (line.length - 1) + l.w)) / 2;
+    line.forEach((stack, i) => stack.forEach((id, j) => {
+      const under = stack.length - 1 - j;
+      const on = S.selected.has(id);
+      out.push(handCard(id, on, under > 0, {
+        left: `${(left + i * l.step).toFixed(1)}px`,
+        top: `${(y + l.drop(i - mid) - under * l.strip).toFixed(1)}px`,
+        "transform-origin": `50% ${(l.tall + under * l.strip).toFixed(1)}px`,
+        transform: `rotate(${((i - mid) * l.turn).toFixed(2)}deg)${on ? ` translateY(-${stack.length > 1 ? 0 : LIFT}px)` : ""}`,
+      }));
+    }));
+    y += r < l.deep.length - 1 ? l.show + l.sag : l.seen;
+  }
+  return { out, small: l.w < 60, style: { height: `${Math.floor(y)}px`, "--cw": `${l.w}px`, "--strip": `${l.strip.toFixed(1)}px` } };
+}
+
 function hand(g) {
   const list = g.hand || [];
-  const size = short.matches ? { w: 46, h: 64, step: 27, row: 41 }
-    : tight.matches ? { w: 50, h: 68, step: 27, row: 40 }
-    : wide.matches ? { w: 74, h: 104, step: 38, row: 58 }
-    : { w: 56, h: 78, step: 29, row: 46 };
-  const W = Math.max(0, S.handWidth);
-  const LIFT = 12;
-  const out = [];
-  let height = 0;
-  if (W && list.length) {
-    const fit = Math.max(1, Math.floor((W - size.w) / size.step) + 1);
-    const rows = Math.ceil(list.length / fit);
-    const per = Math.ceil(list.length / rows);
-    const step = Math.min(size.w + 4, per > 1 ? (W - size.w) / (per - 1) : 0);
-    list.forEach((id, i) => {
-      const r = Math.floor(i / per);
-      const inRow = Math.min(per, list.length - r * per);
-      const left = (W - (step * (inRow - 1) + size.w)) / 2 + (i % per) * step;
-      const covered = (inRow - 1 > i % per && step < size.w) || r < rows - 1;
-      out.push(handCard(id, S.selected.has(id), covered, { left: `${left.toFixed(1)}px`, top: `${LIFT + r * size.row}px` }));
-    });
-    height = LIFT + (rows - 1) * size.row + size.h;
-  }
+  const { out, small, style } = list.length && S.handWidth ? fan(list, S.handWidth) : { out: [], style: { height: "0px" } };
   return h("div", { class: "hand", key: "hand", role: "group", "aria-label": "Your cards", init: act.watchHand },
-    h("div", { class: "cards", style: { height: `${height}px` } }, out));
+    h("div", { class: "cards" + (small ? " small" : ""), style }, out));
 }
 
 function rankPad() {
@@ -151,6 +212,7 @@ function rankPad() {
 
 function idle(g, m) {
   const me = g.players.find((p) => p.id === S.youId);
+  if (!online()) return ["Reconnecting", "Your seat and cards are kept."];
   if (g.phase === "reveal") return ["Cards are shown", "The next round starts by itself."];
   if (m.lead) return [`Say ${rankName(g.rank, 2)}`, "Pick the cards to put down."];
   if (me?.status === "out") return [`You finished ${place(me.place)}`, "Watch the rest of the game."];
@@ -209,7 +271,7 @@ export function playView() {
   const col = (cls, list) => h("div", { class: "seats " + cls, key: cls }, list.map((p) => seat(p, g)));
   return h("div", { class: "play" + (g.hand?.length ? "" : " nohand"), key: "play" },
     topbar(),
-    h("section", { class: `table n${r.top.length} s${r.left.length}`, "aria-label": "Table" },
+    h("section", { class: `table n${r.top.length} s${r.left.length}${g.players.length < 7 ? " few" : ""}`, "aria-label": "Table" },
       col("left", r.left), col("top", r.top), col("right", r.right),
       g.phase === "reveal" ? reveal(g.reveal) : centre(g)),
     status(g, m),

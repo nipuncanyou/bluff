@@ -9,7 +9,8 @@ import {
 } from "./engine.js";
 
 export const MAX_ROOMS = 2000;
-export const MAX_SOCKETS = 60;
+export const MAX_SOCKETS = 60; // people at one table, not counting reconnecting players
+export const MAX_OPEN = 90; // every open socket at one table
 const MAX_SEATS = 10;
 const CHAT_KEEP = 60;
 const LOG_KEEP = 80;
@@ -19,6 +20,7 @@ const OFFLINE_ACT = 45_000;
 const IDLE_DELETE = 24 * 3600_000;
 const WAKE_GRACE = 10_000;
 const SAVE_DELAY = 400;
+const SEND_GAP = 50; // real ms between two snapshots, so a burst of changes costs one
 const MAX_SLEEP = 3600_000;
 const ID_CHARS = "abcdefghjkmnpqrstuvwxyz23456789"; // no i, l, o, 0, 1
 const ID_RE = /^[a-hjkmnp-z2-9]{8}$/;
@@ -51,7 +53,7 @@ const publicId = (roomId, token) =>
 function cleanText(raw, max) {
   if (typeof raw !== "string") return "";
   // \p{C}: control, format (bidi overrides, zero width), surrogates, unassigned
-  const text = raw.slice(0, 4000).replace(/[\t\r\n]/g, " ").replace(/\p{C}/gu, "").replace(/\s+/g, " ").trim();
+  const text = raw.slice(0, 4000).normalize("NFC").replace(/[\t\r\n]/g, " ").replace(/\p{C}/gu, "").replace(/\s+/g, " ").trim();
   return Array.from(text).slice(0, max).join("").trim();
 }
 
@@ -105,6 +107,9 @@ class Room {
     this.game = null;
     this.lastLoserId = null;
     this.members = new Set(); // connected sockets after hello: {id, send(json)}
+    this.open = new Set(); // {member, ws} for each of them
+    this.sentAt = -Infinity;
+    this.sendTimer = null;
     this.sockets = 0; // every open socket, hello or not
     this.lastActive = this.clock.now();
     // The engine sees its own clock, which stands still while the table is paused
@@ -134,6 +139,13 @@ class Room {
   }
 
   // ---- lookups ----
+  idFor(token) { return publicId(this.id, token); }
+  /** Cut one connection now, without waiting for its close handshake. */
+  drop(link) {
+    this.open.delete(link);
+    this.sockets = this.open.size;
+    link.ws.terminate();
+  }
   seat(id) { return this.seats.find((s) => s.id === id); }
   isOnline(id) {
     for (const m of this.members) if (m.id === id) return true;
@@ -208,12 +220,24 @@ class Room {
     this.lastActive = this.clock.now();
     this.updateClock();
     this.plan();
-    const now = this.clock.now();
-    const shared = this.sharedView();
-    for (const m of [...this.members]) {
-      m.send(JSON.stringify({ t: "state", now, room: this.view(m.id, shared) }));
-    }
+    const wait = this.sentAt + SEND_GAP - performance.now();
+    if (wait <= 0) this.sendSnapshots();
+    else this.sendTimer ??= setTimeout(() => this.sendSnapshots(), wait);
     this.manager.save(this);
+  }
+
+  sendSnapshots() {
+    clearTimeout(this.sendTimer);
+    this.sendTimer = null;
+    this.sentAt = performance.now();
+    if (this.deleted) return;
+    // Everything but the hand is the same for everybody, so it is written out once.
+    const head = `{"t":"state","now":${this.clock.now()},"room":${JSON.stringify(this.sharedView()).slice(0, -1)}`;
+    const views = new Map();
+    for (const m of [...this.members]) {
+      if (!views.has(m.id)) views.set(m.id, `${head},"youId":${JSON.stringify(m.id)},"game":${JSON.stringify(this.gameView(m.id))}}}`);
+      m.send(views.get(m.id));
+    }
   }
 
   // ---- engine ----
@@ -652,14 +676,18 @@ export class Rooms {
     return room;
   }
 
-  /** When full, drop the oldest table that nobody ever sat at. */
+  /** When full, drop the oldest empty table: first one nobody sat at, then one with no game on. */
   makeSpace() {
-    let oldest = null;
-    for (const r of this.rooms.values()) {
-      if (!r.sockets && !r.seats.length && (!oldest || r.lastActive < oldest.lastActive)) oldest = r;
-    }
-    if (!oldest || this.clock.now() - oldest.lastActive < 60_000) return false;
-    this.remove(oldest);
+    const now = this.clock.now();
+    const oldest = (fits) => {
+      let found = null;
+      for (const r of this.rooms.values()) if (!r.sockets && fits(r) && (!found || r.lastActive < found.lastActive)) found = r;
+      return found;
+    };
+    const room = oldest((r) => !r.seats.length && now - r.lastActive >= 60_000)
+      ?? oldest((r) => !r.playing() && now - r.lastActive >= 10 * 60_000);
+    if (!room) return false;
+    this.remove(room);
     return true;
   }
 
@@ -675,6 +703,7 @@ export class Rooms {
     room.deleted = true;
     clearTimeout(room.timer);
     clearTimeout(room.saveTimer);
+    clearTimeout(room.sendTimer);
     this.rooms.delete(room.id);
     Promise.resolve(room.saving).then(() => rm(this.file(room), { force: true })).catch((err) => console.error(`could not delete room ${room.id}: ${err.message}`));
   }
@@ -710,6 +739,7 @@ export class Rooms {
     for (const room of this.rooms.values()) {
       clearTimeout(room.timer);
       clearTimeout(room.saveTimer);
+      clearTimeout(room.sendTimer);
       await room.saving;
       // A running game is always written: its clock moved since the last save.
       if (!room.dirty && !room.game) { room.deleted = true; continue; }

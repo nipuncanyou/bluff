@@ -65,13 +65,49 @@ const linkBox = () => h("div", { class: "drawer mid", key: "link" },
     h("input", { readonly: true, "aria-label": "Invite link", init: (el) => { el.value = location.href; setTimeout(() => { el.focus(); el.select(); }); }, onclick: (e) => e.target.select() }),
     btn("Done", () => { S.showLink = false; render(); }, "solid")));
 
+let lastShape = "";
 export function render() {
   const ends = [...document.querySelectorAll("[data-end]")].map((el) => [el, el.scrollHeight - el.scrollTop - el.clientHeight < 40]);
   patch(root, view().filter(Boolean));
   for (const [el, stick] of ends) if (stick && el.isConnected) el.scrollTop = el.scrollHeight;
+  const g = S.room?.game;
+  const shape = g ? [innerWidth, innerHeight, S.handWidth, g.phase, g.lastPlay?.id, g.hand?.length, g.players.length, g.turnId].join() : "";
+  if (shape !== lastShape) { lastShape = shape; if (measureHand()) patch(root, view().filter(Boolean)); }
   const mine = S.room && moves().mine && !S.room.paused;
   const title = mine ? "Your turn | Bluff" : "Bluff";
   if (document.title !== title) document.title = title;
+}
+
+/* How much height the hand may use: what is left once the table has the least it needs.
+   Kept at the smallest value seen for this screen and table, so cards never jump about in play. */
+let fitKey = "";
+function measureHand() {
+  const el = document.querySelector(".play .hand");
+  const g = S.room?.game;
+  if (!el || !g?.hand?.length) return false;
+  const key = [innerWidth, innerHeight, g.players.length].join();
+  const before = fitKey === key ? S.handMax : 0;
+  let free;
+  if (short.matches) free = 116;
+  else {
+    const table = document.querySelector(".table");
+    el.style.display = "none";
+    table.style.flex = "0 0 auto";
+    table.style.height = "min-content";
+    free = [...table.parentNode.children].reduce((left, c) => {
+      if (c === el) return left;
+      const m = getComputedStyle(c);
+      return left - c.getBoundingClientRect().height - parseFloat(m.marginTop) - parseFloat(m.marginBottom);
+    }, table.parentNode.clientHeight);
+    table.style.flex = "";
+    table.style.height = "";
+    el.style.display = "";
+  }
+  free = Math.floor(free);
+  fitKey = key;
+  if (before && free >= before) return false;
+  S.handMax = Math.max(90, free);
+  return S.handMax !== before;
 }
 
 /* Actions used by the views */
@@ -100,6 +136,7 @@ act.create = async () => {
     if (!res.ok) throw new Error(String(res.status));
     const { id } = await res.json();
     history.pushState(null, "", "/r/" + id);
+    S.barred = false;
     S.creating = false;
     enter();
   } catch {
@@ -271,7 +308,7 @@ function onMessage(m) {
       break;
     }
     case "error": return say(m.message);
-    case "kicked": S.gone = "kicked"; net.stop(); break;
+    case "kicked": S.gone = "kicked"; S.barred = true; net.stop(); break;
     case "noroom": S.gone = "noroom"; net.stop(); break;
     default: return;
   }
@@ -307,6 +344,7 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("pointerdown", sound.unlock, { passive: true });
 addEventListener("popstate", enter);
+addEventListener("resize", () => render());
 wide.addEventListener("change", () => { S.drawer = false; render(); });
 for (const q of [short, tight, roomy]) q.addEventListener("change", render);
 

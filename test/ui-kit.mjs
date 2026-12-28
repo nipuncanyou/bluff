@@ -11,15 +11,15 @@ mkdirSync(SHOTS, { recursive: true });
 
 export async function setup() {
   const dataDir = mkdtempSync(path.join(tmpdir(), "bluff-ui-"));
-  const server = await startServer({ port: 4911, dataDir });
+  const server = await startServer({ port: 0, dataDir });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
   return {
-    browser, base: "http://localhost:4911",
+    browser, base: `http://localhost:${server.port}`,
     async done() { await browser.close(); await server.close(); rmSync(dataDir, { recursive: true, force: true }); },
   };
 }
 
-const NAMES = ["Nipun", "Riya", "Dev", "Ananya", "Kabir", "Maximilian Obrien", "Zoya", "Arjun", "Meher", "Tara"].map((n) => n.slice(0, 16));
+const NAMES = ["Aarav", "Riya", "Dev", "Ananya", "Kabir", "Maximilian Obrien", "Zoya", "Arjun", "Meher", "Tara"].map((n) => n.slice(0, 16));
 const ALL = [0, 1, 2].flatMap((d) => RANKS.flatMap((r) => [...SUITS].map((s) => `${r}${s}${d}`)));
 export function handOf(n, seed = 7) {
   let x = seed;
@@ -48,7 +48,7 @@ export function room(n, game, extra = {}) {
       phase: "turn", mode: "same", decks: 1, maxPlay: n > 7 ? 12 : n > 4 ? 8 : 4, turnId: "p2", leaderId: "p1", canCallIds: [], rank: null, isLead: false,
       windowEndsAt: null, deadline: now + 22000, pileCount: 0, asideCount: 0, lastPlay: null, plays: [], passedIds: [],
       players: ids.map((id, i) => ({ id, name: NAMES[i], count: i ? counts?.[i] ?? 9 + i * 2 : hand, status: "in", place: null })),
-      hand: handOf(hand), reveal: null, can: { play: false, pass: false, call: false }, results: null, ...g,
+      hand: extra.youId ? null : handOf(hand), reveal: null, can: { play: false, pass: false, call: false }, results: null, ...g,
     };
     r.game.lastPlay ??= r.game.plays.at(-1) ?? null;
   }
@@ -97,14 +97,14 @@ export const audit = (page, play) => page.evaluate((play) => {
       if (pseudo && (s.content === "none" || s.content === "normal")) continue;
       if (s.boxShadow !== "none") bad.push(name(el) + " box-shadow");
       if (s.textShadow !== "none") bad.push(name(el) + " text-shadow");
-      if (s.backgroundImage !== "none") bad.push(name(el) + " background-image");
+      if (/gradient/.test(s.backgroundImage)) bad.push(name(el) + " background-image");
       if (s.filter !== "none" || (s.backdropFilter && s.backdropFilter !== "none")) bad.push(name(el) + " filter");
       if (["borderTopLeftRadius", "borderTopRightRadius", "borderBottomLeftRadius", "borderBottomRightRadius"].some((k) => parseFloat(s[k]))) bad.push(name(el) + " radius");
       if (!s.fontFamily.startsWith('"Archivo Variable"')) bad.push(name(el) + " font " + s.fontFamily);
     }
     const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
     const box = el.getBoundingClientRect();
-    if (own && box.width > 1 && parseFloat(getComputedStyle(el).fontSize) < 13) bad.push(name(el) + " small text");
+    if (own && box.width > 1 && !el.closest(".peek") && parseFloat(getComputedStyle(el).fontSize) < 13) bad.push(name(el) + " small text");
     if (el.matches("button, input:not([type=radio]), .choice label") && !el.matches(".hand *") && box.height && box.height < 43) bad.push(name(el) + " height " + box.height);
     if (box.width && (box.right > innerWidth + 1 || box.left < -1) && !el.closest(".hand, .sr, .ranks, .sprite, .pile")) bad.push(name(el) + " off screen");
   }
@@ -122,6 +122,10 @@ export const audit = (page, play) => page.evaluate((play) => {
     }
     const seats = [...document.querySelectorAll(".seat, .claim, .heap")].map((e) => [name(e), e.getBoundingClientRect()]);
     for (let i = 0; i < seats.length; i++) for (let j = i + 1; j < seats.length; j++) if (!document.querySelector(".reveal") && hit(seats[i][1], seats[j][1])) bad.push(`${seats[i][0]} overlaps ${seats[j][0]}`);
+    const hd = document.querySelector(".hand");
+    const hb = hd?.getBoundingClientRect();
+    if (hd && hd.scrollHeight > hd.clientHeight + 2 && hd.querySelectorAll(".card").length < 40) bad.push(`hand scrolls: ${hd.scrollHeight} in ${hd.clientHeight}`);
+    for (const c of document.querySelectorAll(".hand .card")) { const r = c.getBoundingClientRect(); if (r.left < hb.left - 1 || r.right > hb.right + 1) { bad.push("hand card cut at the side"); break; } }
     const t = box(".table");
     for (const [n, b] of seats) if (b.bottom > t.bottom + 1 || b.top < t.top - 1) bad.push(n + " outside the table");
     for (const e of document.querySelectorAll(".claim strong, .call strong, .verdict, .status strong, .btn")) if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth) bad.push(name(e) + " text cut");

@@ -8,19 +8,46 @@ export const suitIcon = (s) => h("svg", { class: "suit", "aria-hidden": "true" }
 export const cardLabel = (id) => `${rankName(rankOf(id))} of ${SUIT[suitOf(id)]}`;
 const red = (id) => (suitOf(id) === "H" || suitOf(id) === "D" ? " red" : "");
 
-export const cardFace = (id) => [
-  h("span", { class: "index" }, h("b", null, rankOf(id)), suitIcon(suitOf(id))),
-  h("span", { class: "pip" }, suitIcon(suitOf(id))),
-];
+// Pip places in percent of the face, as printed on a normal deck.
+const L = 0, M = 50, R = 100;
+const PIPS = {
+  A: [[M, 50]],
+  2: [[M, 0], [M, 100]],
+  3: [[M, 0], [M, 50], [M, 100]],
+  4: [[L, 0], [R, 0], [L, 100], [R, 100]],
+  5: [[L, 0], [R, 0], [M, 50], [L, 100], [R, 100]],
+  6: [[L, 0], [R, 0], [L, 50], [R, 50], [L, 100], [R, 100]],
+  7: [[L, 0], [R, 0], [M, 25], [L, 50], [R, 50], [L, 100], [R, 100]],
+  8: [[L, 0], [R, 0], [M, 25], [L, 50], [R, 50], [M, 75], [L, 100], [R, 100]],
+  9: [[L, 0], [R, 0], [L, 33.3], [R, 33.3], [M, 50], [L, 66.7], [R, 66.7], [L, 100], [R, 100]],
+  10: [[L, 0], [R, 0], [M, 16.7], [L, 33.3], [R, 33.3], [L, 66.7], [R, 66.7], [M, 83.3], [L, 100], [R, 100]],
+};
+
+const index = (id, cls = "") => h("span", { class: "index" + cls }, h("b", null, rankOf(id)), suitIcon(suitOf(id)));
+
+export const cardFace = (id) => {
+  const r = rankOf(id);
+  const s = suitOf(id);
+  return [
+    index(id),
+    PIPS[r]
+      ? h("span", { class: "pips" + (r === "A" ? " ace" : "") }, PIPS[r].map(([x, y]) =>
+          h("svg", { class: "suit", "aria-hidden": "true", style: { left: x + "%", top: y + "%", transform: `translate(-50%,-50%)${y > 50 ? " rotate(180deg)" : ""}` } },
+            h("use", { href: `#suit-${s}` }))))
+      : h("img", { class: "court", src: `/cards/${r}${s}.svg`, alt: "", draggable: "false" }),
+    index(id, " foot-index"),
+  ];
+};
 
 export const card = (id, key) =>
   h("span", { key: key || id, class: "card" + red(id), role: "img", "aria-label": cardLabel(id) }, cardFace(id));
 
-export const handCard = (id, on, covered, style) =>
+/** peek: another card of the same rank lies on top, so only the top strip shows. */
+export const handCard = (id, on, peek, style) =>
   h("button", {
-    key: id, type: "button", class: "card" + red(id) + (on ? " on" : ""), style,
+    key: id, type: "button", class: "card" + red(id) + (peek ? " peek" : "") + (on ? " on" : ""), style,
     "aria-pressed": String(on), "aria-label": cardLabel(id), onclick: () => act.toggle(id),
-  }, covered ? cardFace(id)[0] : cardFace(id));
+  }, peek ? index(id) : cardFace(id));
 
 export const btn = (label, onclick, cls = "", props = {}) =>
   h("button", { type: "button", class: "btn " + cls, onclick, ...props }, label);
@@ -33,17 +60,17 @@ export const confirmBtn = (key, label, again, run, cls = "") =>
 
 export const copyBtn = (cls) => btn(S.copied ? "Link copied" : "Copy link", act.copy, cls);
 
-export function topbar() {
+export function topbar(copy = true) {
   return h("header", { class: "bar" },
     h("span", { class: "mark" }, "BLUFF"),
     h("div", { class: "tools" },
-      copyBtn("flat copy"),
+      copy ? copyBtn("flat copy") : null,
       wide.matches ? null : btn(["Chat", S.unread ? h("b", { class: "num" }, S.unread) : null],
         () => act.open("chat"), "flat", { "aria-label": S.unread ? `Chat, ${S.unread} unread` : "Chat" }),
       wide.matches ? null : btn("Menu", () => act.open("game"), "flat")));
 }
 
-export const sitForm = (label) =>
+export const sitForm = (label) => S.barred ? h("p", { class: "note" }, "The host removed you. You can watch.") :
   h("form", { class: "sit", onsubmit: (e) => { e.preventDefault(); act.sit(e.target.elements.name.value); } },
     h("label", { for: "name" }, label),
     h("div", { class: "field" },

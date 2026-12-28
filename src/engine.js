@@ -264,6 +264,9 @@ export function botAction(view, rng) {
   }
 
   const cards = hand.filter((c) => rankOf(c) === view.rank).slice(0, view.maxPlay);
+  // Passing now and then with the rank in hand: otherwise a bot that passed
+  // and later plays would always be lying.
+  if (cards.length > 0 && view.can.pass && rng() < 0.18) return { type: 'pass' };
   if (cards.length > 0) {
     if (cards.length < 3 && rng() < 0.2) cards.push(...spare(view.rank).slice(0, 1));
     return { type: 'play', cards };

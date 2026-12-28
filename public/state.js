@@ -5,6 +5,7 @@ export const S = {
   room: null,
   youId: null,
   conn: "connecting", // connecting | open | lost
+  barred: false,
   gone: null,         // "noroom" | "kicked"
   offset: 0,
   selected: new Set(),
@@ -18,6 +19,7 @@ export const S = {
   showLink: false,
   confirm: null,
   handWidth: 0,
+  handMax: 0, // free height for the hand, measured by app.js
   creating: false,
 };
 

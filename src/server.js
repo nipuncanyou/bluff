@@ -5,13 +5,16 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
-import { MAX_SOCKETS, Rooms, makeClock, newToken, validToken } from "./rooms.js";
+import { MAX_OPEN, MAX_SOCKETS, Rooms, makeClock, newToken, validToken } from "./rooms.js";
 
 const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
 const MAX_BYTES = 8 * 1024;
 const HELLO_WAIT = 10_000;
 const HEARTBEAT = 20_000;
-const MAX_BUFFER = 2 * 1024 * 1024;
+const MAX_BUFFER = 256 * 1024;
+const MAX_CLIENTS = 800; // with MAX_BUFFER this keeps slow readers inside 512 MB of memory
+const MAX_PER_IP = 150; // a whole hostel can share one address
+const MAX_TABS = 8; // sockets for one player at one table
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml",
@@ -30,6 +33,15 @@ function originOk(req) {
   } catch {
     return false;
   }
+}
+
+/** The visitor's address, or null when there is nothing to tell people apart by (local use).
+ *  Proxy headers count only when the proxy itself is on a private network, as on Render. */
+function visitor(req) {
+  const peer = (req.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
+  if (!/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|f[cd])/i.test(peer)) return peer;
+  const said = req.headers["cf-connecting-ip"] ?? req.headers["x-forwarded-for"]?.split(",")[0];
+  return said?.trim().slice(0, 64) || null;
 }
 
 function securityHeaders(req) {
@@ -93,8 +105,9 @@ function readBody(req) {
   });
 }
 
-async function createRoom(req, res, rooms) {
+async function createRoom(req, res, rooms, mayCreate) {
   if (!originOk(req)) return replyJson(req, res, 403, { error: "Wrong origin." });
+  if (!mayCreate(visitor(req))) return replyJson(req, res, 429, { error: "Too many new tables from here. Wait a minute." });
   const text = await readBody(req);
   if (text === null) return replyJson(req, res, 413, { error: "That request is too big." }, { Connection: "close" });
   let body = {};
@@ -106,13 +119,13 @@ async function createRoom(req, res, rooms) {
   replyJson(req, res, 201, { id: room.id });
 }
 
-async function onRequest(req, res, rooms) {
+async function onRequest(req, res, rooms, mayCreate) {
   for (const [k, v] of Object.entries(securityHeaders(req))) res.setHeader(k, v);
   // Taken from the raw target: URL parsing would quietly resolve ".." first.
   const pathname = req.url.split(/[?#]/, 1)[0];
   if (pathname === "/api/rooms") {
     if (req.method !== "POST") return replyJson(req, res, 405, { error: "Use POST." }, { Allow: "POST" });
-    return createRoom(req, res, rooms);
+    return createRoom(req, res, rooms, mayCreate);
   }
   if (req.method !== "GET" && req.method !== "HEAD") {
     return reply(req, res, 405, "Method not allowed", { "Content-Type": TYPES[".txt"], Allow: "GET, HEAD" });
@@ -148,21 +161,31 @@ function onSocket(ws, room) {
   };
   ws.on("error", () => {}); // oversized or broken frames; ws closes the socket itself
   if (!room) { say({ t: "noroom" }); return ws.close(4004, "no room"); }
-  if (room.sockets >= MAX_SOCKETS) {
+  const full = () => {
     say({ t: "error", message: "This table has too many people connected." });
-    return ws.close(4008, "room full");
+    ws.close(4008, "room full");
+  };
+  // Room is kept for people with a seat: a crowd of onlookers makes way for them.
+  if (room.sockets >= MAX_OPEN) {
+    const onlooker = [...room.open].find((o) => !room.seat(o.member.id));
+    if (!onlooker) return full();
+    room.drop(onlooker);
   }
+  const link = { member, ws };
+  room.open.add(link);
   room.sockets++;
   const helloTimer = setTimeout(() => ws.terminate(), HELLO_WAIT);
   const mayTalk = bucket(10, 30);
   const mayChat = bucket(1, 5);
+  const mayRename = bucket(0.2, 4);
   let strikes = 0;
 
   ws.alive = true;
   ws.on("pong", () => { ws.alive = true; });
   ws.on("close", () => {
     clearTimeout(helloTimer);
-    room.sockets--;
+    room.open.delete(link);
+    room.sockets = room.open.size;
     try { room.leave(member); } catch (err) { console.error("leave failed", err); }
   });
   ws.on("message", (data, isBinary) => {
@@ -182,10 +205,16 @@ function onSocket(ws, room) {
       if (msg.t === "hello") {
         if (member.id) return say({ t: "error", message: "Already connected." });
         clearTimeout(helloTimer);
-        return room.join(member, validToken(msg.token) ? msg.token : newToken());
+        const token = validToken(msg.token) ? msg.token : newToken();
+        const id = room.idFor(token);
+        if (!room.seat(id) && room.members.size >= MAX_SOCKETS) return full();
+        const mine = [...room.open].filter((o) => o.member.id === id);
+        if (mine.length >= MAX_TABS) room.drop(mine[0]);
+        return room.join(member, token);
       }
       if (!member.id) return say({ t: "error", message: "Say hello first." });
       if (msg.t === "chat" && !mayChat()) return say({ t: "error", message: "Slow down a little." });
+      if (msg.t === "rename" && !mayRename()) return say({ t: "error", message: "Slow down a little." });
       const error = room.handle(member, msg);
       if (error) say({ t: "error", message: error });
     } catch (err) {
@@ -200,8 +229,19 @@ export async function startServer({ port = 4900, dataDir = "./data", speed = 1 }
   const rooms = new Rooms({ dataDir, clock: makeClock(speed) });
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_BYTES, perMessageDeflate: false });
 
+  const creators = new Map(); // address -> bucket for new tables
+  const mayCreate = (ip) => {
+    if (!ip) return true;
+    if (!creators.has(ip)) {
+      if (creators.size >= 10_000) creators.clear();
+      creators.set(ip, bucket(1 / 20, 20));
+    }
+    return creators.get(ip)();
+  };
+  const perIp = new Map(); // address -> open sockets
+
   const server = http.createServer((req, res) => {
-    onRequest(req, res, rooms).catch((err) => {
+    onRequest(req, res, rooms, mayCreate).catch((err) => {
       if (!req.destroyed) console.error("request failed", err);
       if (res.headersSent || res.destroyed) return res.destroy();
       replyJson(req, res, 500, { error: "Something went wrong." });
@@ -214,7 +254,15 @@ export async function startServer({ port = 4900, dataDir = "./data", speed = 1 }
     if (pathname !== "/ws") return refuse("404 Not Found");
     if (!originOk(req)) return refuse("403 Forbidden");
     const room = rooms.get(new URLSearchParams(query).get("room"));
-    wss.handleUpgrade(req, socket, head, (ws) => onSocket(ws, room));
+    const ip = visitor(req);
+    if (wss.clients.size >= MAX_CLIENTS || (ip && (perIp.get(ip) ?? 0) >= MAX_PER_IP)) return refuse("503 Service Unavailable");
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      if (ip) {
+        perIp.set(ip, (perIp.get(ip) ?? 0) + 1);
+        ws.on("close", () => { const n = perIp.get(ip) - 1; if (n > 0) perIp.set(ip, n); else perIp.delete(ip); });
+      }
+      onSocket(ws, room);
+    });
   });
 
   const heartbeat = setInterval(() => {

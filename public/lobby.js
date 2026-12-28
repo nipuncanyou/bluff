@@ -34,7 +34,7 @@ function settings() {
           h("label", { key: v },
             h("input", {
               type: "radio", name: key, value: v, checked: now[key] === v,
-              onchange: () => act.send({ t: "settings", settings: { ...S.room.settings, [key]: v } }),
+              onchange: () => act.send({ t: "settings", settings: { [key]: v } }),
             }),
             h("span", null, text)))));
     }),
@@ -87,7 +87,7 @@ export function lobbyView() {
     foot = sitForm("Sit for the next game");
   }
   return h("div", { class: "lobby" + (over ? " over" : ""), key: "lobby" },
-    topbar(),
+    topbar(!!over),
     h("main", { class: "sheet" },
       h("div", { class: "first", key: "first" },
         over ? results(g) : null,
