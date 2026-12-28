@@ -373,10 +373,11 @@ export function playTable(E, seed, { hands = 25, log = null } = {}) {
     } else if (r.chance(0.02)) join();
     else if (r.chance(0.03)) {
       const id = r.of(ids), p = roster.get(id), amount = settings.minBuy, live = liveNow(id);
+      const has = inHand(id) ? standing().f.seats.find((x) => x.id === id).left + (hand.extra.get(id) ?? 0) : p.chips;
       const before = structuredClone(t), out = E.rebuy(t, id, amount);
       if (live) must(!out.ok, "rebuy in a hand", () => `${id} could add chips in the middle of a hand`);
       if (out.ok) {
-        must(p.chips + amount <= Math.max(limit, settings.maxBuy), "rebuy over the limit", () => `${id} had ${p.chips}, added ${amount}, limit ${limit}`);
+        must(has + amount <= Math.max(limit, settings.maxBuy), "rebuy over the limit", () => `${id} had ${has}, added ${amount}, limit ${limit}`);
         if (inHand(id) && !hand.closed) hand.extra.set(id, (hand.extra.get(id) ?? 0) + amount); else p.chips += amount;
         say(`${id} adds ${amount}`);
       } else must(isDeepStrictEqual(t, before), "a refused action changed the table", () => `rebuy(${id}, ${amount})`);
