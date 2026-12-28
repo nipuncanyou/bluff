@@ -22,7 +22,7 @@ let sock;
 await page.routeWebSocket(/\/ws/, (ws) => { sock = ws; ws.onMessage((m) => { if (JSON.parse(m).t !== "hello") return; ws.send(JSON.stringify({ t: "welcome", id: "p0", token: "tok", now: Date.now() })); ws.send(JSON.stringify({ t: "state", now: Date.now(), room: STEPS[0] })); }); });
 await page.goto(k.base + "/b/fixture1");
 await page.waitForFunction(() => window.__scene, null, { timeout: 30000 });
-await page.evaluate(() => { document.getElementById("app").style.visibility = "hidden"; });
+await page.evaluate(() => { document.getElementById("app").style.opacity = "0"; });
 const shots = [];
 for (const room of STEPS) {
   sock.send(JSON.stringify({ t: "state", now: Date.now(), room }));
