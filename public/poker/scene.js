@@ -10,7 +10,8 @@
 //                     side of the screen it sits by; cards is the box {x, y, w, h} (left, top) of that player's cards
 //   whereBet(id), wherePot(i) -> {x, y}    middle of the amount under those chips
 //   whereBoard(), whereCards(id) -> {x, y, w, h}   middle and size of the board, or of one hand
-//   landed(card)   -> that card is lying face up. landed() with nothing: every card has come to rest
+//                     null while no chips lie there yet, so that no amount is named before it is there
+//   landed(card)   -> that card is lying face up, or all is at rest. landed() with nothing: every card has come to rest
 //   finish()       puts everything where it belongs at once      dispose()  takes the table down
 import * as T from "../blackjack/three.js";
 import { createKit, W, H, THIN, CHIP_R, CHIP_H, FELT, PRINT, VALUES } from "./kit.js";
@@ -38,7 +39,7 @@ export const TIMES = {
   river: { slide: 370, beat: 230, turn: 420, peel: 1190 },
   show: { turn: 640 },
   win: { pot: 2600, read: 850, unseen: 420, cut: 360, push: 900, stop: 40, draw: 400, share: 130, rise: 120, lift: 480 },
-  next: { flip: 300, gather: 320, far: 75, posted: 300, deal: 340, button: 820 },
+  next: { flip: 300, gather: 320, far: 75, posted: 300, deal: 340, button: 820, along: 520 },
   camera: { push: 0.03, more: 0.018, ms: 1500, back: 1000 },
 };
 const late = (t) => both(clamp((t - 0.6) / 0.4));
@@ -135,7 +136,7 @@ function plan(w, room) {
   ]);
   side[3] = seatAt("top", 0, -2.12, 0.74, big, "over", [by, -0.02], [0, 0.82], [-0.84, 0], fan);
   return {
-    kind: "wide", key: "w" + A, A, B: 2.74, n: 2.7, tilt: 0.5, fit: { x: A + 0.5, z0: -2.5, z1: 2.62 }, side,
+    kind: "wide", snug, key: "w" + A, A, B: 2.74, n: 2.7, tilt: 0.5, fit: { x: A + 0.5, z0: -2.5, z1: 2.62 }, side,
     me: { edge: "bottom", tag: "under", dir: 1, tip: 0.24, fan: 0.66, cards: { x: 0, z: 2.02, s: 1.32 }, shown: { x: 0, z: 2.02, s: 1.32 }, stack: { x: snug ? 1.3 : 1.36, z: snug ? 2.34 : 2.28 }, bet: { x: snug ? 0.88 : 0.95, z: 1 }, button: { x: -1.16, z: 1.5 } },
     other: snug ? 0.58 : 0.68, mine: snug ? 0.74 : 0.86, board: { x: 0, z: -0.34, s: snug ? 1.14 : 1.24, gap: snug ? 0.8 : 0.88 }, pot: { x: -0.35, z: 0.6, s: snug ? 0.7 : 0.8, wide: 0.74 },
     deck: { x: snug ? 0.96 : 1.24, z: -1.36, s: snug ? 0.52 : 0.56 }, muck: { x: snug ? -0.96 : -1.24, z: -1.36, s: snug ? 0.52 : 0.56 }, line: { a: A - 1.3, b: 1.62, z: -0.1, n: 2.8 }, print: { z: 0.1, size: 3.6 },
@@ -187,20 +188,22 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   function time() {
     const real = performance.now(), gap = real - seen;
     seen = real;
-    if (!moving.length && !cam.ms) behind = 0;
+    if (!moving.length && !cam.ms && !glideEnd) behind = 0;
     else if (gap > LATE) behind += gap - LATE;
     else behind = Math.max(0, behind - gap * 0.12);
     return real - behind;
   }
 
-  const LAG = 1100; // a path may run this late behind the server, then it is cut short
+  // How far the table may run behind the server. Later than that, or when several things came between two pictures, all
+  // that is under way is put down at once and only the newest thing is shown (see `sync`).
+  const CATCH = 3200, LAG = 4000;
   const endOf = (o) => (o.legs.length ? o.legs[o.legs.length - 1].at + o.legs[o.legs.length - 1].ms : 0);
   /** Adds a leg to a thing's path. It starts after `wait`, and never before the legs already there are done. */
   function go(o, to, { at = 0, ms = 500, ease = soft, lift = 0, curl = 0, spin = 0, via = null, rail = 0, pack = 0, team = null, flock = team, turn = null, rise = 0, big = 0, snd = null, how, end = null, endHow, done = null } = {}) {
     const now = time();
     let begin = Math.max(at, now);
     const busy = endOf(o);
-    if (busy > begin) { if (busy - begin > LAG) { o.legs.length = o.legs[0].on ? 1 : 0; begin = Math.max(begin, endOf(o)); } else begin = busy; } // what is in the air lands first
+    if (busy > begin) begin = busy; // what is in the air lands first
     o.rest = to;
     o.legs.push({ o, to, at: begin, ms, ease, lift, curl, spin, via, rail, pack, team, flock, turn, rise, big, snd, how, end, endHow, done, on: false, bumps: null, hold: 0, lvl: 0, seen: 0, turnTo: 0, x: 0, y: 0, z: 0, r: 0, flip: 0, tip: 0, s: 1, dim: 0 });
     if (!o.on) { o.on = true; moving.push(o); }
@@ -369,13 +372,19 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   function frame() {
     raf = 0;
     if (dead) return;
+    drawn = true;
     advance(time());
     renderer.render(scene, camera);
     onFrame();
-    if (moving.length || cam.ms) poke();
+    if (moving.length || cam.ms || clock < glideEnd) poke();
   }
+  let drawn = true, cuts = 0, clock = 0; // whether the last news has been seen, how often it had to catch up, the time shown
+  const gliding = new Map(); // names on their way to another chair: id -> {from, at, ms}
+  let glideEnd = 0;
   function advance(now) {
     const before = moving.length;
+    clock = now;
+    if (gliding.size && now >= glideEnd) { gliding.clear(); glideEnd = 0; }
     for (let i = 0; i < moving.length; i++) ready(moving[i], now);
     for (let i = 0; i < moving.length;) if (step(moving[i], now)) i++; else { moving[i] = moving[moving.length - 1]; moving.pop(); }
     if (cam.ms) {
@@ -591,8 +600,12 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   const stacks = new Map(); // "stack:id", "bet:id", "pot:0" -> {list, at, s, kind}
   let last = null, seats = new Map();
 
+  // Chairs are given out between hands. Whoever leaves during one leaves an empty chair; whoever comes gets one at the next deal.
+  let chairs = { hand: null, you: null, list: [] };
   function seatsOf(view, you) {
-    const all = [...view.players].sort((a, b) => a.spot - b.spot), i = all.findIndex((p) => p.id === you), map = new Map();
+    const here = (list) => list.some((p) => p.id === you);
+    if (chairs.hand !== view.hand || chairs.you !== you || view.phase === "wait" || (here(view.players) && !here(chairs.list))) chairs = { hand: view.hand, you, list: view.players.map(({ id, spot }) => ({ id, spot })).sort((a, b) => a.spot - b.spot) };
+    const all = chairs.list, i = all.findIndex((p) => p.id === you), map = new Map();
     if (i >= 0) map.set(you, L.me);
     const rest = i >= 0 ? [...all.slice(i + 1), ...all.slice(0, i)] : all;
     if (rest.length > 7) map.set(rest.shift().id, L.me); // eight players and a watcher
@@ -620,7 +633,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     list.forEach((c, i) => {
       let ox, oz;
       if (kind === "pot") {
-        const all = at.tight ? beside : L.kind === "tall" || L.kind === "squat" ? lean : crowd, places = at.tight ? TIGHT : HEAP, [k, up] = all[i % all.length]; j = up + Math.floor(i / all.length) * (at.tight ? TALL : HIGH)[k];
+        const all = at.tight ? beside : L.kind === "tall" || L.kind === "squat" || L.snug ? lean : crowd, places = at.tight ? TIGHT : HEAP, [k, up] = all[i % all.length]; j = up + Math.floor(i / all.length) * (at.tight ? TALL : HIGH)[k];
         ox = places[k][0] * 1.04 + jitter(k, 3) * 0.06; oz = places[k][1] * 1.04 + jitter(k, 5) * 0.06;
       } else {
         if (single) { if (!i) { col = 0; j = 0; } else j++; }
@@ -636,11 +649,11 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       if (when) { if (Math.abs(c.rest.x - to.x) + Math.abs(c.rest.y - to.y) + Math.abs(c.rest.z - to.z) > 0.0005) go(c, to, { at: when, ms: SET, ease: soft }); return; }
       const end = c.legs[c.legs.length - 1];
       if (end) retarget(c, to);
-      else if (Math.abs(c.x - to.x) + Math.abs(c.y - to.y) + Math.abs(c.z - to.z) + Math.abs(c.s - to.s) > 0.0005) go(c, { ...to }, shift ? { at: shift + 160, ms: 480 } : { ms: 260 });
+      else if (Math.abs(c.x - to.x) + Math.abs(c.y - to.y) + Math.abs(c.z - to.z) + Math.abs(c.s - to.s) > 0.0005) go(c, { ...to }, shift ? { at: shift + 160, ms: TIMES.next.along, ease: soft } : { ms: 260 });
     });
   }
   /** Chips go round your own cards, not over them. */
-  const way = (mine) => ({ via: mine ? { x: L.me.stack.x, z: L.me.bet.z } : null });
+  const way = (mine) => ({ via: mine ? { x: L.me.stack.x + (L.kind === "squat" ? 0.3 : 0), z: L.me.bet.z } : null });
   function pile(key, kind, at, s, dir = 1) {
     let st = stacks.get(key);
     if (!st) stacks.set(key, st = { key, kind, list: [], at, s, dir });
@@ -696,7 +709,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     return end;
   }
   function recolour(st) {
-    const n = sum(st.list), least = st.kind === "stack" ? Math.min(26, Math.max(13, st.list.length)) : 24;
+    const n = sum(st.list), least = st.kind === "stack" ? 13 : 24;
     for (const c of st.list) kit.dropChip(c);
     st.list = [];
     mint(rich(n, least), st.at.x, 0, st.at.z, st.s, st.list);
@@ -704,22 +717,23 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   }
   /** A player changes the chips of a stack: the old ones go over the rail, the others come back. */
   function exchange(st) {
-    const seat = seats.get(st.key.slice(6)), n = sum(st.list), least = Math.min(26, Math.max(13, st.list.length)), list = [];
+    const seat = seats.get(st.key.slice(6)), n = sum(st.list), list = [];
     if (!seat || still) return recolour(st);
-    leaveTable(st.list, st.at, seat, time());
+    leaveTable(st.list, st.at, time());
     st.list = [];
-    const from = outside(seat);
+    const from = outside(st.at), least = 13;
     mint(rich(n, least), from.x, -1.6, from.z, st.s, list);
     carry(list, st, { at: time() + 260, ms: 760, ease: soft, rail: -1 });
   }
   /** When a player's cards have come to rest: chips wait for that before they are taken away. */
   function cleared(id) { let end = time(); for (const k of [0, 1]) { const c = cards.get(`p:${id}:${k}`); if (c) end = Math.max(end, endOf(c)); } return end; }
-  function leaveTable(list, at, seat, when) {
-    const to = seat ? outside(seat) : { x: 0, z: -L.B - 1.6 };
+  function leaveTable(list, at, when) {
+    const to = outside(at);
     for (const c of list) go(c, { x: to.x + c.x - at.x, y: -1.6, z: to.z + c.z - at.z, r: c.r, s: c.s }, { at: when, ms: 760, ease: soft, rail: 1, done: kit.dropChip });
   }
+  const MOST = 120;
   /** Once all is still, a stack that has grown far too tall is changed for bigger chips. */
-  function tidy() { for (const st of stacks.values()) if (st.kind === "stack" ? st.list.length > 64 : st.list.length > 110) { if (st.kind === "stack") exchange(st); else recolour(st); poke(); } }
+  function tidy() { for (const st of stacks.values()) if (st.kind === "stack" && st.list.length > 64) { exchange(st); poke(); } }
 
   const potSpots = (n) => { // the main pot, and side pots beside it
     const p = L.pot, w = p.wide;
@@ -777,20 +791,40 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     return live > 1 && free < 2 && open > 1 && view.phase !== "pay" && view.phase !== "deal";
   };
 
+  const facts = (v) => JSON.stringify([v.hand, v.phase, v.board, v.pots.map((p) => p.amount), !!v.results, v.button, v.buttonSpot, v.players.map((p) => [p.id, p.spot, p.bet, p.total, p.chips, p.state, p.cards, p.shown])]);
+  const moveOf = (v) => JSON.stringify([v.hand, v.phase, v.board.length, v.players.map((p) => p.total)]);
+  /** The next street or a new hand is here while the board is still far from laid, or anything is far behind.
+   * Less than that is caught up with: things wait for each other and come a little later, in the right order. */
+  function tooLate(prev, view) {
+    const now = time();
+    let far = 0, board = 0;
+    for (const o of moving) far = Math.max(far, endOf(o) - now);
+    for (const [k, c] of cards) if (k[0] === "b") board = Math.max(board, endOf(c) - now);
+    return (far > CATCH && moveOf(prev) !== moveOf(view)) || (board > 1400 && (view.hand !== prev.hand || view.board.length > prev.board.length));
+  }
+
   function sync(view, you) {
     if (!L) { last = { view, you }; return; }
     const prev = last?.view, jump = !prev || last.you !== you || document.hidden || calm.matches || !follows(prev, view);
+    if (!jump && facts(prev) !== facts(view)) {
+      if (!drawn || tooLate(prev, view)) { finish(); cuts++; }
+      drawn = false;
+    }
     last = { view, you };
     const sat = seats;
     seats = seatsOf(view, you);
-    // Somebody left or sat down and the others move along: once the hand that left is cleared away.
+    // A chair more or less since the last hand: the others move along, once that hand is gathered in.
     shift = 0;
     moved.clear();
-    for (const [id, seat] of seats) if (sat.has(id) && sat.get(id) !== seat) moved.add(id), shift = time() + (prev && prev.players.some((p) => !seats.has(p.id)) ? TIMES.fold.slide + 300 : 0);
-    if (shift && !jump) {
-      if (prev && view.board.length > prev.board.length) shift += 2700;
+    if (!jump) for (const [id, seat] of seats) if (sat.has(id) && sat.get(id) !== seat) moved.add(id);
+    if (moved.size) {
+      shift = time() + (cards.size ? TIMES.next.flip + TIMES.next.gather + TIMES.next.far * 3 : 0);
       for (const o of moving) if (o.g) shift = Math.max(shift, endOf(o));
+      glideEnd = shift + TIMES.next.along + 160;
+      for (const id of moved) gliding.set(id, sat.get(id));
     }
+    if (prev?.hand !== view.hand) told.clear();
+    for (const p of view.players) if (!p.bet) told.delete(p.id);
     if (jump) { still = true; advance(Infinity); still = true; } // coming to rest may have laid the table out anew
     const now = time(), fresh = !prev || prev.hand !== view.hand;
     const paying = !!view.results && !prev?.results && !jump, settled = moveChips(view, prev, now, fresh, jump, paying);
@@ -827,9 +861,16 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     for (const st of stacks.values()) if (!want.has(st)) want.set(st, 0);
 
     // Between hands a player with a few big chips changes them for a proper stack, and one with too many small ones for bigger.
-    if (fresh) for (const st of stacks.values()) if (st.kind === "stack" && st.list.length && (st.list.length < 8 || st.list.length > 34) && !st.list.some((c) => c.legs.length) && !jump) exchange(st);
+    // All together they never hold more than one pot can take in, so nothing is changed while it lies there.
+    if (fresh && !jump) {
+      const own = [...stacks.values()].filter((st) => st.kind === "stack" && st.list.length && !st.list.some((c) => c.legs.length)).sort((a, b) => b.list.length - a.list.length);
+      let all = 0;
+      for (const st of own) all += st.list.length;
+      for (const st of own) if (st.list.length < 8 || st.list.length > 34 || (all > MOST && st.list.length > 14)) { all -= st.list.length; exchange(st); all += st.list.length; }
+    }
     // What was still waiting to be paid when the next hand began goes now.
-    if (fresh) for (const o of moving) if (o.v && o.legs.length && !o.legs[0].on && o.legs[0].at > now) { const d = o.legs[0].at - now; for (const g of o.legs) g.at -= d; }
+    const cleaned = fresh || (prev && view.board.length < prev.board.length);
+    if (cleaned) for (const o of moving) if (o.v && o.legs.length && !o.legs[0].on && o.legs[0].at > now) { const d = o.legs[0].at - now; for (const g of o.legs) g.at -= d; }
     if (jump) {
       for (const [st, n] of want) {
         for (const c of st.list) kit.dropChip(c);
@@ -841,7 +882,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     }
     let pushed = now;
     chipsDown = now;
-    if (fresh) for (const st of stacks.values()) for (const c of st.list) chipsDown = Math.max(chipsDown, endOf(c) - 120);
+    if (cleaned) for (const st of stacks.values()) for (const c of st.list) chipsDown = Math.max(chipsDown, endOf(c) - 120);
     betBy = 0;
     let dealt = now, open = now; // when the board lies, and when every card lies
     for (const [k, c] of cards) { open = Math.max(open, endOf(c)); if (k[0] === "b") dealt = Math.max(dealt, endOf(c)); }
@@ -860,7 +901,11 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       const extra = a && old ? sum(a.list) - (p.total - (old.total - old.bet)) : 0;
       if (extra > 0 && p.total) carry(take(a, extra), b, { at: pushed + 120, ms: TIMES.bet.returned, ease: soft, ...way(seats.get(p.id) === L.me) });
     }
-    if (!fresh) for (const p of prev.players) if (p.cards && p.state !== "folded" && (view.players.find((q) => q.id === p.id)?.state ?? "folded") === "folded") pushed = Math.max(pushed, Math.min(now + LAG, cleared(p.id)) + (p.id === last.you ? TIMES.fold.turn : 0) + TIMES.fold.slide * 0.9);
+    // Hands on their way to the muck, now or already, get there first.
+    let muck = 0;
+    for (const [k, c] of cards) if (k[0] === "m") muck = Math.max(muck, endOf(c));
+    if (!fresh) for (const p of prev.players) if (p.cards && p.state !== "folded" && (view.players.find((q) => q.id === p.id)?.state ?? "folded") === "folded") muck = Math.max(cleared(p.id), betBy, muck - TIMES.fold.slide + 240) + (p.id === last.you ? TIMES.fold.turn : 0) + TIMES.fold.slide;
+    pushed = Math.max(pushed, muck - 60);
     if (payday) payOut(view, pushed, Math.min(open, now + LAG));
     // 3. Whatever a pile has too much of goes to the piles that are short: bets into the pot, pots to the winners.
     let settled = now;
@@ -881,17 +926,16 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       }
       // Chips from off the table: somebody sat down or bought more.
       if (to[1] > 0) {
-        const seat = seats.get(st.key.slice(st.key.indexOf(":") + 1)), list = [], from = seat ? outside(seat) : { x: L.pot.x, z: L.pot.z };
+        const seat = seats.get(st.key.slice(st.key.indexOf(":") + 1)), list = [], from = seat ? outside(st.at) : { x: L.pot.x, z: L.pot.z };
         mint(st.list.length ? chipsFor(to[1]) : rich(to[1]), from.x, -1.6, from.z, st.s, list);
         carry(list, st, { at: now, ms: 760, ease: soft, rail: seat ? -1 : 0 });
       }
     }
     for (const [st, n] of over) if (n > 0) { // and off it again
-      const at = st.at, side = Math.abs(at.x) / L.A > Math.abs(at.z) / L.B;
-      leaveTable(take(st, n), at, { cards: side ? { x: at.x, z: 0 } : { x: 0, z: at.z || 1 }, stack: at }, cleared(st.key.slice(st.key.indexOf(":") + 1)) + TIMES.fold.slide);
+      leaveTable(take(st, n), st.at, cleared(st.key.slice(st.key.indexOf(":") + 1)) + TIMES.fold.slide);
     }
     for (const [st] of want) { arrange(st); if (!st.list.length) stacks.delete(st.key); }
-    for (const st of stacks.values()) if (st.kind === "pot") for (const c of st.list) settled = Math.max(settled, Math.min(now + 1500, endOf(c)));
+    if (view.phase !== "pay" && !fresh) for (const o of moving) if (o.v) settled = Math.max(settled, Math.min(now + LAG, endOf(o)));
     return settled;
   }
 
@@ -924,13 +968,11 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       });
     });
   }
-  /** Divides a pile so that all shares look alike: a chip that would be left over is changed first, then each goes to whoever is owed the most. */
+  /** Divides a pile so that the shares look alike: the biggest chip that would be left over is changed, then each goes to whoever is owed the most. */
   function cut(from, owed) {
-    const shares = owed.map(() => []), left = owed.slice(), buried = (c) => from.list.some((q) => q !== c && q.rest.y > c.rest.y && Math.hypot(q.rest.x - c.rest.x, q.rest.z - c.rest.z) < 0.1);
-    for (const v of VALUES) if (SMALLER[v]) {
-      const same = from.list.filter((c) => c.v === v), odd = same.length % owed.length, [small, n] = SMALLER[v];
-      if (odd) for (const c of same.sort((a, b) => buried(a) - buried(b)).slice(0, odd)) { from.list.splice(from.list.indexOf(c), 1, ...change(c, Array(n).fill(small))); kit.dropChip(c); }
-    }
+    const shares = owed.map(() => []), left = owed.slice(), high = (c) => c.rest.y;
+    const v = VALUES.find((v) => SMALLER[v] && from.list.filter((c) => c.v === v).length % owed.length);
+    if (v) { const c = from.list.filter((q) => q.v === v).sort((a, b) => high(b) - high(a))[0], [small, n] = SMALLER[v]; from.list.splice(from.list.indexOf(c), 1, ...change(c, Array(n).fill(small))); kit.dropChip(c); }
     for (const c of [...from.list].sort((a, b) => b.v - a.v)) {
       const k = left.indexOf(Math.max(...left));
       if (left[k] >= c.v) { shares[k].push(c); left[k] -= c.v; from.list.splice(from.list.indexOf(c), 1); }
@@ -977,7 +1019,24 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     return best;
   }
   const spread = (n) => { const at = potSpots(n); for (let i = 0; i < n; i++) { const st = stacks.get("pot:" + i); if (st) pile(st.key, "pot", at[i], at[i].s); } };
-  const outside = (seat) => { const side = seat !== L.me && Math.abs(seat.cards.x) / L.A > Math.abs(seat.cards.z) / L.B; return side ? { x: Math.sign(seat.cards.x) * (L.A + 1.6), z: seat.stack.z } : { x: seat.stack.x, z: Math.sign(seat.cards.z) * (L.B + 1.6) }; };
+  /** Where chips for this spot come over the rail, or leave: the nearest way that crosses no cards and no other chips. */
+  function outside(at) {
+    let best = null, least = 1e9;
+    for (let k = 0; k < 48; k++) {
+      const a = k / 48 * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
+      let far = 0.2;
+      while (((Math.abs((at.x + dx * far) / L.A) ** L.n + Math.abs((at.z + dz * far) / L.B) ** L.n) ** (1 / L.n)) < 1) far += 0.1;
+      let cost = far * 0.5;
+      for (let d = 0.3; d < far + 0.5; d += 0.12) {
+        const x = at.x + dx * d, z = at.z + dz * d;
+        for (const c of cards.values()) { const q = c.rest; if (apart(x - q.x, z - q.z, box2(q.r, q.s, W, H) + 0.3, box2(q.r, q.s, H, W) + 0.3) === 0) cost += 1; }
+        for (const st of stacks.values()) if (st.at !== at && st.list.length && Math.hypot(x - st.at.x, z - st.at.z) < 0.7) cost += 0.6;
+        for (const o of discs) if (o.m.visible && Math.hypot(x - o.x, z - o.z) < 0.45) cost += 0.3;
+      }
+      if (cost < least) { least = cost; best = { x: at.x + dx * (far + 1.7), z: at.z + dz * (far + 1.7) }; }
+    }
+    return best;
+  }
 
   // ---- cards ----
   const { pitch: PITCH, gap: GAP } = TIMES.deal;
@@ -1123,7 +1182,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
 
   // ---- the button and the all-in plates ----
   function moveDiscs(view, now, jump) {
-    const spot = buttonAt(view), seat = seats.get(view.players.find((p) => p.spot === spot)?.id);
+    const spot = buttonAt(view), seat = seats.get(chairs.list.find((p) => p.spot === spot)?.id);
     if (!seat || !view.hand) { // whoever had it has left: it goes back to the house
       if (jump || !button.m.visible) { button.legs.length = 0; button.m.visible = false; } else if (button.rest.y > 0) go(button, { x: L.muck.x, y: -1.6, z: -L.B - 1.6, r: 1.45, s: button.rest.s }, { at: now, ms: 900, ease: soft, rail: 1, done: () => { button.m.visible = false; } });
     }
@@ -1140,8 +1199,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       live.add(p.id);
       const to = { x: at.stack.x + at.dir * 0.12, y: 0.028, z: at.stack.z, r: Math.PI / 2 + jitter(p.spot, 3) * 0.12, s: (at === L.me ? L.mine : L.other) * 1.15 };
       let o = plates.get(p.id);
-      if (!o) { plates.set(p.id, o = discs.find((d) => d.free) ?? newPlate()); o.free = false; if (jump) put(o, to); else { const e = outside(at); put(o, { ...to, x: e.x, y: -1.6, z: e.z }); o.m.visible = false; go(o, to, { at: now + TIMES.allIn.plateWait, ms: TIMES.allIn.plate, ease: soft, rail: -1, end: "clay" }); } }
-      else if (Math.abs(o.rest.x - to.x) + Math.abs(o.rest.z - to.z) > 0.001) { if (jump) put(o, to); else go(o, to, { at: shift ? shift + 160 : now, ms: 480 }); }
+      if (!o) { plates.set(p.id, o = discs.find((d) => d.free) ?? newPlate()); o.free = false; if (jump) put(o, to); else { const e = outside(at.stack); put(o, { ...to, x: e.x, y: -1.6, z: e.z }); o.m.visible = false; go(o, to, { at: now + TIMES.allIn.plateWait, ms: TIMES.allIn.plate, ease: soft, rail: -1, end: "clay" }); } }
+      else if (Math.abs(o.rest.x - to.x) + Math.abs(o.rest.z - to.z) > 0.001) { if (jump) put(o, to); else go(o, to, { at: shift ? shift + 160 : now, ms: TIMES.next.along, ease: soft }); }
     }
     for (const [pid, o] of plates) if (!live.has(pid)) {
       plates.delete(pid);
@@ -1155,8 +1214,14 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   // ---- for the page ----
   function box(x, z, w, h) { const a = project(x - w / 2, 0, z - h / 2), b = project(x + w / 2, 0, z + h / 2); return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y }; }
   function where(id) {
-    const seat = seats.get(id);
+    const seat = seats.get(id), from = gliding.get(id);
     if (!L || !seat) return null;
+    const at = standing(id, seat), u = from ? soft(clamp((clock - glideEnd + TIMES.next.along) / TIMES.next.along)) : 1;
+    if (u === 1) return at;
+    const was = standing(id, from);
+    return { ...at, x: mix(was.x, at.x, u), y: mix(was.y, at.y, u), moving: true }; // the name goes with the chips
+  }
+  function standing(id, seat) {
     const p = last?.view.players.find((q) => q.id === id), up = p && known(p) && holds(p), mine = seat === L.me;
     const small = box(seat.cards.x, seat.cards.z, halfWide(seat.cards.s, mine ? seat.fan : FAN) * 2, H * seat.cards.s), large = mine ? small : box(seat.shown.x, seat.shown.z, halfWide(seat.shown.s, seat.fan) * 2, H * seat.shown.s);
     let x = small.x + small.w / 2, y = small.y + small.h / 2;
@@ -1165,20 +1230,28 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     else x = seat.edge === "right" ? Math.max(small.x + small.w, large.x + large.w) + 46 : Math.min(small.x, large.x) - 46;
     return { x, y, edge: seat.edge, cards: up ? large : small };
   }
+  // An amount is named once chips lie there.
+  const told = new Set(), lies = (st) => { for (const c of st?.list ?? []) { const g = c.legs[c.legs.length - 1]; if (!g || (g.on && clock > g.at + g.ms * 0.6)) return true; } return false; };
   function whereBet(id) { const seat = seats.get(id); if (!L || !seat) return null; const s = seat === L.me ? L.mine : L.other;
     // Beside the chips: towards the middle, or on a wide or small table towards the player, where it can cover neither the board nor a stack.
     const dir = (seat.edge === "right" ? -1 : 1) * ((L.kind === "wide" || L.kind === "squat") && seat.edge !== "top" && seat !== L.me ? -1 : 1);
     let wide = 0;
+    if (stacks.get("bet:" + id)?.list.length && !told.has(id)) { if (lies(stacks.get("bet:" + id))) told.add(id); else return null; }
     for (const c of stacks.get("bet:" + id)?.list ?? []) wide = Math.max(wide, (c.rest.x - seat.bet.x) * dir);
     const at = project(seat.bet.x + (wide + CHIP_R * s) * dir, 0, seat.bet.z);
     at.x += dir * 18;
     return at;
   }
   function whereBoard() { if (!L) return null; const b = box(L.board.x, L.board.z, L.board.gap * 4 + W * L.board.s, H * L.board.s); return { x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h }; }
-  function wherePot(i = 0) { if (!L) return null; const s = potSpots(last?.view.pots.length || 1)[i]; return s ? project(s.x, 0, s.z + DIA * 1.5 * s.s + 0.1) : null; }
+  function wherePot(i = 0) {
+    if (!L) return null;
+    if (stacks.size && !told.has(i)) { let any = last.view.pots.length > 1 && lies(stacks.get("pot:" + i)); if (last.view.pots.length < 2) for (const st of stacks.values()) if (st.kind !== "stack" && lies(st)) any = true; if (any) told.add(i); else return null; }
+    const s = potSpots(last?.view.pots.length || 1)[i]; return s ? project(s.x, 0, s.z + DIA * 1.5 * s.s + 0.1) : null;
+  }
   /** The middle and size of a player's cards. */
   function whereCards(id) { const c = where(id)?.cards; return c ? { x: c.x + c.w / 2, y: c.y + c.h / 2, w: c.w, h: c.h } : null; }
   function landed(id) {
+    if (!moving.length) return true;
     if (!id) { for (const o of moving) if (o.g) return false; return true; }
     for (const c of cards.values()) if (c.id === id) return c.g.visible && c.flip < 0.2 && c.rest?.flip === 0;
     return false;
@@ -1223,5 +1296,5 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     moving.length = 0; cards.clear(); stacks.clear();
   }
 
-  return { sync, resize, where, whereCards, whereBet, whereBoard, wherePot, landed, finish, dispose, audit, pieces, sums: () => Object.fromEntries([...stacks].map(([k, st]) => [k, sum(st.list)])), tall: () => L?.kind === "tall" || L?.kind === "squat", idle: () => !moving.length && !cam.ms, stats: () => renderer.info.render, project };
+  return { sync, resize, where, whereCards, whereBet, whereBoard, wherePot, landed, finish, dispose, audit, pieces, sums: () => Object.fromEntries([...stacks].map(([k, st]) => [k, sum(st.list)])), tall: () => L?.kind === "tall" || L?.kind === "squat", idle: () => !moving.length && !cam.ms && !glideEnd, cuts: () => cuts, stats: () => renderer.info.render, project };
 }
