@@ -2,7 +2,7 @@
 import { setup } from "./ui-kit.mjs";
 const k = await setup();
 const p = await (await k.browser.newContext({ viewport: { width: 1200, height: 630 }, reducedMotion: "reduce" })).newPage();
-await p.goto(k.base); await p.evaluate(() => document.fonts.ready);
+await p.goto(k.base + "/bluff"); await p.evaluate(() => document.fonts.ready);
 await p.addStyleTag({ url: "/style.css" });
 await p.evaluate(() => {
   const s = document.querySelector(".sample"), h = document.querySelector("h1"), home = document.querySelector(".home");

@@ -16,7 +16,7 @@ async function open(size, phone) {
 const btn = (p, name) => p.getByRole("button", { name });
 const host = await open({ width: 1440, height: 900 }, false);
 const guest = await open({ width: 375, height: 812 }, true);
-await host.goto(base);
+await host.goto(base + "/bluff");
 await btn(host, "Create a table").click();
 await host.waitForURL(/\/r\//);
 const url = host.url();

@@ -6,7 +6,7 @@ const mk = async (w, h) => (await b.newContext({ viewport: { width: w, height: h
 let bad = 0;
 const check = (name, ok, more = "") => { if (!ok) bad++; console.log(ok ? "ok " : "BAD", name, more); };
 const [a, c] = [await mk(375, 667), await mk(812, 375)];
-await a.goto(base); await a.getByRole("button", { name: "Create a table" }).tap(); await a.waitForURL(/\/r\//); await c.goto(a.url());
+await a.goto(base + "/bluff"); await a.getByRole("button", { name: "Create a table" }).tap(); await a.waitForURL(/\/r\//); await c.goto(a.url());
 for (const [p, n] of [[a, "Riya"], [c, "Dev"]]) { await p.locator(".join input").fill(n); await p.locator(".join button").tap(); await p.locator(".players li b", { hasText: n }).waitFor(); }
 await a.evaluate(() => { for (const s of [".setting input[name=window][value='0']", ".setting input[name=end][value='first']"]) document.querySelector(s).click(); });
 await a.waitForTimeout(700);
