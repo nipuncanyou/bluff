@@ -29,6 +29,7 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }
+html:has(.play) { overflow: hidden; } /* the table shakes; the page must not grow a scrollbar */
 body {
   background: var(--page);
   color: var(--fg);

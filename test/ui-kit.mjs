@@ -128,7 +128,7 @@ export const audit = (page, play) => page.evaluate((play) => {
     for (const c of document.querySelectorAll(".hand .card")) { const r = c.getBoundingClientRect(); if (r.left < hb.left - 1 || r.right > hb.right + 1) { bad.push("hand card cut at the side"); break; } }
     const t = box(".table");
     for (const [n, b] of seats) if (b.bottom > t.bottom + 1 || b.top < t.top - 1) bad.push(n + " outside the table");
-    for (const e of document.querySelectorAll(".claim strong, .call strong, .verdict, .status strong, .btn")) if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth) bad.push(name(e) + " text cut");
+    for (const e of document.querySelectorAll(".claim strong, .call strong, .verdict, .status strong, .btn")) if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth) bad.push(`${name(e)} text cut: ${e.textContent}`);
     for (const e of document.querySelectorAll(".reveal")) if (e.scrollHeight > e.clientHeight + 1) bad.push("reveal overflows");
   }
   return [...new Set(bad)];

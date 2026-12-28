@@ -39,7 +39,12 @@ async function drive(p, name, tally, until) {
         const play = p.locator(".pair .solid:enabled");
         if (await play.count()) { await play.click({ timeout: 700 }); tally.play++; }
       }
+      // Cards in flight and a shaking table are allowed off their marks: measure at rest.
+      const rest = () => p.evaluate(() => !document.querySelector(".moment, [data-fly]") && !document.getAnimations().some((a) => a.playState === "running" && Number.isFinite(a.effect.getComputedTiming().endTime)));
+      if (!await rest()) { await p.waitForTimeout(80); continue; }
+      tally.measured = (tally.measured || 0) + 1;
       const bad = await audit(p, await p.locator(".play").count() > 0);
+      if (!await rest()) continue;
       const real = await p.locator(".play").count() ? bad : [];
       for (const b of real) if (!tally.bad.includes(b)) { tally.bad.push(b); await shot(p, `fault-${name}-${tally.bad.length}`); }
     } catch (e) { if (!/Timeout|detached|not attached/.test(e.message)) throw e; tally.missed++; }
