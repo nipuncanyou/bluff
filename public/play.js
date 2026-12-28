@@ -103,6 +103,9 @@ function centre(g) {
 
 function reveal(r) {
   const n = r.cards.length;
+  // Cards that were what the player said turn first, so it is open until the last one.
+  const honest = (c) => rankOf(c) === r.rank;
+  const order = [...r.cards.filter(honest), ...r.cards.filter((c) => !honest(c))];
   const mine = r.takerId === S.youId;
   const said = `${nameOf(r.callerId)} ${verb(r.callerId, "call", "calls")}`;
   return h("div", { class: "reveal" + (r.bluff ? " lie" : "") + (n > 6 ? " many" : ""), key: "reveal", style: { "--d": `${verdictAt(n)}ms` } },
@@ -110,7 +113,11 @@ function reveal(r) {
       h("div", { class: "word" },
         h("span", { class: "calls", "aria-hidden": "true", style: { "--n": said.length } }, said),
         h("strong", { class: "verdict" }, r.bluff ? "Bluff" : "True")),
-      h("div", { class: "shown", style: { "--k": n } }, r.cards.map((c, i) => turned(c, turnAt(i, n)))),
+      h("div", { class: "shown", style: { "--k": n } }, order.map((c, i) => {
+        const t = turned(c, turnAt(i, n));
+        t.props.class += honest(c) ? " honest" : " fake";
+        return t;
+      })),
       h("div", { class: "why" },
         h("p", null, `${nameOf(r.playerId)} said ${claim(n, r.rank)}. ${nameOf(r.callerId)} called.`),
         h("p", { class: "takes" }, mine ? `${cards(r.taken)} ${r.taken === 1 ? "goes" : "go"} into your hand` : `${nameOf(r.takerId)} takes ${cards(r.taken)}`))));

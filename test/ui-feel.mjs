@@ -14,8 +14,10 @@ const [a, c] = [await mk(375, 812, true), await mk(1440, 900, false)];
 await a.goto(`http://localhost:${app.port}`); await a.waitForTimeout(2300); await a.screenshot({ path: "test/shots/fx-home.png" });
 await a.getByRole("button", { name: "Create a table" }).click(); await a.waitForURL(/\/r\//); await c.goto(a.url());
 for (const [p, n] of [[a, "Riya"], [c, "Dev"]]) { await p.locator(".join input").fill(n); await p.locator(".join button").click(); await p.locator(".players li b", { hasText: n }).waitFor(); }
+await a.evaluate(() => { const f = Element.prototype.animate; window.tossed = 0; Element.prototype.animate = function (...x) { if (this.matches(".hand .card")) window.tossed++; return f.apply(this, x); }; });
 await a.getByRole("button", { name: "Start game" }).click();
 await a.locator(".hand button").first().waitFor(); await a.waitForTimeout(350); await a.screenshot({ path: "test/shots/fx-deal.png" }); await a.waitForTimeout(1600);
+check("the first deal moves my own cards", await a.evaluate(() => window.tossed >= document.querySelectorAll(".hand .card").length));
 check("hand clips again after the deal", await a.locator(".hand[data-fly]").count() === 0);
 const lead = (await a.locator(".status.mine").count()) ? a : c, other = lead === a ? c : a;
 const on = (p) => p.locator(".hand .card.on").count();
@@ -47,5 +49,6 @@ for (const s of shots) { await lead.waitForTimeout(Math.max(0, s - t)); t = s; a
 await lead.waitForTimeout(900);
 check("card is back and marked", await lead.locator(".hand button").count() === had + 1 && await lead.locator(".hand .got").count() === 1);
 check("no stray flying cards", await lead.locator(".loose").count() === 0 && await other.locator(".loose").count() === 0);
+check("no covers left on cards", await lead.locator(".skin, .hop").count() === 0 && await other.locator(".skin, .hop").count() === 0);
 check("no errors", !errs.length, errs.join("\n"));
 await b.close(); await app.close(); process.exit(bad ? 1 : 0);
