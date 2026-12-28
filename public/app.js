@@ -28,6 +28,7 @@ let opener = null;
 
 function homeView() {
   return h("main", { class: "home", key: "home" },
+    h("a", { class: "games", href: "/" }, "All games"),
     h("h1", { "aria-label": "Bluff" }, [..."BLUFF"].map((c, i) => h("span", { key: i, "aria-hidden": "true", style: { "--i": i } }, c))),
     h("div", { class: "sample", "aria-hidden": "true", onclick: act.again },
       h("p", null, "\u201C3 Kings\u201D"),

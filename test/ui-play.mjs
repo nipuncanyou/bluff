@@ -55,7 +55,7 @@ async function drive(p, name, tally, until) {
 try {
   const a = await person({ width: 1440, height: 900 }, false);
   const b = await person({ width: 375, height: 812 }, true);
-  await a.goto(base);
+  await a.goto(base + "/bluff");
   await a.getByRole("button", { name: "Create a table" }).click();
   await a.waitForURL(/\/r\//);
   await sit(a, "Aarav");

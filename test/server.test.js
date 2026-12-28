@@ -504,7 +504,7 @@ test("http: pages, headers, bad paths and bad bodies", async () => {
   const app = await boot();
   const health = await fetch(`${app.url}/healthz`);
   assert.equal(health.status, 200);
-  for (const p of ["/", "/r/abcdefgh"]) {
+  for (const p of ["/", "/bluff", "/r/abcdefgh", "/blackjack", "/b/abcdefgh"]) {
     const res = await fetch(app.url + p);
     assert.equal(res.status, 200);
     assert.match(res.headers.get("content-type"), /text\/html/);
@@ -525,6 +525,26 @@ test("http: pages, headers, bad paths and bad bodies", async () => {
   assert.equal((await post("{}", { Origin: "https://evil.example" })).status, 403);
   assert.equal((await fetch(`${app.url}/api/rooms`)).status, 405);
   assert.equal((await fetch(app.url, { method: "DELETE" })).status, 405);
+});
+
+test("http: the home page, each game's own page, and which game a table code belongs to", async () => {
+  const app = await boot();
+  const page = async (p) => (await fetch(app.url + p)).text();
+  assert.match(await page("/"), /<title>Card table<\/title>/);
+  assert.match(await page("/"), /\/home\/home\.js/);
+  assert.match(await page("/bluff"), /<title>Bluff<\/title>/);
+  assert.equal(await page("/bluff/"), await page("/r/abcdefgh"));
+  assert.match(await page("/blackjack"), /<title>Blackjack<\/title>/);
+  assert.ok(!(await page("/")).includes("joker"), "the Bluff joke stays on Bluff's own page");
+  const make = async (body) => (await (await fetch(`${app.url}/api/rooms`, { method: "POST", body })).json()).id;
+  const [bluff, blackjack] = [await make("{}"), await make('{"game":"blackjack"}')];
+  const look = (id, init) => fetch(`${app.url}/api/rooms/${id}`, init);
+  assert.deepEqual(await (await look(bluff)).json(), { game: "bluff" });
+  assert.deepEqual(await (await look(blackjack)).json(), { game: "blackjack" });
+  assert.equal((await look("zzzzzzzz")).status, 404);
+  assert.match((await look("zzzzzzzz")).headers.get("content-type"), /json/);
+  assert.equal((await look(bluff, { method: "POST" })).status, 405);
+  for (const bad of ["ABCDEFGH", "abc", "abcdefgh1", "abcdefgl", `${bluff}/`, `${bluff}/x`]) assert.equal((await look(bad)).status, 404, bad);
 });
 
 test("websocket origin must match the host, also behind a proxy", async () => {

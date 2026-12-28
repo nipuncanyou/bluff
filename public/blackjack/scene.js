@@ -7,6 +7,7 @@ const W = 0.66, H = 0.92, THIN = 0.012; // a card
 const CHIP_R = 0.24, CHIP_H = 0.062;
 const INK = "#14110F", WHITE = "#FFFFFF", RED = "#C4161C", FELT = "#0F4A36", PRINT = "#0C3F2E";
 export const CHIPS = [[500, "#1F7A4D", WHITE], [100, INK, WHITE], [50, RED, WHITE], [10, WHITE, INK], [5, "#8C9390", WHITE]];
+export const BIG_CHIPS = [[5000, "#6B3F26", WHITE], [1000, "#DDB321", INK]]; // for bets past the usual chips
 export const SUITS = {
   S: "M12 1.8C16.4 7 22 10.2 22 14.6c0 2.7-2 4.5-4.3 4.5-1.9 0-3.5-1-4.6-2.7.2 2.7 1 4.5 2.700 5.800H8.200c1.700-1.300 2.500-3.100 2.700-5.800-1.100 1.700-2.700 2.700-4.600 2.700C4 19.100 2 17.300 2 14.600 2 10.200 7.600 7 12 1.800z",
   H: "M12 21.5C5.2 15.8 2 12 2 8.1 2 5 4.3 2.8 7 2.8c2.200 0 4 1.300 5 3.400 1-2.100 2.800-3.400 5-3.400 2.700 0 5 2.200 5 5.300 0 3.900-3.200 7.700-10 13.400z",
@@ -19,10 +20,10 @@ const slide = (t) => 1 - (1 - t) ** 2.4;
 const both = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 const mix = (a, b, t) => a + (b - a) * t;
 
-/** Chips for an amount, biggest first. */
-export function chipsFor(n) {
+/** Chips for an amount, biggest first. Never more than a pile can show. */
+export function chipsFor(n, most = 30) {
   const list = [];
-  for (const [v] of CHIPS) while (n >= v && list.length < 24) { list.push(v); n -= v; }
+  for (const [v] of [...BIG_CHIPS, ...CHIPS]) while (n >= v && list.length < most) { list.push(v); n -= v; }
   return list;
 }
 
@@ -108,63 +109,112 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   const grain = heights(256, 1, (c, w) => { c.fillStyle = "#909090"; c.fillRect(0, 0, w, w); for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(0,0,0,${0.1 + Math.random() * 0.25})`; c.beginPath(); c.arc(Math.random() * w, Math.random() * w, 2 + Math.random() * 4, 0, 7); c.fill(); } });
   grain.repeat.set(36, 3);
 
+  // ---- card faces and the back: drawn once each, at a size that suits the screen ----
+  const SMALL = Math.min(screen.width, screen.height) < 600;
+  const CW = SMALL ? 384 : 512, CH = Math.round(CW * H / W);
+  const PAPER = "#FCFBF8", BACK = "#B31419";
+  const sharp = renderer.capabilities.getMaxAnisotropy();
+  const cardSheet = (draw) => { const t = sheet(CW, CH, draw); t.anisotropy = sharp; return t; };
   const faces = new Map();
   function face(id) {
     const r = id.slice(0, -2), s = id.at(-2), key = r + s;
     if (faces.has(key)) return faces.get(key);
     const paint = (court) => (c, w, h) => {
       cut(c, w, h);
-      c.fillStyle = "#FBFAF6"; c.fillRect(0, 0, w, h);
-      if (court) c.drawImage(court, w * 0.245, h * 0.1, w * 0.51, h * 0.8);
+      c.fillStyle = PAPER; c.fillRect(0, 0, w, h);
+      // Court figures keep their own shape and frame, between the two corner marks.
+      if (court) { const cw = w * 0.61, ch = cw * 262.8 / 166.8; c.drawImage(court, (w - cw) / 2, (h - ch) / 2, cw, ch); }
       c.fillStyle = s === "H" || s === "D" ? RED : INK;
-      if (PIPS[r]) for (const [x, y] of PIPS[r]) pip(c, s, w * (0.37 + 0.26 * x / 100), h * (0.17 + 0.66 * y / 100), w * (r === "A" ? 0.52 : 0.185), y > 50);
+      if (PIPS[r]) for (const [x, y] of PIPS[r]) pip(c, s, w * (0.345 + 0.31 * x / 100), h * (0.175 + 0.65 * y / 100), w * (r === "A" ? 0.46 : 0.205), y > 50);
       for (const turn of [0, 1]) {
         c.save();
         if (turn) { c.translate(w, h); c.rotate(Math.PI); }
-        c.font = font(w * (r === "10" ? 0.25 : 0.29)); c.textAlign = "center"; c.textBaseline = "alphabetic";
-        c.fillText(r, w * 0.145, h * 0.175, w * 0.25);
-        pip(c, s, w * 0.145, h * 0.25, w * 0.17);
+        c.font = font(w * 0.31, 800, r === "10" ? "extra-condensed" : "condensed"); c.textAlign = "center"; c.textBaseline = "alphabetic";
+        c.fillText(r, w * (r === "10" ? 0.124 : 0.116), w * 0.3, w * 0.2);
+        pip(c, s, w * 0.116, w * 0.405, w * 0.15);
         c.restore();
       }
     };
-    const t = sheet(256, 357, paint(null));
+    const t = cardSheet(paint(null));
     faces.set(key, t);
-    if (!PIPS[r]) load(`/cards/${key}.svg`).then((img) => { if (!img) return; const c = t.image.getContext("2d"); paint(img)(c, 256, 357); t.needsUpdate = true; poke(); });
+    if (!PIPS[r]) load(`/cards/${key}.svg`).then((img) => { if (!img || faces.get(key) !== t) return; const c = t.image.getContext("2d"); c.setTransform(1, 0, 0, 1, 0, 0); paint(img)(c, CW, CH); t.needsUpdate = true; poke(); });
     return t;
   }
-  const backArt = await load("/cards/back.svg");
-  const back = sheet(256, 357, (c, w, h) => { cut(c, w, h); c.fillStyle = "#FBFAF6"; c.fillRect(0, 0, w, h); c.fillStyle = "#A81218"; c.fillRect(14, 14, w - 28, h - 28); if (backArt) c.drawImage(backArt, 14, 14, w - 28, h - 28); });
+  /** Faces no card on the table is using are let go, so a long evening does not fill the memory. */
+  function tidyFaces() {
+    if (faces.size < 22) return;
+    const held = new Set();
+    for (const c of cards.values()) if (c.id) held.add(c.id.slice(0, -1));
+    for (const [key, t] of faces) if (!held.has(key)) { t.dispose(); faces.delete(key); }
+  }
+  // The back: a white border, a red field with a diamond lattice, and a small medallion. The same either way up.
+  const back = cardSheet((c, w, h) => {
+    cut(c, w, h);
+    c.fillStyle = PAPER; c.fillRect(0, 0, w, h);
+    const m = w * 0.062, r = w * 0.028, box = (inset, rad) => { c.beginPath(); c.roundRect(inset, inset, w - inset * 2, h - inset * 2, rad); };
+    c.fillStyle = BACK; box(m, r); c.fill();
+    c.save();
+    box(m + w * 0.04, r * 0.5); c.clip();
+    c.strokeStyle = "rgba(255,255,255,.92)"; c.lineWidth = w * 0.0075;
+    const step = w * 0.082;
+    c.beginPath();
+    for (let x = -h; x < w + h; x += step) { c.moveTo(x, 0); c.lineTo(x + h * 0.62, h); c.moveTo(x + h * 0.62, 0); c.lineTo(x, h); }
+    c.stroke();
+    c.restore();
+    c.strokeStyle = PAPER; c.lineWidth = w * 0.011; box(m + w * 0.04, r * 0.5); c.stroke();
+    const gem = (k, fill) => { c.beginPath(); c.moveTo(w / 2, h / 2 - w * 0.31 * k); c.lineTo(w / 2 + w * 0.2 * k, h / 2); c.lineTo(w / 2, h / 2 + w * 0.31 * k); c.lineTo(w / 2 - w * 0.2 * k, h / 2); c.closePath(); c.fillStyle = fill; c.fill(); };
+    gem(1, PAPER); gem(0.86, BACK); gem(0.5, PAPER); gem(0.36, BACK);
+  });
 
-  // ---- cards: two sheets that can bend ----
+  // ---- cards: two sheets and a paper edge, which can bend together ----
+  const DEEP = 0.007, ROUND = W * 0.055;
   const flat = new T.PlaneGeometry(W, H, 12, 1).rotateX(-Math.PI / 2);
-  const under = new T.PlaneGeometry(W, H, 12, 1).rotateX(Math.PI / 2).translate(0, -0.004, 0);
-  function paper(texture) {
-    const m = new T.MeshPhysicalMaterial({ map: texture, roughness: 0.62, bumpMap: linen, bumpScale: 0.25, clearcoat: 0.14, clearcoatRoughness: 0.4, specularIntensity: 0.35, alphaTest: 0.5, alphaToCoverage: true });
-    const bend = { value: 0 };
+  const under = new T.PlaneGeometry(W, H, 12, 1).rotateX(Math.PI / 2).translate(0, -DEEP, 0);
+  const rim = (() => { // the cut edge of the paper, all the way round
+    const ring = [], q = 5, n = 12, corner = (cx, cz, a0) => { for (let i = 0; i <= q; i++) { const a = a0 + i / q * Math.PI / 2; ring.push([cx + Math.cos(a) * ROUND, cz + Math.sin(a) * ROUND, Math.cos(a), Math.sin(a)]); } };
+    const x = W / 2 - ROUND, z = H / 2 - ROUND;
+    corner(x, z, 0);
+    for (let i = 1; i < n; i++) ring.push([x - i / n * x * 2, H / 2, 0, 1]);
+    corner(-x, z, Math.PI / 2); corner(-x, -z, Math.PI);
+    for (let i = 1; i < n; i++) ring.push([-x + i / n * x * 2, -H / 2, 0, -1]);
+    corner(x, -z, Math.PI * 1.5);
+    ring.push(ring[0]);
+    const g = new T.PlaneGeometry(1, 1, ring.length - 1, 1), at = g.attributes.position, nor = g.attributes.normal;
+    ring.forEach(([px, pz, nx, nz], i) => { for (const row of [0, 1]) { const k = row * ring.length + i; at.setXYZ(k, px, row ? -DEEP : 0, pz); nor.setXYZ(k, nx, 0, nz); } });
+    return g;
+  })();
+  const bendable = (m, bend, key) => {
     m.onBeforeCompile = (s) => {
       s.uniforms.bend = bend;
       s.vertexShader = "uniform float bend;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.y += bend * position.x * position.x;");
     };
-    m.customProgramCacheKey = () => "paper";
-    m.userData.bend = bend;
+    m.customProgramCacheKey = () => key;
     return m;
-  }
+  };
+  const paper = (texture, bend) => bendable(new T.MeshPhysicalMaterial({ map: texture, roughness: 0.7, bumpMap: linen, bumpScale: 0.18, clearcoat: 0.05, clearcoatRoughness: 0.5, specularIntensity: 0.22, envMapIntensity: 0.5, emissive: "#FFFFFF", emissiveMap: texture, emissiveIntensity: 0.2, alphaTest: 0.5, alphaToCoverage: true }), bend, "paper");
   function makeCard(id) {
-    const g = new T.Group();
-    const top = new T.Mesh(flat, paper(id ? face(id) : back)), low = new T.Mesh(under, paper(back));
+    const g = new T.Group(), bend = { value: 0 };
+    const top = new T.Mesh(flat, paper(id ? face(id) : back, bend)), low = new T.Mesh(under, paper(back, bend));
+    const edge = new T.Mesh(rim, bendable(new T.MeshStandardMaterial({ color: "#E4E2DB", roughness: 0.85, side: 2 }), bend, "rim"));
     top.castShadow = low.castShadow = top.receiveShadow = low.receiveShadow = true;
-    g.add(top, low);
+    g.add(top, low, edge);
     g.rotation.order = "YXZ";
     scene.add(g);
-    return { g, id, top, bend(v) { top.material.userData.bend.value = low.material.userData.bend.value = v; }, pos: { x: 0, y: 0, z: 0, turn: 0, flip: Math.PI, s: 1 }, stop: null };
+    return { g, id, top, bend(v) { bend.value = v; }, pos: { x: 0, y: 0, z: 0, turn: 0, flip: Math.PI, s: 1 }, stop: null };
   }
-  function put(c, p) {
-    c.pos = p;
-    c.g.position.set(p.x, p.y, p.z);
-    c.g.rotation.set(0, p.turn, p.flip);
-    c.g.scale.setScalar(p.s);
+  /** Where a card is. Nothing is made here, so it can be called for every card on every frame. */
+  function set(c, x, y, z, turn, flip, s) {
+    const p = c.pos;
+    p.x = x; p.y = y; p.z = z; p.turn = turn; p.flip = flip; p.s = s;
+    c.g.position.set(x, y, z);
+    c.g.rotation.set(0, turn, flip);
+    c.g.scale.setScalar(s);
   }
-  function drop(c) { c.stop?.(); scene.remove(c.g); c.top.material.dispose(); c.g.children[1].material.dispose(); }
+  const put = (c, p) => set(c, p.x, p.y, p.z, p.turn, p.flip, p.s);
+  function drop(c) { c.stop?.(); scene.remove(c.g); for (const m of c.g.children) m.material.dispose(); }
+  const clamp = (t) => Math.min(1, Math.max(0, t));
+  /** The height a card needs so its edge clears the felt while it is turned over. */
+  const clear = (flip, s) => Math.abs(Math.sin(flip)) * W / 2 * s;
   function moveCard(c, to, { ms = 480, wait = 0, lift = 0.7, curl = 0.5, spin = 0, ease = out, done } = {}) {
     c.stop?.();
     let from = null;
@@ -172,53 +222,128 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     c.to = target;
     c.stop = job(ms, wait, (t) => {
       from ??= { ...c.pos };
-      const u = ease(t), arc = Math.sin(Math.PI * t);
-      put(c, {
-        x: mix(from.x, target.x, u), z: mix(from.z, target.z, u), y: mix(from.y, target.y, u) + arc * lift,
-        turn: mix(from.turn + spin, target.turn, u), flip: mix(from.flip, target.flip, both(Math.min(1, Math.max(0, (t - 0.18) / 0.7)))), s: mix(from.s, target.s, u),
-      });
+      const u = ease(t), arc = Math.sin(Math.PI * t), flip = mix(from.flip, target.flip, both(clamp((t - 0.18) / 0.7))), s = mix(from.s, target.s, u);
+      set(c, mix(from.x, target.x, u), mix(from.y, target.y, u) + arc * lift + clear(flip, s), mix(from.z, target.z, u), mix(from.turn + spin, target.turn, u), flip, s);
       c.bend(arc * curl);
+    }, () => { c.stop = null; put(c, target); c.bend(0); done?.(); });
+  }
+  /** A card is drawn out from under the lip of the shoe face down, slid across the felt and turned over where it lands. */
+  const DEAL = 540;
+  function dealCard(c, to, { wait = 0, over: chips = null, done } = {}) {
+    c.stop?.();
+    const target = { turn: 0, flip: 0, s: 1, ...to }, a = mouth.in, b = mouth.out, yaw = shoe.rotation.y + Math.PI / 2, s0 = shoe.scale.x;
+    c.to = target;
+    set(c, a.x, a.y, a.z, yaw, Math.PI, s0);
+    c.stop = job(DEAL, wait, (t) => {
+      const pull = out(clamp(t / 0.36)), go = slide(clamp((t - 0.14) / 0.86)), over = both(clamp((t - 0.4) / 0.56));
+      const flip = mix(Math.PI, target.flip, over), s = mix(s0, target.s, go), x = mix(mix(a.x, b.x, pull), target.x, go), z = mix(mix(a.z, b.z, pull), target.z, go);
+      // It is carried over the bet in front of the seat, never through it.
+      const near = chips ? Math.max(0, 1 - ((x - chips.x) ** 2 + (z - chips.z) ** 2) / 0.9) : 0;
+      set(c, x, mix(mix(a.y, b.y, pull), target.y, go) + Math.max(clear(flip, s), near * near * (1 - go ** 6) * 0.75 * s) + Math.sin(Math.PI * go) * 0.05, z, mix(yaw, target.turn, go), flip, s);
+      c.bend(target.flip ? 0 : Math.sin(Math.PI * over) * 0.4);
     }, () => { c.stop = null; put(c, target); c.bend(0); done?.(); });
   }
 
   // ---- chips ----
-  const chipShape = new T.CylinderGeometry(CHIP_R, CHIP_R, CHIP_H, 40);
-  const chipSkin = Object.fromEntries(CHIPS.map(([v, base, mark]) => {
-    const side = sheet(512, 32, (c, w, h) => { c.fillStyle = base; c.fillRect(0, 0, w, h); c.fillStyle = mark; for (let i = 0; i < 8; i++) c.fillRect(i * 64 + 18, 0, 28, h); });
-    const top = sheet(256, 256, (c, w) => {
-      const m = w / 2;
-      c.fillStyle = base; c.fillRect(0, 0, w, w);
-      c.translate(m, m);
-      c.fillStyle = mark;
-      for (let i = 0; i < 8; i++) { c.save(); c.rotate((i + 0.5) * Math.PI / 4); c.fillRect(-16, -m, 32, 34); c.restore(); }
-      c.strokeStyle = mark; c.lineWidth = 6; c.beginPath(); c.arc(0, 0, m * 0.62, 0, 7); c.stroke();
-      c.font = font(v > 99 ? 66 : 84); c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(v), 0, 6);
+  // Clay chips turned on a lathe: a flat face and a rolled edge. One picture per value holds the face
+  // (drawn from above) and, under it, the strip that wraps the edge.
+  const ALL_CHIPS = [...BIG_CHIPS, ...CHIPS], PIC = 576, FACE = 250;
+  const Geometry = Object.getPrototypeOf(T.PlaneGeometry); // the plain geometry class, without another export
+  const chipShape = (() => {
+    const N = 36, R = CHIP_R, h = CHIP_H / 2, b = 0.011;
+    // radius, height, normal (out, up), and how far down the edge strip (0 = on the face)
+    const rings = [[0, h, 0, 1, 0], [R - b, h, 0, 1, 0], [R - b, h, 0, 1, 0.01], [R - b * 0.3, h - b * 0.3, 0.71, 0.71, 0.2], [R, h - b, 1, 0, 0.36],
+      [R, b - h, 1, 0, 0.64], [R - b * 0.3, b * 0.3 - h, 0.71, -0.71, 0.8], [R - b, -h, 0, -1, 0.99], [R - b, -h, 0, -1, 0], [0, -h, 0, -1, 0]];
+    const pos = [], nor = [], uv = [], idx = [];
+    rings.forEach(([r, y, no, nu, strip], k) => {
+      for (let s = 0; s <= N; s++) {
+        const a = s / N * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
+        pos.push(r * cx, y, r * cz); nor.push(no * cx, nu, no * cz);
+        if (strip) uv.push(s / N, 1 - (522 + strip * 52) / PIC);
+        else uv.push(0.5 + (nu > 0 ? 1 : -1) * cx * r / R * FACE / 512, 1 - (256 + cz * r / R * FACE) / PIC);
+      }
+      if (!k || k === 2 || k === 8) return; // the face and the edge only meet
+      for (let s = 0; s < N; s++) { const a = (k - 1) * (N + 1) + s, c = k * (N + 1) + s; idx.push(a, c + 1, c, a, a + 1, c + 1); }
     });
-    const make = (map) => new T.MeshPhysicalMaterial({ map, roughness: 0.55, clearcoat: 0.12, clearcoatRoughness: 0.45, specularIntensity: 0.5 });
-    const cap = make(top);
-    return [v, [make(side), cap, cap]];
+    const g = new Geometry();
+    g.setAttribute("position", new T.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute("normal", new T.BufferAttribute(new Float32Array(nor), 3));
+    g.setAttribute("uv", new T.BufferAttribute(new Float32Array(uv), 2));
+    g.setIndex(idx);
+    return g;
+  })();
+  // What the mould pressed in: a sunk label, a lip, small marks round the rim, and the grit of clay.
+  const chipDents = sheet(512, PIC, (c) => {
+    c.fillStyle = "#808080"; c.fillRect(0, 0, 512, PIC);
+    c.save(); c.translate(256, 256);
+    c.strokeStyle = "#9C9C9C"; c.lineWidth = 14; c.beginPath(); c.arc(0, 0, 241, 0, 7); c.stroke();
+    c.fillStyle = "#A2A2A2";
+    for (let i = 0; i < 24; i++) { c.save(); c.rotate(i * Math.PI / 12); c.translate(0, -200); c.rotate(Math.PI / 4); c.fillRect(-9, -9, 18, 18); c.restore(); }
+    c.fillStyle = "#666666"; c.beginPath(); c.arc(0, 0, 156, 0, 7); c.fill();
+    c.restore();
+    for (let i = 0; i < 5200; i++) { const v = 128 + (Math.random() - 0.5) * 90 | 0; c.fillStyle = `rgba(${v},${v},${v},.5)`; c.fillRect(Math.random() * 512, Math.random() * PIC, 2, 2); }
+    c.fillStyle = "#6A6A6A"; c.fillRect(0, 546, 512, 4);
+  });
+  chipDents.colorSpace = "";
+  const chipSkin = Object.fromEntries(ALL_CHIPS.map(([v, base, mark]) => {
+    const map = sheet(512, PIC, (c) => {
+      const dots = (n, far) => { for (let i = 0; i < n; i++) { const a = Math.random() * 7, r = Math.sqrt(Math.random()) * far; c.fillStyle = i % 2 ? "rgba(255,255,255,.07)" : "rgba(0,0,0,.08)"; c.beginPath(); c.arc(Math.cos(a) * r, Math.sin(a) * r, 1 + Math.random() * 5, 0, 7); c.fill(); } };
+      c.fillStyle = base; c.fillRect(0, 0, 512, PIC);
+      c.save(); c.translate(256, 256);
+      c.fillStyle = mark;
+      for (let i = 0; i < 8; i++) { c.save(); c.rotate((i + 0.5) * Math.PI / 4); c.fillRect(-31, -256, 62, 70); c.restore(); }
+      c.strokeStyle = mark; c.lineWidth = 9; c.beginPath(); c.arc(0, 0, 157, 0, 7); c.stroke();
+      c.font = font(v > 999 ? 108 : v > 99 ? 132 : 168); c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(v), 0, 12);
+      // Wear: handled clay is mottled, scuffed across the rim and darker where fingers hold it.
+      dots(420, 250);
+      c.strokeStyle = "rgba(255,255,255,.13)"; c.lineWidth = 2;
+      for (let i = 0; i < 22; i++) { const a = Math.random() * 7, r = 190 + Math.random() * 55; c.beginPath(); c.arc(Math.cos(a) * 30, Math.sin(a) * 30, r, a, a + 0.12 + Math.random() * 0.3); c.stroke(); }
+      c.strokeStyle = "rgba(0,0,0,.2)"; c.lineWidth = 8; c.beginPath(); c.arc(0, 0, 250, 0, 7); c.stroke();
+      c.restore();
+      c.fillStyle = base; c.fillRect(0, 514, 512, 62);
+      c.fillStyle = mark; for (let i = 0; i < 8; i++) c.fillRect(i * 64 + 18, 514, 28, 62);
+      c.fillStyle = "rgba(255,255,255,.16)"; c.fillRect(0, 522, 512, 6); c.fillRect(0, 568, 512, 6);
+      c.fillStyle = "rgba(0,0,0,.14)"; c.fillRect(0, 545, 512, 5);
+    });
+    return [v, new T.MeshStandardMaterial({ map, bumpMap: chipDents, bumpScale: 0.7, roughness: 0.76 })];
   }));
+  // A soft dark patch under every pile, so it sits on the cloth.
+  const shadeShape = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const shadeSkin = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, map: sheet(64, 64, (c) => { const g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, "rgba(0,0,0,.62)"); g.addColorStop(0.62, "rgba(0,0,0,.5)"); g.addColorStop(1, "rgba(0,0,0,0)"); c.fillStyle = g; c.fillRect(0, 0, 64, 64); }) });
   const wobble = (i, k) => Math.sin(i * 12.9 + k * 7.3) * 0.012;
-  function makeChip(v) {
+  const rest = (t) => 1 - (1 - t) ** 2; // let go, and stopped by the cloth
+  const shove = (t) => (t < 0.28 ? t * t / 0.28 : 1 - (1 - t) ** 2 / 0.72); // pushed by a hand, then let go
+  function makeChip(v, s = 1, foot = false) {
     const m = new T.Mesh(chipShape, chipSkin[v]);
     m.castShadow = m.receiveShadow = true;
+    m.scale.setScalar(s);
+    m.visible = false; // until it first moves
     scene.add(m);
-    return { m, v, stop: null };
+    const c = { m, v, s, stop: null, shade: null, lean: false };
+    if (foot) { c.shade = new T.Mesh(shadeShape, shadeSkin); c.shade.scale.setScalar(CHIP_R * 3.1 * s); c.shade.position.y = 0.003; c.shade.visible = false; scene.add(c.shade); }
+    return c;
   }
-  function moveChip(c, to, { ms = 420, wait = 0, lift = 0.45, tumble = 0, ease = out, done } = {}) {
+  function dropChip(c) { c.stop?.(); c.stop = null; scene.remove(c.m); if (c.shade) scene.remove(c.shade); }
+  /** A chip slides over the cloth: straight, or round a corner (via). carry lifts it in a hand and sets it down. */
+  function slideChip(c, to, { ms = 620, wait = 0, ease = rest, via = null, carry = 0, fade = 0, done } = {}) {
     c.stop?.();
-    let from = null;
+    let got = false, fx = 0, fy = 0, fz = 0, fr = 0;
     c.stop = job(ms, wait, (t) => {
-      from ??= c.m.position.clone();
-      const u = ease(t);
-      const hop = t < 0.78 ? Math.sin(Math.PI * t / 0.78) * lift : Math.sin(Math.PI * (t - 0.78) / 0.22) * lift * 0.1;
-      c.m.position.set(mix(from.x, to.x, u), mix(from.y, to.y, u) + hop, mix(from.z, to.z, u));
-      c.m.rotation.set(tumble * (1 - u), to.r ?? 0, 0);
+      const p = c.m.position;
+      if (!got) { got = true; fx = p.x; fy = p.y; fz = p.z; fr = c.m.rotation.y; c.m.visible = true; if (c.shade) c.shade.visible = true; }
+      const u = ease(t), w = 1 - u;
+      p.x = via ? w * w * fx + 2 * w * u * via.x + u * u * to.x : mix(fx, to.x, u);
+      p.z = via ? w * w * fz + 2 * w * u * via.z + u * u * to.z : mix(fz, to.z, u);
+      p.y = carry ? (t < 0.74 ? mix(fy, to.y + carry, Math.min(1, t / 0.25)) : to.y + carry * (1 - ((t - 0.74) / 0.26) ** 2)) : mix(fy, to.y, u);
+      if (!c.lean) c.m.rotation.y = mix(fr, to.r ?? fr, u);
+      const k = fade > 0 ? mix(0.6, 1, Math.min(1, t / 0.22)) : fade < 0 ? mix(1, 0.5, Math.max(0, (t - 0.8) / 0.2)) : 1;
+      if (fade) c.m.scale.setScalar(c.s * k);
+      if (c.shade) { c.shade.position.x = p.x; c.shade.position.z = p.z; if (fade) c.shade.scale.setScalar(CHIP_R * 3.1 * c.s * k); }
     }, () => { c.stop = null; done?.(); });
   }
 
   // ---- the furniture ----
-  let felt = null;
+  let felt = null, decks = null;
   function paintFelt(L) {
     felt?.material.map.dispose();
     const S = 2048, U = 15, WIDE = 45, k = S / U;
@@ -227,18 +352,25 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       c.translate(S / 2, S / 2); c.scale(k, k);
       c.fillStyle = PRINT; pip(c, "S", 0, L.print.z, L.print.size);
       c.fillStyle = "rgba(255,255,255,.8)";
-      const arc = (text, radius, size) => {
+      // Words printed on the cloth, on a curve. Each line is as wide as its place allows and no wider.
+      let radius = L.arc.r;
+      const arc = (text, size, wide = L.arc.wide) => {
         c.font = font(100, 800);
-        const s = size / 100, wide = [...text].map((x) => (c.measureText(x).width + 9) * s), full = wide.reduce((a, b) => a + b, 0);
-        let a = full / 2 / radius;
+        const gap = 9, raw = [...text].reduce((n, x) => n + c.measureText(x).width + gap, 0) / 100;
+        const s = Math.min(size, wide / raw) / 100, each = [...text].map((x) => (c.measureText(x).width + gap) * s);
+        let a = each.reduce((n, x) => n + x, 0) / 2 / radius;
         [...text].forEach((x, i) => {
-          a -= wide[i] / 2 / radius;
+          a -= each[i] / 2 / radius;
           c.save(); c.translate(0, L.arc.z); c.rotate(a); c.translate(0, radius); c.scale(s, s); c.textAlign = "center"; c.fillText(x, 0, 0); c.restore();
-          a -= wide[i] / 2 / radius;
+          a -= each[i] / 2 / radius;
         });
+        radius += s * 100 * 0.45;
       };
-      arc("BLACKJACK PAYS 3 TO 2", L.arc.r, L.arc.size);
-      arc("DEALER STANDS ON 17", L.arc.r + L.arc.size * 1.05, L.arc.size * 0.52);
+      const line = (text, size, wide) => { radius += size; arc(text, size, wide); };
+      if (L.tall) { arc("BLACKJACK", L.arc.size); line("PAYS 3 TO 2", L.arc.size * 0.74); }
+      else arc("BLACKJACK PAYS 3 TO 2", L.arc.size);
+      line("DEALER STANDS ON 17", L.arc.size * 0.5);
+      if (decks) line(`${decks} ${decks === 1 ? "DECK" : "DECKS"}`, L.arc.size * 0.5);
       // Cloth: short threads, light and dark.
       c.setTransform(1, 0, 0, 1, 0, 0);
       for (let i = 0; i < 42000; i++) {
@@ -264,13 +396,67 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   const rail = solid(30, 0.5, 1.4, "#241A16", 0.42);
   rail.material.bumpMap = grain; rail.material.bumpScale = 2;
   const tray = solid(3.2, 0.12, 0.92, "#2A2624", 0.35, 0.3);
-  const shoe = new T.Group();
-  { const a = solid(0.92, 0.62, 1.25, "#3A3532", 0.3); a.position.y = 0.31; const b = solid(0.92, 0.2, 0.5, "#3A3532", 0.3); b.position.set(0, 0.1, 0.8); const c = new T.Mesh(flat, new T.MeshStandardMaterial({ map: back, roughness: 0.5, alphaTest: 0.5 })); c.position.set(0, 0.22, 0.72); c.rotation.x = 0.28; shoe.add(a, b, c); }
-  const pileMat = [0, 0, 1, 1, 0, 0].map((x) => new T.MeshStandardMaterial(x ? { map: back, roughness: 0.5 } : { color: "#E8E9E7", roughness: 0.7 }));
-  const pile = new T.Mesh(new T.BoxGeometry(W, 1, H), pileMat);
-  pile.castShadow = pile.receiveShadow = true;
+  // The shoe: cards stand in it on their long edge and lean on the front plate. The pack gets shorter as they are dealt.
+  const PER = 0.0027, LEAN = 0.3; // how thick one card is in a pack, and how far the pack leans back
+  const stripes = () => { const t = sheet(8, 64, (c, w, h) => { c.fillStyle = "#EFEDE6"; c.fillRect(0, 0, w, h); c.fillStyle = "#B9B6AD"; for (let y = 0; y < h; y += 8) c.fillRect(0, y, w, 2); }); t.wrapS = t.wrapT = T.RepeatWrapping; return t; };
+  const shoe = new T.Group(), mouth = { in: new T.Vector3(), out: new T.Vector3() };
+  const packEdge = stripes(), pack = new T.Mesh(new T.BoxGeometry(H, 0.6, 1).translate(0, 0.3, -0.5), new T.MeshStandardMaterial({ map: packEdge, roughness: 0.8 }));
+  const roller = new T.Mesh(new T.CylinderGeometry(0.15, 0.15, 0.9, 20).rotateZ(Math.PI / 2), new T.MeshStandardMaterial({ color: "#8E8A84", roughness: 0.3, metalness: 0.85 }));
+  {
+    const black = (w, h, d, x, y, z) => { const m = solid(w, h, d, "#191715", 0.22); m.position.set(x, y, z); shoe.add(m); return m; };
+    black(1.1, 0.06, 1.66, 0, 0.03, -0.3); // floor, running out in front as the lip the card slides over
+    black(0.05, 0.6, 1.5, -0.525, 0.33, -0.38); black(0.05, 0.6, 1.5, 0.525, 0.33, -0.38); black(1.1, 0.6, 0.05, 0, 0.33, -1.105);
+    // Front plate, leaning back, with a window that shows the next card and a slot under it.
+    for (const [w, h, x, y] of [[0.3, 0.56, -0.4, 0], [0.3, 0.56, 0.4, 0], [0.5, 0.2, 0, 0.18]]) { const m = black(w, h, 0.045, x, 0.4 + y * Math.cos(LEAN), 0.275 - y * Math.sin(LEAN)); m.rotation.x = -LEAN; }
+    const next = new T.Mesh(new T.PlaneGeometry(W, H).rotateZ(Math.PI / 2), new T.MeshStandardMaterial({ map: back, roughness: 0.6, alphaTest: 0.5 }));
+    next.position.set(0, 0.07 + W / 2 * Math.cos(LEAN), 0.372 - W / 2 * Math.sin(LEAN)); next.rotation.x = -LEAN;
+    pack.matrixAutoUpdate = roller.matrixAutoUpdate = false;
+    pack.castShadow = roller.castShadow = true;
+    shoe.add(pack, roller, next);
+    shoe.userData.next = next;
+  }
+  let inShoe = { left: 0, total: 0 }, shoeStop = null;
+  function drawShoe(left) {
+    const len = Math.max(0.004, Math.min(1.12, left * PER));
+    // Sheared so that every card leans back like the plate it rests on.
+    pack.matrix.set(1, 0, 0, 0, 0, 1, 0, 0.06, 0, -Math.tan(LEAN), len, 0.365, 0, 0, 0, 1);
+    packEdge.repeat.set(1, Math.max(1, Math.round(left / 6)));
+    pack.visible = shoe.userData.next.visible = left > 0;
+    roller.matrix.makeTranslation(0, 0.21, 0.16 - len);
+    poke();
+  }
+  /** How full the shoe is: the pack is as long as the cards left in it, with the roller pressing from behind. */
+  function setShoe(left, total) { shoeStop?.(); shoeStop = null; inShoe = { left, total }; drawShoe(left); }
+  setShoe(208, 208);
+  // The discard holder: used cards lie in it face down, and the pile grows through the shoe.
+  const pile = new T.Group(), THICK = 0.0026;
+  const pileEdge = stripes(), pileTop = new T.MeshStandardMaterial({ map: back, roughness: 0.6, alphaTest: 0.5 }), pileSide = new T.MeshStandardMaterial({ map: pileEdge, roughness: 0.8 });
+  const heap = new T.Mesh(new T.BoxGeometry(W - ROUND, 1, H - ROUND).translate(0, 0.5, 0), pileSide), heapTop = new T.Mesh(flat, pileTop);
+  {
+    // A dark base and two walls of smoked clear plastic, open towards the dealer's hand.
+    const wall = (w, h, d, x, y, z, clear) => { const m = solid(w, h, d, clear ? "#9AA39F" : "#191715", 0.22); if (clear) { Object.assign(m.material, { transparent: true, opacity: 0.3, depthWrite: false }); m.castShadow = false; } m.position.set(x, y, z); pile.add(m); };
+    wall(W + 0.2, 0.05, H + 0.2, -0.03, 0.025, -0.03); wall(W + 0.2, 0.5, 0.04, -0.03, 0.3, -H / 2 - 0.11, true); wall(0.04, 0.5, H + 0.2, -W / 2 - 0.11, 0.3, -0.03, true);
+    heap.castShadow = heap.receiveShadow = heapTop.receiveShadow = true;
+    heap.position.y = 0.05;
+    pile.add(heap, heapTop);
+  }
   let used = 0;
-  const setPile = (n) => { used = n; pile.visible = n > 0; const h = Math.max(0.01, n * 0.006); pile.scale.y = h; pile.position.y = h / 2; };
+  const pileHigh = (n) => 0.05 + Math.max(0, n) * THICK;
+  function setPile(n) {
+    used = Math.max(0, n);
+    heap.visible = heapTop.visible = used > 0;
+    heap.scale.y = Math.max(0.001, used * THICK);
+    heapTop.position.y = pileHigh(used) + 0.001;
+    pileEdge.repeat.set(1, Math.max(1, Math.round(used / 6)));
+    poke();
+  }
+  /** A new shoe: the used cards leave the holder and the shoe fills again. */
+  function refill(left, total) {
+    const from = used, was = inShoe.left;
+    setShoe(left, total);
+    if (from) sound("swish");
+    shoeStop = job(900, 0, (t) => { setPile(Math.round(mix(from, 0, both(clamp(t / 0.6))))); drawShoe(Math.round(mix(was, left, both(clamp((t - 0.3) / 0.7))))); }, () => { shoeStop = null; });
+  }
   house.add(rail, tray, shoe, pile);
   { // Rows of chips standing on edge in the dealer's tray.
     const m4 = new T.Matrix4(), q = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), Math.PI / 2), one = new T.Vector3(1, 1, 1);
@@ -299,7 +485,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       side: side.map(([x, z]) => ({ x, z, s, bet: tall ? { x: x * 0.5, z: z - 0.24 } : { x: x * 0.7, z: z - 0.62 - z * 0.12 }, home: { x: x * 1.7, z: z + 0.4 } })),
       dealer: { x: 0, z: tall ? -2.55 : -1.95, s: tall ? 1.05 : 1.08 },
       tray: { x: 0, z: tall ? -3.85 : -3.3 }, shoe: { x: tall ? 1.72 : 3.3, z: tall ? -3.7 : -2.75 }, used: { x: tall ? -1.6 : -3.3, z: tall ? -3.6 : -2.75 },
-      arc: tall ? { z: -5.2, r: 4.05, size: 0.2 } : { z: -7.2, r: 6.6, size: 0.3 }, print: tall ? { z: 0.35, size: 3.4 } : { z: 0.3, size: 5 },
+      arc: tall ? { z: -5.37, r: 4.05, size: 0.2, wide: 1.26 } : { z: -7.2, r: 6.6, size: 0.3, wide: 9 }, print: tall ? { z: 0.35, size: 3.4 } : { z: 0.3, size: 5 },
       fit: tall ? { x: 1.98, z0: -4.55, z1: 3.3 } : { x: 4.75, z0: -4.05, z1: 3 },
       tilt: tall ? 0.3 : 0.56,
     };
@@ -346,8 +532,10 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       rail.position.set(0, 0.2, L.tray.z - 1.2);
       tray.position.set(L.tray.x, 0.05, L.tray.z);
       tray.scale.setScalar(L.tall ? 0.72 : 1);
-      shoe.position.set(L.shoe.x, 0, L.shoe.z); shoe.rotation.y = -0.5; shoe.scale.setScalar(L.tall ? 0.8 : 1);
-      pile.position.x = L.used.x; pile.position.z = L.used.z; pile.rotation.y = 0.35;
+      shoe.position.set(L.shoe.x - (L.tall ? 0.27 : 0), 0, L.shoe.z + (L.tall ? 0.38 : 0.25)); shoe.rotation.y = -0.5; shoe.scale.setScalar(L.tall ? 0.68 : 1);
+      shoe.updateMatrixWorld();
+      mouth.in.set(0, 0.075, 0.2).applyMatrix4(shoe.matrixWorld); mouth.out.set(0, 0.03, 1).applyMatrix4(shoe.matrixWorld);
+      pile.position.x = L.used.x; pile.position.z = L.used.z + (L.tall ? 0.2 : 0.25); pile.rotation.y = 0.35; pile.scale.setScalar(L.tall ? 0.72 : 1);
     }
     if (last) { instant = true; sync(last.view, last.you, last.draft); instant = false; }
     poke();
@@ -362,6 +550,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
 
   // ---- keeping up with the game ----
   const cards = new Map(); // card id, or "hole"
+  const taken = new Set(), busting = new Set(); // cards of hands that went over and were picked up at once
   const stacks = new Map(); // "bet:id:hand" / "win:id:hand" -> {list, at, s}
   const rings = new Map();
   const landed = new Set();
@@ -370,7 +559,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   let results = false;
 
   const placeOf = (view, you) => {
-    const all = view.players, i = all.findIndex((p) => p.id === you), map = new Map();
+    const all = view.players.filter((p) => p.id !== view.dealerId), i = all.findIndex((p) => p.id === you), map = new Map();
     if (i >= 0) map.set(you, L.me);
     const rest = i >= 0 ? [...all.slice(i + 1), ...all.slice(0, i)] : all;
     const slots = SLOTS[Math.min(6, rest.length)];
@@ -378,39 +567,102 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     return map;
   };
   function spot(seat, n, i, h, hands) {
-    const gap = hands > 1 ? (seat === L.me ? (L.tall ? 1.1 : 1.2) : 0.62) : 0;
-    const step = (hands > 1 ? Math.min(0.2, 0.42 / Math.max(1, n - 1)) : Math.min(0.32, 1.3 / Math.max(1, n - 1))) * seat.s;
-    return { x: seat.x + (h - (hands - 1) / 2) * gap * seat.s + (i - (n - 1) / 2) * step, y: 0.004 + i * THIN * 1.4, z: seat.z - (hands > 1 ? i * 0.1 * seat.s : 0), s: seat.s, turn: 0, flip: 0 };
+    // Two hands beside each other at a side seat on a phone: smaller cards, closer together, every corner mark still in view.
+    const tight = hands > 1 && seat !== L.me && L.tall, s = seat.s * (tight ? 0.8 : 1);
+    const gap = hands > 1 ? (seat === L.me ? (L.tall ? 1.1 : 1.2) : tight ? 0.58 : 0.62) : 0;
+    const step = (hands > 1 ? (tight ? Math.min(0.15, 0.3 / Math.max(1, n - 1)) : Math.min(0.2, 0.42 / Math.max(1, n - 1))) : Math.min(0.32, 1.3 / Math.max(1, n - 1))) * s;
+    return { x: seat.x + (h - (hands - 1) / 2) * gap * seat.s + (i - (n - 1) / 2) * step, y: 0.004 + i * THIN * 1.4, z: seat.z - (hands > 1 ? i * (tight ? 0.06 : 0.1) * s : 0), s, turn: 0, flip: 0 };
   }
   const dealerStep = (n) => Math.min(0.72, (L.tall ? 1.3 : 2.6) / Math.max(1, n - 1)) * L.dealer.s;
   const same = (a, b) => a && Math.abs(a.x - b.x) + Math.abs(a.z - b.z) + Math.abs(a.s - b.s) + Math.abs(a.flip - b.flip) < 0.001;
   const land = (key) => { landed.add(key); sound("card"); onChange(); };
 
-  function stackAt(at, i, s) { return { x: at.x + wobble(i, 1), y: (CHIP_H / 2 + i * (CHIP_H + 0.002)) * s, z: at.z + wobble(i, 2), r: i * 1.7 }; }
-  function setStack(key, amount, at, from, s, { wait = 0, chips } = {}) {
+  // ---- piles of chips on the cloth ----
+  const COL = 10, LAG = 13; // chips in one column; how much later each higher chip starts to move, in ms
+  const T_CUT = 500, T_RAKE = 650, T_HOME = 4150; // inside the pay time: the cards are swept just before T_HOME
+  const COLS = [[0, 0], [-0.27, -0.47], [0.27, -0.47]];
+  const turnOf = (i) => Math.sin(i * 91.7 + 1.3) * 3.1; // every chip lies turned its own way
+  function stackAt(at, i, s) { const k = Math.min(2, i / COL | 0), j = i - k * COL; return { x: at.x + COLS[k][0] * s + wobble(i, 1), y: (CHIP_H / 2 + j * (CHIP_H + 0.002)) * s, z: at.z + COLS[k][1] * s + wobble(i, 2), r: turnOf(i) }; }
+  /** Where a seat's chips come from and go back to: under your own edge of the screen, or a hand's reach towards the others. */
+  function edge(seat, at, s) {
+    if (seat === L.me) return { x: at.x, z: L.fit.z1 + 0.75 };
+    const dx = seat.home.x - at.x, dz = seat.home.z - at.z, k = Math.min(1, 2.3 * s / Math.hypot(dx, dz));
+    return { x: at.x + dx * k, z: at.z + dz * k };
+  }
+  // The bank is the end of the tray: chips go in there and are cut from there, round the dealer's cards.
+  const bankDoor = (side) => ({ x: L.tray.x + side * (L.tall ? 1.02 : 1.42), z: L.tray.z });
+  const bankVia = (side, at) => ({ x: side * (L.tall ? 1.25 : 2.55), z: mix(at.z, L.tray.z, 0.6) });
+
+  function setStack(key, amount, at, from, s, { wait = 0, chips, ms = 700, ease = rest, via = null, fade = 0, hiss = 0.6 } = {}) {
     let st = stacks.get(key);
-    const sum = st ? st.list.reduce((n, c) => n + c.v, 0) : 0;
-    if (st && sum > amount) { clearStack(key, from, 0); st = null; }
+    const sum = st ? st.list.reduce((n, c) => n + c.v, 0) : 0, loud = !instant;
+    if (st && sum > amount) { clearStack(key, from, 0, { fade: -Math.abs(fade) }); st = null; }
     if (!st) stacks.set(key, st = { list: [], at, s });
-    const add = chips && !sum ? chips : chipsFor(amount - (st.list.length ? sum : 0));
-    if (st.at !== at || st.s !== s) { st.at = at; st.s = s; st.list.forEach((c, i) => { c.m.scale.setScalar(s); moveChip(c, stackAt(at, i, s), { lift: 0 }); }); }
+    const add = (chips && !sum ? chips : chipsFor(amount - (st.list.length ? sum : 0))).slice(0, COL * 3 - st.list.length);
+    if (st.at !== at || st.s !== s) { st.at = at; st.s = s; st.list.forEach((c, i) => { c.s = s; c.m.scale.setScalar(s); c.shade?.scale.setScalar(CHIP_R * 3.1 * s); slideChip(c, stackAt(at, i, s), { ms: 420 }); }); }
     if (sum === amount) return;
+    const pile = !st.list.length && add.length > 1;
+    if (pile && loud) soon(wait, () => sound("slide", hiss));
     add.forEach((v, k) => {
-      const c = makeChip(v), i = st.list.length;
-      c.m.scale.setScalar(s);
-      c.m.position.set(from.x + wobble(k, 5) * 12, 0.2, from.z);
-      c.m.visible = false;
+      const i = st.list.length, c = makeChip(v, s, i % COL === 0), to = stackAt(at, i, s);
       st.list.push(c);
-      const delay = wait + k * 55;
-      soon(delay, () => { c.m.visible = true; });
-      moveChip(c, stackAt(at, i, s), { wait: delay, tumble: 5, done: () => sound("chip") });
+      if (pile || !i) {
+        // A pile is pushed in as it stands; the higher chips drag a little behind.
+        const p = stackAt(from, i, s);
+        c.m.position.set(p.x, p.y, p.z); c.m.rotation.y = to.r + wobble(i, 9) * 20;
+        slideChip(c, to, { ms, wait: wait + (i % COL) * LAG, ease, via, fade, done: loud && k === add.length - 1 ? () => sound(pile ? "stack" : "clay") : null });
+      } else {
+        // One more chip is carried low and set down on top.
+        c.m.position.set(from.x + wobble(i, 5) * 8, CHIP_H * s, from.z); c.m.rotation.y = to.r - 0.5;
+        slideChip(c, to, { ms: 400, wait: wait + k * 80, carry: 0.11 * s, fade, done: loud ? () => sound("clay") : null });
+      }
     });
   }
-  function clearStack(key, to, wait, ms = 520) {
+  /** The whole pile slides away as it stands, then is taken off the table. */
+  function clearStack(key, to, wait, { ms = 760, ease = shove, via = null, fade = 0 } = {}) {
     const st = stacks.get(key);
     if (!st) return;
     stacks.delete(key);
-    st.list.forEach((c, i) => moveChip(c, { x: to.x + wobble(i, 3), y: c.m.position.y, z: to.z, r: i }, { ms, wait: wait + i * 18, lift: 0.12, ease: both, done: () => scene.remove(c.m) }));
+    const dx = to.x - st.at.x, dz = to.z - st.at.z;
+    st.list.forEach((c, i) => {
+      const p = c.m.position, goal = c.lean ? { x: p.x + dx, y: p.y, z: p.z + dz } : stackAt(to, i, st.s);
+      slideChip(c, goal, { ms, wait: wait + (c.lean ? COL : i % COL) * LAG, ease, via, fade, done: () => dropChip(c) });
+    });
+  }
+
+  // ---- a player's bank, when a player deals: piles standing in the tray, as many as they own ----
+  const BANK = [10, 50, 100, 500, 1000, 5000], bank = BANK.map(() => []);
+  /** One column for each value, small ones first, each kept topped up to ten before the next value is used. */
+  function bankPlan(n) {
+    let left = n - n % 10;
+    return BANK.map((v, i) => {
+      const next = BANK[i + 1];
+      let k = Math.floor(left / v);
+      if (next) { k = Math.min(k, 10); while (k > 0 && (left - k * v) % next) k--; }
+      left -= k * v;
+      const col = Array(Math.min(k, 20)).fill(v);
+      if (!i && n % 10 >= 5) col.push(5);
+      return col;
+    });
+  }
+  function setBank(view, paying) {
+    const d = view.dealerId ? view.players.find((p) => p.id === view.dealerId) : null, loud = !instant;
+    for (const m of tray.children) m.visible = !d; // the house's own rows stand aside for a player's chips
+    const plan = d ? bankPlan(d.chips) : null, k = L.tall ? 0.72 : 1, s = k * 0.98, top = 0.05 + 0.06 * k;
+    bank.forEach((have, i) => {
+      const want = plan?.[i] ?? [], x = L.tray.x + (i - 2.5) * 0.51 * k, z = L.tray.z;
+      const y = (j) => top + (CHIP_H / 2 + j * (CHIP_H + 0.002)) * s;
+      let keep = 0;
+      while (keep < have.length && keep < want.length && have[keep].v === want[keep]) keep++;
+      for (const c of have.splice(keep)) soon(paying ? T_CUT : 0, () => dropChip(c)); // cut for a win
+      have.forEach((c, j) => { c.s = s; c.m.scale.setScalar(s); if (!c.stop) c.m.position.set(x + wobble(j, i + 1), y(j), z + wobble(j, i + 7)); });
+      want.slice(keep).forEach((v, n) => {
+        const j = have.length, c = makeChip(v, s), wait = (paying ? T_RAKE + 1050 : 0) + n * 45, py = y(j);
+        have.push(c);
+        c.m.position.set(x + wobble(j, i + 1), py + 0.12, z + wobble(j, i + 7)); c.m.rotation.y = turnOf(j + i * 5);
+        c.stop = job(150, wait, (t) => { c.m.visible = true; c.m.position.y = py + 0.12 * (1 - t * t); }, () => { c.stop = null; if (loud && !(n % 3)) sound("clay"); });
+      });
+    });
   }
 
   function sync(view, you, draft = []) {
@@ -429,9 +681,16 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     }
 
     // Cards that should be on the table, in the order they are dealt.
+    if (view.round !== lastRound) { for (const id of taken) landed.delete(id); taken.clear(); busting.clear(); }
+    if ((view.decks ?? null) !== decks) { decks = view.decks ?? null; paintFelt(L); }
     const want = [];
-    view.players.forEach((p, a) => p.hands.forEach((h, k) => h.cards.forEach((id, i) => want.push({ key: id, id, order: i * 10 + a, to: spot(seats.get(p.id), h.cards.length, i, k, p.hands.length) }))));
-    view.dealer.forEach((id, i) => want.push({ key: id ?? "hole", id, order: i * 10 + 9, to: { ...spot(L.dealer, view.dealer.length, i, 0, 1), flip: id ? 0 : Math.PI, x: L.dealer.x + (i - (view.dealer.length - 1) / 2) * dealerStep(view.dealer.length) } }));
+    view.players.forEach((p, a) => p.hands.forEach((h, k) => {
+      const seat = seats.get(p.id), hand = `${p.id}:${k}`;
+      // A hand that went over is taken at once, as at a real table. Someone who arrives later never sees it.
+      if (over(h) && !busting.has(hand)) { busting.add(hand); if (first) for (const id of h.cards) { taken.add(id); landed.add(id); } else takeBust(view.round, hand, h.cards); }
+      h.cards.forEach((id, i) => { if (!taken.has(id)) want.push({ key: id, id, i, hand, chips: seat.bet, turnAt: pickOrder(seat) * 10 - k, order: i * 10 + a, to: spot(seat, h.cards.length, i, k, p.hands.length) }); });
+    }));
+    view.dealer.forEach((id, i) => want.push({ key: id ?? "hole", id, i, hand: "dealer", turnAt: 99, order: i * 10 + 9, to: { ...spot(L.dealer, view.dealer.length, i, 0, 1), flip: id ? 0 : Math.PI, x: L.dealer.x + (i - (view.dealer.length - 1) / 2) * dealerStep(view.dealer.length) } }));
     want.sort((a, b) => a.order - b.order);
 
     // The hole card is the same piece of paper before and after it is turned.
@@ -442,7 +701,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       hole.id = shown;
       hole.top.material.map = face(shown);
       const to = want.find((x) => x.key === shown).to;
-      moveCard(hole, to, { ms: 1000, wait: 350, lift: 1.05, curl: 1.1, ease: both, done: () => { landed.add(shown); sound("flip"); onChange(); } });
+      moveCard(hole, to, { ms: 900, wait: 350, lift: 0.08, curl: 0.55, ease: both, done: () => { landed.add(shown); sound("flip"); onChange(); } });
       soon(350, () => sound("swish"));
     }
 
@@ -452,37 +711,47 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
 
     let n = 0;
     const fresh = phase === "deal";
-    for (const { key, id, to } of want) {
+    for (const { key, id, to, i, hand, turnAt, chips } of want) {
       const c = cards.get(key);
-      if (c) { if (!same(c.to, to)) moveCard(c, to, { ms: 300, lift: 0.15, curl: 0 }); continue; }
+      if (c) { c.i = i; c.hand = hand; c.turnAt = turnAt; if (!same(c.to, to)) moveCard(c, to, { ms: 320, lift: 0.04, curl: 0, ease: both }); continue; }
       const made = makeCard(id);
+      Object.assign(made, { i, hand, turnAt });
       cards.set(key, made);
-      put(made, { x: L.shoe.x, y: 0.24, z: L.shoe.z + 0.7, turn: -0.5, flip: Math.PI, s: to.s });
       made.g.visible = false;
       const wait = fresh ? n++ * 230 : n++ * 260;
       soon(wait, () => { made.g.visible = true; sound("deal"); });
-      moveCard(made, to, { wait, ms: 540, lift: id ? 0.42 : 0.1, curl: id ? 0.55 : 0.12, spin: 0.35, ease: slide, done: () => land(key) });
+      dealCard(made, to, { wait, over: chips, done: () => land(key) });
     }
+    // The shoe and the discard holder show the count the server gives. With no count, the shoe stays full.
+    const box = view.shoe ?? null, full = (view.decks ?? 4) * 52;
+    if (box && (box.left !== inShoe.left || box.total !== inShoe.total)) {
+      const lying = Math.max(0, box.total - box.left - cards.size);
+      if (first || instant) { setShoe(box.left, box.total); setPile(lying); }
+      else if (box.left > inShoe.left) refill(box.left, box.total);
+      else { if (shoeStop) setPile(lying); setShoe(box.left, box.total); }
+    } else if (!box && inShoe.left !== full) setShoe(full, full);
 
     // Bets, and what they win.
     const live = new Set();
     for (const p of view.players) {
       const seat = seats.get(p.id), mine = p.id === you, s = mine ? 1.12 : L.tall ? 0.72 : 0.9;
+      if (!seat) continue; // a player who deals has a bank, not a bet
       const hands = p.hands.length ? p.hands : [{ bet: mine && !p.bet ? draft.reduce((a, b) => a + b, 0) : p.bet, chips: mine ? draft : null }];
       hands.forEach((h, k) => {
         const key = `bet:${p.id}:${k}`;
         const at = seat.bets?.[hands.length]?.[k] ?? ((seat.bets ??= {})[hands.length] ??= hands.map((_, i) => ({ x: seat.bet.x + (i - (hands.length - 1) / 2) * 0.56 * seat.s, z: seat.bet.z })))[k];
         live.add(key);
-        if (phase === "pay" && was !== "pay") return payOut(p.id, k, h, at, seat, s, first);
+        if (phase === "pay" && was !== "pay") return payOut(p.id, k, h, at, seat, s, first, hands.length);
         if (phase === "pay") return;
-        if (h.bet) setStack(key, h.bet, at, seat.home, s, { chips: h.chips?.length ? h.chips : null });
-        else if (stacks.has(key)) clearStack(key, seat.home, 0);
+        if (h.bet) setStack(key, h.bet, at, edge(seat, at, s), s, { chips: h.chips?.length ? h.chips : null, fade: mine ? 0 : 1 });
+        else if (stacks.has(key)) clearStack(key, edge(seat, at, s), 0, { fade: mine ? 0 : -1 });
       });
     }
-    if (phase !== "pay") for (const key of [...stacks.keys()]) if (!live.has(key)) clearStack(key, { x: 0, z: L.tray.z }, 0);
+    if (phase !== "pay") for (const key of [...stacks.keys()]) if (!live.has(key)) clearStack(key, bankDoor(1), 0, { fade: -1 });
+    setBank(view, phase === "pay" && was !== "pay" && !first);
     if (phase === "pay" && was !== "pay") {
       soon(first ? 0 : 250, () => { results = true; onChange(); });
-      soon(3900, () => { if (phase === "pay") { sweep([...cards], 0); } });
+      if (!first) soon(CLEAR_AT, () => { if (phase === "pay") { sweep([...cards], 0); } });
     }
 
     // A ring on the felt for every seat, bright for whoever is to move.
@@ -494,52 +763,194 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       r.scale.setScalar(id === you ? 1.12 : L.tall ? 0.72 : 0.9);
       r.material.opacity = view.turn?.id === id ? 1 : 0.5;
     }
-    if (view.shuffled && phase === "bet") setPile(0);
+    if (view.shuffled && phase === "bet" && !box && used && !shoeStop) refill(full, full);
     if (first) instant = false;
     poke();
   }
 
-  function sweep(list, wait) {
-    list.forEach(([key, c], i) => {
+  // ---- taking the cards away, as a dealer does ----
+  const CLEAR_AT = 3300, CLEAR_MS = 2200; // when the table is cleared after the pay starts, and the longest it may take
+  /** The dealer picks up from the shoe side round to the discard side, and their own hand last. */
+  const pickOrder = (seat) => { const j = L.side.indexOf(seat); return j < 0 ? 3 : j >= 3 ? j - 3 : j + 4; };
+  const over = (h) => h.cards.reduce((n, id) => n + (id.startsWith("A") ? 1 : Math.min(10, Number(id.slice(0, -2)) || 10)), 0) > 21;
+  function takeBust(round, hand, ids) {
+    let tries = 0;
+    const go = () => {
+      if (last?.view.round !== round || tries++ > 40) return;
+      const list = ids.map((id) => [id, cards.get(id)]);
+      if (list.some(([id, c]) => !c || !landed.has(id))) return void soon(150, go); // the last card is still on its way
+      soon(750, () => {
+        const mine = list.filter(([id, c]) => cards.get(id) === c);
+        if (last?.view.round !== round || mine.length !== list.length) return;
+        for (const [id] of mine) taken.add(id);
+        sweep(mine, 0, { keep: true, high: 0.5 });
+      });
+    };
+    go();
+  }
+  /**
+   * Each hand is squared into a packet, the packets are scooped up one after another along the table,
+   * the lot is turned face down and slid into the discard holder. One job moves every card; it makes nothing as it runs.
+   */
+  function sweep(list, wait, { keep = false, high = 0 } = {}) {
+    if (!list.length) return;
+    const hands = [];
+    for (const [key, c] of [...list].sort((a, b) => a[1].turnAt - b[1].turnAt || a[1].i - b[1].i)) {
       cards.delete(key);
-      landed.delete(key);
-      moveCard(c, { x: L.used.x, y: 0.02 + (used + i) * 0.006, z: L.used.z, turn: 0.35, flip: Math.PI, s: 1 }, { ms: 520, wait: wait + i * 45, lift: 0.5, curl: 0.5, ease: both, done: () => { drop(c); setPile(Math.min(120, used + 1)); } });
+      c.stop?.(); c.stop = null; c.bend(0);
+      let h = hands.at(-1);
+      if (h?.name !== c.hand) hands.push(h = { name: c.hand, keys: [], list: [], x: 0, z: 0, s: 0, sq: 0, at: 0, leg: 0 });
+      h.keys.push(key); h.list.push({ c, from: { ...c.pos }, n: 0, h: hands.length - 1 });
+    }
+    // The timetable: square a hand, reach it, move on.
+    const SQ = 210, PICK = 50, n = hands.length, all = hands.flatMap((h) => h.list), mid = (all.length - 1) / 2 * THIN, hs = pile.scale.x;
+    all.forEach((x, k) => { x.n = k; });
+    let clock = SQ;
+    hands.forEach((h, k) => {
+      for (const x of h.list) { h.x += x.from.x / h.list.length; h.z += x.from.z / h.list.length; h.s += x.from.s / h.list.length; }
+      const far = k ? Math.hypot(h.x - hands[k - 1].x, h.z - hands[k - 1].z) : 0;
+      h.leg = k ? Math.min(400, Math.max(190, far * 120)) : 0;
+      if (k) clock += PICK + h.leg;
+      h.at = clock; h.sq = Math.max(0, clock - SQ - (k ? 60 : 0));
     });
-    if (list.length) { sound("swish"); onChange(); }
+    const end = hands[n - 1], home = Math.hypot(pile.position.x - end.x, pile.position.z - end.z), LAST = Math.min(820, Math.max(560, home * 150));
+    const total = clock + PICK + LAST, ms = Math.min(total, CLEAR_MS), rate = total / ms;
+    let top = 0;
+    job(ms, wait, (t) => {
+      const now = t * total;
+      // Where the packet is, and which hands are in it.
+      let k = 0;
+      while (k < n - 1 && now >= hands[k + 1].at) k++;
+      const a = hands[k], b = hands[k + 1];
+      let x = a.x, z = a.z, s = a.s, turn = 0, flip = 0, lift = 0;
+      if (b) { const w = clamp((now - a.at - PICK) / b.leg), e = mix(w, both(w), 0.65); x = mix(a.x, b.x, e); z = mix(a.z, b.z, e); s = mix(a.s, b.s, e); }
+      else {
+        const w = clamp((now - a.at - PICK) / LAST), e = both(w);
+        if (w > 0 && !top) top = pileHigh(used) * hs + all.length * THIN * hs / 2 + 0.004;
+        x = mix(a.x, pile.position.x, e); z = mix(a.z, pile.position.z, e); s = mix(a.s, hs, e); turn = pile.rotation.y * e;
+        flip = Math.PI * both(clamp(w / 0.55));
+        lift = clear(flip, s) + Math.sin(Math.PI * clamp(w / 0.8)) * high + top * both(clamp((w - 0.3) / 0.6));
+      }
+      const cos = Math.cos(flip), sin = Math.sin(flip), cy = Math.cos(turn), sy = Math.sin(turn);
+      for (const p of all) {
+        const h = hands[p.h], f = p.from, o = (p.n * THIN - mid) * s;
+        if (p.h <= k && now >= h.at) { // in the packet: it turns over about its own middle
+          const side = -sin * o, f2 = Math.max(flip, f.flip);
+          set(p.c, x + side * cy, 0.006 + (b ? p.n * THIN * s : mid * s + cos * o) + lift, z - side * sy, turn, f2, s);
+        } else if (now >= h.sq) { // being squared, and raised just enough for the packet to slide under
+          const e = both(clamp((now - h.sq) / SQ));
+          set(p.c, mix(f.x, h.x, e), mix(f.y, 0.006 + p.n * THIN * h.s, e), mix(f.z, h.z, e), mix(f.turn, 0, e), f.flip, f.s);
+        }
+      }
+    }, () => {
+      for (const p of all) drop(p.c);
+      setPile(view0() ? view0().total - view0().left - cards.size : used + all.length);
+      sound("card");
+      tidyFaces();
+    });
+    // The numbers beside a hand go when its cards do.
+    hands.forEach((h) => soon(wait + h.at / rate, () => { if (!keep) for (const key of h.keys) landed.delete(key); onChange(); }));
+    if (!keep && phase === "pay") for (const id of taken) landed.delete(id);
+    sound("swish"); onChange();
   }
+  const view0 = () => last?.view.shoe ?? null;
 
-  function payOut(id, k, h, at, seat, s, first) {
-    const key = `bet:${id}:${k}`, bank = { x: 0, z: L.tray.z };
+  function payOut(id, k, h, at, seat, s, first, hands = 1) {
+    const key = `bet:${id}:${k}`, round = last.view.round, loud = !instant;
     if (first) return;
-    if (!stacks.has(key)) setStack(key, h.bet, at, seat.home, s);
-    const profit = h.paid - h.bet;
-    if (!h.paid) return clearStack(key, bank, 650 + k * 120);
+    const away = edge(seat, at, s), fade = seat === L.me ? 0 : -1;
+    if (!stacks.has(key)) setStack(key, h.bet, at, away, s, { fade: -fade });
+    const side = at.x < -0.4 ? -1 : 1, door = bankDoor(side), late = k * 140, profit = h.paid - h.bet;
+    if (!h.paid) {
+      // Lost: the bet is raked along the cloth to the bank.
+      if (loud) soon(T_RAKE + late, () => sound("slide", 0.9));
+      return clearStack(key, door, T_RAKE + late, { ms: 1250, via: bankVia(side, at), fade: -1 });
+    }
+    const keys = [key];
     if (profit > 0) {
-      const beside = { x: at.x + (at.x > 0.5 ? -0.56 : 0.56) * s, z: at.z };
-      setStack(`win:${id}:${k}`, profit, beside, bank, s, { wait: 600 + k * 200 });
-      clearStackLater(`win:${id}:${k}`, seat.home, 2900);
+      // Paid beside the bet, on the open side; behind it when the hand was split.
+      const hx = away.x - at.x, hz = away.z - at.z, hl = Math.hypot(hx, hz), d = { x: hx / hl, z: hz / hl }, n = { x: d.z, z: -d.x };
+      if (Math.abs(n.z) > 0.3 ? n.z > 0 : n.x > 0 === at.x > 0.5) { n.x = -n.x; n.z = -n.z; }
+      const gap = (stacks.get(key).list.length > COL || profit > h.bet * 1.5 || chipsFor(profit).length > COL ? 1.1 : 0.62) * s; // big piles need more room
+      const F = hands > 1 ? { x: at.x - d.x * gap, z: at.z - d.z * gap } : { x: at.x + n.x * gap, z: at.z + n.z * gap };
+      if (h.result === "blackjack") keys.push(...pushLot(`win:${id}:${k}`, profit, { x: F.x - d.x * 0.22 * s, z: F.z - d.z * 0.22 * s }, d, n, door, side, s, T_CUT + late));
+      else {
+        // The dealer cuts the amount from the tray and sets it down.
+        setStack(`win:${id}:${k}`, profit, F, door, s, { wait: T_CUT + late, ms: 1050, ease: shove, via: bankVia(side, F), fade: 1, hiss: 0.9 });
+        keys.push(`win:${id}:${k}`);
+      }
     }
-    clearStackLater(key, seat.home, 2900);
+    // Then the whole lot is drawn in by the player: a push just goes back.
+    soon(T_HOME + late / 2, () => {
+      if (phase !== "pay" || last.view.round !== round) return;
+      if (loud) sound("slide", 0.8);
+      for (const q of keys) { const st = stacks.get(q); if (st) clearStack(q, { x: st.at.x + away.x - at.x, z: st.at.z + away.z - at.z }, 0, { ms: 850, fade }); }
+    });
   }
-  const clearStackLater = (key, to, wait) => soon(wait, () => { sound("chip"); clearStack(key, to, 0, 620); });
 
-  /** Blackjack: chips burst out of your circle and fall off the table. */
-  function burst() {
-    if (calm.matches || document.hidden) return;
-    const from = L.me.bet;
-    for (let i = 0; i < 46; i++) {
-      const c = makeChip([500, 100, 50, 10][i % 4]);
-      const a = i * 2.399, v = 1.1 + (i * 0.618 % 1) * 2.6, up = 5.6 + (i * 0.371 % 1) * 3.2;
-      const spin = 5 + (i % 5) * 2;
-      c.m.visible = false;
-      soon(i * 14, () => { c.m.visible = true; });
-      job(1900, i * 14, (t) => {
-        const s = t * 1.9;
-        c.m.position.set(from.x + Math.cos(a) * v * s, 0.2 + up * s - 6.2 * s * s, from.z + Math.sin(a) * v * s * 0.8);
-        c.m.rotation.set(spin * s, a, spin * 0.7 * s);
-      }, () => scene.remove(c.m));
+  const SMALLER = { 5000: [1000, 5], 1000: [500, 2], 500: [100, 5], 100: [50, 2], 50: [10, 5], 10: [5, 2] };
+  /** The same amount in more, smaller chips: a blackjack is paid generously. */
+  function richChips(n) {
+    const list = chipsFor(n);
+    while (list.length < 9) {
+      const i = list.findIndex((v) => SMALLER[v] && list.length + SMALLER[v][1] <= 17);
+      if (i < 0) break;
+      const [v, k] = SMALLER[list[i]];
+      list.splice(i, 1, ...Array(k).fill(v));
+      list.sort((a, b) => b - a);
     }
-    shake(0.07);
+    return list;
+  }
+  /** Blackjack: up to three piles are pushed over slowly from the bank, and the front one spills as it stops. */
+  function pushLot(name, amount, F, d, n, door, side, s, wait) {
+    const rich = richChips(amount), piles = rich.length >= 9 ? 3 : rich.length >= 5 ? 2 : 1, loud = !instant;
+    const back = piles === 1 ? 0 : rich.length - Math.ceil(rich.length * 0.4), half = piles === 3 ? Math.ceil(back / 2) : back;
+    const parts = [rich.slice(back), rich.slice(0, half), rich.slice(half, back)].slice(0, piles);
+    const spots = [[0, 0], piles === 3 ? [-0.52, 0.28] : [-0.56, 0], [-0.52, -0.28]]; // back along the push, and across it
+    if (loud) soon(wait, () => sound("slide", 1.7));
+    return parts.map((list, g) => {
+      const G = { x: F.x + (d.x * spots[g][0] + n.x * spots[g][1]) * s, z: F.z + (d.z * spots[g][0] + n.z * spots[g][1]) * s };
+      const via = { x: mix(G.x - d.x * 1.9, door.x + side * 0.9, 0.45), z: G.z - d.z * 1.9 };
+      const key = `${name}:${g}`, st = { list: [], at: G, s }, sx = d.x + n.x * 0.75, sz = d.z + n.z * 0.75, sl = Math.hypot(sx, sz), dir = { x: sx / sl, z: sz / sl }; // it spills outwards, clear of the cards
+      stacks.set(key, st);
+      list.forEach((v, i) => {
+        const c = makeChip(v, s, i === 0), to = stackAt(G, i, s), p = stackAt(door, i, s), top = i === list.length - 1;
+        c.m.position.set(p.x, p.y, p.z); c.m.rotation.y = to.r + wobble(i, g + 3) * 25;
+        st.list.push(c);
+        // The piles behind leave the tray a moment after the front one.
+        slideChip(c, to, { ms: 1550, wait: wait + (g ? 190 : 0) + i * LAG * 1.6, ease: shove, via, fade: 1, done: top ? () => { if (g) { if (loud) sound("stack"); } else spill(st, dir, loud); } : null });
+      });
+      return key;
+    });
+  }
+  const tipAxis = new T.Vector3(), UP = new T.Vector3(0, 1, 0), tipTurn = new T.Quaternion();
+  /** The pile stops, its top chips do not: they slide off the front and come to rest leaning on each other. */
+  function spill(st, dir, loud) {
+    const all = st.list.length, n = Math.min(3, all - 1), s = st.s;
+    if (loud) sound(n > 0 ? "spill" : "clay");
+    for (let e = 1; e <= n; e++) {
+      const c = st.list[all - n + e - 1], far = (CHIP_R * 2.06 + (e - 1) * 0.2) * s, across = wobble(e, 4) * 4 * s;
+      const tx = st.at.x + dir.x * far - dir.z * across, tz = st.at.z + dir.z * far + dir.x * across;
+      const ty = (CHIP_H / 2 + (e > 1 ? 0.072 : 0)) * s, tilt = e > 1 ? 0.3 : 0, edgeAt = CHIP_R * s / far;
+      let got = false, fx = 0, fy = 0, fz = 0, fr = 0;
+      c.lean = true;
+      c.stop?.();
+      c.stop = job(420 + e * 70, (n - e) * 40, (t) => {
+        const p = c.m.position;
+        if (!got) { got = true; fx = p.x; fy = p.y; fz = p.z; fr = c.m.rotation.y; }
+        const u = rest(t), fall = Math.max(0, (u - edgeAt) / (1 - edgeAt)); // held up until it is past the edge of the pile
+        p.set(mix(fx, tx, u), mix(fy, ty, fall * fall), mix(fz, tz, u));
+        c.m.quaternion.setFromAxisAngle(tipAxis.set(dir.z, 0, -dir.x), tilt * fall + Math.sin(Math.PI * fall) * -0.12).multiply(tipTurn.setFromAxisAngle(UP, fr + u * 0.4));
+      }, () => { c.stop = null; });
+    }
+  }
+
+  /** Your own hand is settled. The chips are moved for every seat by payOut; this is the table leaning in for a blackjack. */
+  function win(kind) {
+    if (!L || kind !== "blackjack" || calm.matches || document.hidden) return;
+    const round = last?.view.round;
+    focus(0.06, L.me.bet.x * 0.4, L.me.bet.z * 0.45, 1700);
+    soon(3500, () => { if (phase === "pay" && last.view.round === round) focus(0, 0, 0, 1300); });
   }
 
   /** Screen places for labels. */
@@ -555,5 +966,5 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     return { side: Math.sign(seat.x), edge, tag: project(seat.x, 0, seat.z + H / 2 * seat.s), total: project((left.x + right.x) / 2, 0, Math.min(left.z, right.z) - H / 2 * seat.s), bet: project(seat.bet.x, 0, seat.bet.z + 0.4 * (id === last.you ? 1.12 : L.tall ? 0.72 : 0.9)) };
   }
 
-  return { sync, resize, where, burst, shake, landed: (k) => landed.has(k), get results() { return results; }, get tall() { return !!L?.tall; }, idle: () => !jobs.size, stats: () => renderer.info.render };
+  return { sync, resize, where, win, burst: () => win("blackjack"), shake, landed: (k) => landed.has(k), get results() { return results; }, get tall() { return !!L?.tall; }, idle: () => !jobs.size, stats: () => renderer.info.render };
 }

@@ -498,13 +498,16 @@ export class Room {
     if (waking) for (const s of this.seats) if (!s.bot) s.offlineSince = now;
     const seat = this.seat(member.id);
     if (seat) seat.offlineSince = null;
-    if (waking && !this.paused && this.playing()) {
-      // Do not greet a returning player with a turn that has half a second left.
-      const v = viewFor(this.game, null);
-      if (v.phase === "turn" && v.deadline !== null) this.gameAt = Math.min(this.gameAt, v.deadline - Math.min(WAKE_GRACE, this.settings.timer * 1000 || WAKE_GRACE));
-    }
+    if (waking && !this.paused && this.playing()) this.wokeUp();
     member.send(JSON.stringify({ t: "welcome", id: member.id, token, now }));
     this.commit();
+  }
+
+  /** The first person is back at a table that was asleep in the middle of a game. */
+  wokeUp() {
+    // Do not greet a returning player with a turn that has half a second left.
+    const v = viewFor(this.game, null);
+    if (v.phase === "turn" && v.deadline !== null) this.gameAt = Math.min(this.gameAt, v.deadline - Math.min(WAKE_GRACE, this.settings.timer * 1000 || WAKE_GRACE));
   }
 
   leave(member) {

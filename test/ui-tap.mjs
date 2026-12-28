@@ -6,7 +6,7 @@ const mk = async (w, h) => (await b.newContext({ viewport: { width: w, height: h
 let bad = 0;
 const check = (name, ok, more = "") => { if (!ok) bad++; console.log(ok ? "ok " : "BAD", name, more); };
 const [a, c] = [await mk(375, 667), await mk(812, 375)];
-await a.goto(base); await a.getByRole("button", { name: "Create a table" }).tap(); await a.waitForURL(/\/r\//); await c.goto(a.url());
+await a.goto(base + "/bluff"); await a.getByRole("button", { name: "Create a table" }).tap(); await a.waitForURL(/\/r\//); await c.goto(a.url());
 for (const [p, n] of [[a, "Riya"], [c, "Dev"]]) { await p.locator(".join input").fill(n); await p.locator(".join button").tap(); await p.locator(".players li b", { hasText: n }).waitFor(); }
 await a.evaluate(() => { for (const s of [".setting input[name=window][value='0']", ".setting input[name=end][value='first']"]) document.querySelector(s).click(); });
 await a.waitForTimeout(700);
@@ -14,7 +14,7 @@ check("two fast rule changes", await a.evaluate(() => [".setting input[name=wind
 await a.locator(".setting input[name=timer][value='0']").check({ force: true }).catch(() => {});
 await a.getByRole("button", { name: "Start game" }).tap();
 for (const [p, n] of [[a, "phone"], [c, "landscape"]]) {
-  await p.locator(".hand button").first().waitFor(); await p.waitForTimeout(400);
+  await p.locator(".hand button").first().waitFor(); await p.waitForTimeout(3000); // after the deal has landed
   const spots = await p.evaluate(() => {
     const cards = [...document.querySelectorAll(".hand button")];
     const hit = new Map(cards.map((x) => [x, []]));

@@ -12,7 +12,7 @@ const [a, c] = [await mk(375, 700, true), await mk(1280, 800, false)];
 let bad = 0;
 const check = (name, ok, more = "") => { if (!ok) bad++; console.log(ok ? "ok " : "BAD", name, more); };
 const base = `http://localhost:${app.port}`;
-await a.goto(base); await a.getByRole("button", { name: "Create a table" }).click(); await a.waitForURL(/\/r\//); await c.goto(a.url());
+await a.goto(base + "/bluff"); await a.getByRole("button", { name: "Create a table" }).click(); await a.waitForURL(/\/r\//); await c.goto(a.url());
 for (const [p, n] of [[a, "Riya"], [c, "Dev"]]) { await p.locator(".join input").fill(n); await p.locator(".join button").click(); await p.locator(".players li b", { hasText: n }).waitFor(); }
 await a.getByRole("button", { name: "Start game" }).click(); await a.locator(".hand button").first().waitFor();
 const labels = (p) => p.evaluate(() => [...document.querySelectorAll(".hand button")].filter((x) => { const r = x.getBoundingClientRect(); return r.width && r.height; }).map((x) => x.getAttribute("aria-label")).sort());

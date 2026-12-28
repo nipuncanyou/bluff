@@ -128,11 +128,19 @@ async function onRequest(req, res, rooms, mayCreate) {
     if (req.method !== "POST") return replyJson(req, res, 405, { error: "Use POST." }, { Allow: "POST" });
     return createRoom(req, res, rooms, mayCreate);
   }
+  // Which game a table code belongs to, so the home page can send a pasted code to the right place.
+  const code = /^\/api\/rooms\/([a-hjkmnp-z2-9]{8})$/.exec(pathname);
+  if (code) {
+    if (req.method !== "GET" && req.method !== "HEAD") return replyJson(req, res, 405, { error: "Use GET." }, { Allow: "GET, HEAD" });
+    const room = rooms.get(code[1]);
+    return room ? replyJson(req, res, 200, { game: room.constructor.kind }) : replyJson(req, res, 404, { error: "No table has that code." });
+  }
   if (req.method !== "GET" && req.method !== "HEAD") {
     return reply(req, res, 405, "Method not allowed", { "Content-Type": TYPES[".txt"], Allow: "GET, HEAD" });
   }
   if (pathname === "/healthz") return reply(req, res, 200, "ok", { "Content-Type": TYPES[".txt"] });
-  if (pathname === "/" || /^\/r\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "index.html"));
+  if (pathname === "/") return serveFile(req, res, path.join(PUBLIC, "home/index.html"));
+  if (/^\/bluff\/?$/.test(pathname) || /^\/r\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "index.html"));
   if (/^\/blackjack\/?$/.test(pathname) || /^\/b\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "blackjack/index.html"));
   // Seat photos: only for people who know the table and the photo's own random key.
   const seat = /^\/photo\/([a-z2-9]{8})\/([A-Za-z0-9_-]{22})$/.exec(pathname);

@@ -6,11 +6,11 @@ const check = (n, ok, more = "") => { if (!ok) bad++; console.log(ok ? "ok " : "
 const mk = async (w, h) => { const c = await k.browser.newContext({ viewport: { width: w, height: h }, isMobile: w < 1000, hasTouch: w < 1000, deviceScaleFactor: 2 }); const p = await c.newPage(); p.problems = watch(p); return p; };
 const [a, b] = [await mk(375, 812), await mk(1280, 640)];
 let file = process.argv[2];
-if (!file) { const t = await mk(300, 600); await t.goto(k.base); file = { name: "x.png", mimeType: "image/png", buffer: await t.screenshot() }; await t.context().close(); }
+if (!file) { const t = await mk(300, 600); await t.goto(k.base + "/bluff"); file = { name: "x.png", mimeType: "image/png", buffer: await t.screenshot() }; await t.context().close(); }
 const sit = async (p, n) => { await p.locator("#name").fill(n); await p.getByRole("button", { name: "Sit down" }).click(); await p.locator(".players li b", { hasText: n }).waitFor(); };
 const loaded = (p, sel) => p.waitForFunction((s) => { const e = document.querySelector(s); return e && e.complete && e.naturalWidth === 112; }, sel, { timeout: 5000 }).then(() => true, () => false);
 const choose = async (p, f) => { const [c] = await Promise.all([p.waitForEvent("filechooser"), p.getByRole("button", { name: /Add photo|Change photo/ }).click()]); await c.setFiles(f); };
-await a.goto(k.base); await a.getByRole("button", { name: "Create a table" }).click(); await a.waitForURL(/\/r\//); await sit(a, "Big Daddy");
+await a.goto(k.base + "/bluff"); await a.getByRole("button", { name: "Create a table" }).click(); await a.waitForURL(/\/r\//); await sit(a, "Big Daddy");
 await b.goto(a.url()); await sit(b, "Riya");
 await choose(a, file);
 check("own photo shows", await loaded(a, ".players .photo")); check("friend sees it", await loaded(b, ".players .photo"));
@@ -24,7 +24,7 @@ check("on the seat in the game", await loaded(b, ".seat .photo")); await b.waitF
 const url = await b.locator(".seat .photo").getAttribute("src");
 // A new table: the photo comes back by itself.
 const c = await a.context().newPage(); c.problems = watch(c);
-await c.goto(k.base); await c.getByRole("button", { name: "Create a table" }).click(); await c.waitForURL(/\/r\//); await sit(c, "Big Daddy");
+await c.goto(k.base + "/bluff"); await c.getByRole("button", { name: "Create a table" }).click(); await c.waitForURL(/\/r\//); await sit(c, "Big Daddy");
 check("remembered at the next table", await loaded(c, ".players .photo"));
 await c.getByRole("button", { name: "Menu" }).click(); await c.getByRole("button", { name: "Take your photo off" }).click(); await c.waitForTimeout(300);
 await c.screenshot({ path: "test/shots/ph-menu.png" });
