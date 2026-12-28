@@ -535,12 +535,17 @@ test("without a clock, somebody who dropped is played for after a while and sat 
   const [a, b, c] = players;
   await playTo(players, room, "bet", "flop");
   await b.drop();
+  await upTo(() => room.seat(b.id).offlineSince != null, "seen as away");
+  const left = room.seat(b.id).offlineSince, away = () => room.clock.now() - left;
   a.autoplay(free); c.autoplay(free);
   await upTo(() => room.game.players.find((p) => p.id === b.id).sittingOut, "sat out");
   const { hand } = room.game;
   await upTo(() => room.game.hand > hand + 2, "the others play on");
-  assert.ok(room.seat(b.id), "the chair is kept");
+  // Ten minutes are six seconds here, so a slow computer may already be past them.
+  const spent = away();
+  assert.ok(room.seat(b.id) || spent >= 600_000, `the chair is kept (gone after ${spent} ms)`);
   await upTo(() => !room.seat(b.id), "the chair is given up after ten minutes", 20_000);
+  assert.ok(away() >= 600_000, "and not sooner");
   clean(...players);
 });
 
