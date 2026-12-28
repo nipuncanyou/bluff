@@ -490,13 +490,13 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       tilt: tall ? 0.3 : 0.56,
     };
   }
-  const cam = { push: 0, x: 0, z: 0, shake: 0 };
+  const cam = { push: 0, x: 0, z: 0, shake: 0, low: 0 };
   let base = { d: 12, y: 0 };
   const eye = new T.Vector3();
   function aim() {
-    const d = base.d * (1 - cam.push), tz = -0.25 + cam.z;
-    const n = Math.hypot(1, L.tilt);
-    eye.set(cam.x + cam.shake * 0.4, d / n, tz + d * L.tilt / n);
+    const d = base.d * (1 - cam.push), tz = -0.25 + cam.z, tilt = L.tilt + cam.low;
+    const n = Math.hypot(1, tilt);
+    eye.set(cam.x + cam.shake * 0.4, d / n, tz + d * tilt / n);
     camera.position.copy(eye);
     camera.lookAt(cam.x, 0, tz + cam.shake);
     camera.updateMatrixWorld();
@@ -515,7 +515,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     camera.clearViewOffset();
     camera.updateProjectionMatrix();
     const keep = { ...cam };
-    Object.assign(cam, { push: 0, x: 0, z: 0, shake: 0 });
+    Object.assign(cam, { push: 0, x: 0, z: 0, shake: 0, low: 0 });
     // The nearest camera that still shows the whole table between the bars.
     let lo = 4, hi = 45, mid = 0;
     for (let i = 0; i < 22; i++) {
@@ -540,11 +540,20 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     if (last) { instant = true; sync(last.view, last.you, last.draft); instant = false; }
     poke();
   }
-  let camStop = null;
-  function focus(push, x, z, ms = 900) {
+  let camStop = null, camTurn = 0;
+  function focus(push, x, z, ms = 900, low = 0) {
+    camTurn++;
+    if (calm.matches) return; // reduced motion: the camera stays where it is
     camStop?.();
     const from = { ...cam };
-    camStop = job(ms, 0, (t) => { const u = both(t); cam.push = mix(from.push, push, u); cam.x = mix(from.x, x, u); cam.z = mix(from.z, z, u); aim(); });
+    camStop = job(ms, 0, (t) => { const u = both(t); cam.push = mix(from.push, push, u); cam.x = mix(from.x, x, u); cam.z = mix(from.z, z, u); cam.low = mix(from.low, low, u); aim(); });
+  }
+  /** The camera drops in closer and lower over your own hand, stays for `hold` ms, and eases back unless something else took it. */
+  function lean(ms, hold, back = 1100) {
+    if (calm.matches || instant || document.hidden) return;
+    focus(L.tall ? 0.2 : 0.26, L.me.x, mix(L.me.bet.z, L.me.z, 0.45) + 0.25, ms, L.tall ? 0.1 : 0.16);
+    const mine = camTurn;
+    soon(ms + hold, () => { if (camTurn === mine) focus(0, 0, 0, back); });
   }
   const shake = (px = 0.05) => job(360, 0, (t) => { cam.shake = Math.sin(t * 26) * px * (1 - t); aim(); });
 
@@ -576,6 +585,60 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   const dealerStep = (n) => Math.min(0.72, (L.tall ? 1.3 : 2.6) / Math.max(1, n - 1)) * L.dealer.s;
   const same = (a, b) => a && Math.abs(a.x - b.x) + Math.abs(a.z - b.z) + Math.abs(a.s - b.s) + Math.abs(a.flip - b.flip) < 0.001;
   const land = (key) => { landed.add(key); sound("card"); onChange(); };
+  const points = (ids) => { let n = 0, ace = false; for (const id of ids) { if (!id) continue; const r = id.slice(0, -2); ace ||= r === "A"; n += r === "A" ? 1 : Math.min(10, Number(r) || 10); } return ace && n <= 11 ? n + 10 : n; };
+  /** A blackjack: the two cards are lifted, squared together and pressed down on the cloth, then let go. */
+  function snap(ids, mine) {
+    const pair = ids.map((id) => cards.get(id));
+    if (pair.some((c) => !c || c.stop || !c.to) || instant) return;
+    const mid = (pair[0].to.x + pair[1].to.x) / 2, high = mine ? 0.2 : 0.1;
+    pair.forEach((c, k) => {
+      const to = c.to;
+      c.stop = job(mine ? 760 : 520, 0, (t) => {
+        // up and together, down hard, held under the hand, then spread again
+        const up = t < 0.42 ? out(t / 0.42) : t < 0.54 ? 1 - ((t - 0.42) / 0.12) ** 2 : 0, close = t < 0.42 ? both(t / 0.42) : t < 0.72 ? 1 : 1 - both((t - 0.72) / 0.28);
+        set(c, mix(to.x, mid + (k - 0.5) * 0.2 * to.s, close * 0.8), to.y + up * high, to.z, (k ? -1 : 1) * 0.05 * up, to.flip, to.s * (1 + up * 0.05));
+        c.bend(up * 0.22 - (t > 0.54 && t < 0.72 ? 0.05 : 0));
+      }, () => { c.stop = null; put(c, to); c.bend(0); });
+    });
+    soon((mine ? 760 : 520) * 0.54, () => { sound("card"); sound("clay"); if (mine) knock(0.5); });
+    if (mine) lean(520, 900, 900);
+  }
+  /** The table is struck: everything lying still hops a hair and settles. Nothing is made while it runs. */
+  function knock(power = 1) {
+    if (calm.matches || instant) return;
+    const high = 0.035 * power;
+    job(300, 0, (t) => {
+      const hop = t < 0.45 ? Math.sin(Math.PI * t / 0.45) * high : Math.sin(Math.PI * (t - 0.45) / 0.55) * high * 0.22;
+      for (const c of cards.values()) if (!c.stop) c.g.position.y = c.pos.y + hop * 0.6;
+      for (const st of stacks.values()) for (let i = 0; i < st.list.length; i++) { const c = st.list[i]; if (!c.stop && !c.lean) c.m.position.y = (CHIP_H / 2 + (i % COL) * (CHIP_H + 0.002)) * st.s + hop * (1 + (i % COL) * 0.12); }
+    });
+    shake(0.035 * power);
+  }
+  /** The hole card: the corner is peeled up slowly, held for a beat, then the card is turned. */
+  function turnHole(c, to, done) {
+    c.stop?.();
+    const from = { ...c.pos };
+    c.to = to;
+    c.stop = job(1500, 120, (t) => {
+      const peel = t < 0.5 ? both(t / 0.5) : 1, over = both(clamp((t - 0.64) / 0.36));
+      const flip = mix(Math.PI - 0.42 * peel, to.flip, over), u = both(clamp((t - 0.6) / 0.4));
+      set(c, mix(from.x, to.x, u), mix(from.y, to.y, u) + clear(flip, to.s) + Math.sin(Math.PI * over) * 0.05, mix(from.z, to.z, u), 0, flip, to.s);
+      c.bend(peel * 0.55 * (1 - over) + Math.sin(Math.PI * over) * 0.3);
+    }, () => { c.stop = null; put(c, to); c.bend(0); done?.(); });
+  }
+  /** A card the dealer draws: slid out face down, held, then turned. hard = it lands with a knock (the dealer is over). */
+  function dealerDraw(c, to, { wait = 0, hold = 130, hard = false, done } = {}) {
+    c.stop?.();
+    const a = mouth.in, b = mouth.out, yaw = shoe.rotation.y + Math.PI / 2, s0 = shoe.scale.x, IN = 400, TURN = 300, ms = IN + hold + TURN;
+    c.to = to;
+    set(c, a.x, a.y, a.z, yaw, Math.PI, s0);
+    c.stop = job(ms, wait, (t) => {
+      const now = t * ms, pull = out(clamp(now / 150)), go = slide(clamp((now - 60) / (IN - 60))), over = clamp((now - IN - hold) / TURN), e = hard ? over * over : both(over);
+      const flip = mix(Math.PI, to.flip, e), s = mix(s0, to.s, go);
+      set(c, mix(mix(a.x, b.x, pull), to.x, go), mix(mix(a.y, b.y, pull), to.y, go) + clear(flip, s) + Math.sin(Math.PI * over) * (hard ? 0.16 : 0.03), mix(mix(a.z, b.z, pull), to.z, go), mix(yaw, 0, go), flip, s);
+      c.bend(Math.sin(Math.PI * over) * (hard ? 0.5 : 0.3));
+    }, () => { c.stop = null; put(c, to); c.bend(0); done?.(); if (hard) { sound("slam"); knock(1); } });
+  }
 
   // ---- piles of chips on the cloth ----
   const COL = 10, LAG = 13; // chips in one column; how much later each higher chip starts to move, in ms
@@ -677,13 +740,14 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     if (phase !== was) {
       results = false;
       if (phase === "dealer") focus(0.1, 0, L.dealer.z * 0.06, 800);
-      else if (cam.push) focus(0, 0, 0, 700);
+      else if (was === "dealer" && cam.push) focus(0, 0, 0, 700);
     }
 
     // Cards that should be on the table, in the order they are dealt.
     if (view.round !== lastRound) { for (const id of taken) landed.delete(id); taken.clear(); busting.clear(); }
     if ((view.decks ?? null) !== decks) { decks = view.decks ?? null; paintFelt(L); }
-    const want = [];
+    const want = [], naturals = new Map(); // second card of a blackjack -> its two cards
+    for (const p of view.players) if (p.hands.length === 1 && p.hands[0].cards.length === 2 && points(p.hands[0].cards) === 21) naturals.set(p.hands[0].cards[1], p.hands[0].cards);
     view.players.forEach((p, a) => p.hands.forEach((h, k) => {
       const seat = seats.get(p.id), hand = `${p.id}:${k}`;
       // A hand that went over is taken at once, as at a real table. Someone who arrives later never sees it.
@@ -701,8 +765,8 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       hole.id = shown;
       hole.top.material.map = face(shown);
       const to = want.find((x) => x.key === shown).to;
-      moveCard(hole, to, { ms: 900, wait: 350, lift: 0.08, curl: 0.55, ease: both, done: () => { landed.add(shown); sound("flip"); onChange(); } });
-      soon(350, () => sound("swish"));
+      if (instant || calm.matches) moveCard(hole, to, { ms: 600, done: () => { landed.add(shown); onChange(); } });
+      else { turnHole(hole, to, () => { landed.add(shown); sound("flip"); onChange(); }); soon(120, () => sound("swish")); }
     }
 
     const keys = new Set(want.map((x) => x.key));
@@ -720,7 +784,11 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       made.g.visible = false;
       const wait = fresh ? n++ * 230 : n++ * 260;
       soon(wait, () => { made.g.visible = true; sound("deal"); });
-      dealCard(made, to, { wait, over: chips, done: () => land(key) });
+      if (hand === "dealer" && i > 1 && id && !instant && !calm.matches) {
+        // The dealer's own draws: a hold before the turn, longer when the hand could still go over.
+        const before = points(view.dealer.slice(0, i)), after = points(view.dealer.slice(0, i + 1));
+        dealerDraw(made, to, { wait, hold: before >= 12 && before <= 16 ? 290 : 130, hard: after > 21, done: () => land(key) });
+      } else dealCard(made, to, { wait, over: chips, done: () => { land(key); const pair = naturals.get(key); if (pair) snap(pair, hand.startsWith(you + ":")); } });
     }
     // The shoe and the discard holder show the count the server gives. With no count, the shoe stays full.
     const box = view.shoe ?? null, full = (view.decks ?? 4) * 52;
@@ -733,6 +801,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
 
     // Bets, and what they win.
     const live = new Set();
+    const round = phase === "pay" && points(view.dealer) > 21 ? [...seats.values()].sort((a, b) => pickOrder(a) - pickOrder(b)) : null;
     for (const p of view.players) {
       const seat = seats.get(p.id), mine = p.id === you, s = mine ? 1.12 : L.tall ? 0.72 : 0.9;
       if (!seat) continue; // a player who deals has a bank, not a bet
@@ -741,7 +810,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
         const key = `bet:${p.id}:${k}`;
         const at = seat.bets?.[hands.length]?.[k] ?? ((seat.bets ??= {})[hands.length] ??= hands.map((_, i) => ({ x: seat.bet.x + (i - (hands.length - 1) / 2) * 0.56 * seat.s, z: seat.bet.z })))[k];
         live.add(key);
-        if (phase === "pay" && was !== "pay") return payOut(p.id, k, h, at, seat, s, first, hands.length);
+        if (phase === "pay" && was !== "pay") return payOut(p.id, k, h, at, seat, s, first, hands.length, round ? round.indexOf(seat) * 260 : 0);
         if (phase === "pay") return;
         if (h.bet) setStack(key, h.bet, at, edge(seat, at, s), s, { chips: h.chips?.length ? h.chips : null, fade: mine ? 0 : 1 });
         else if (stacks.has(key)) clearStack(key, edge(seat, at, s), 0, { fade: mine ? 0 : -1 });
@@ -855,12 +924,12 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   }
   const view0 = () => last?.view.shoe ?? null;
 
-  function payOut(id, k, h, at, seat, s, first, hands = 1) {
+  function payOut(id, k, h, at, seat, s, first, hands = 1, roll = 0) {
     const key = `bet:${id}:${k}`, round = last.view.round, loud = !instant;
     if (first) return;
     const away = edge(seat, at, s), fade = seat === L.me ? 0 : -1;
     if (!stacks.has(key)) setStack(key, h.bet, at, away, s, { fade: -fade });
-    const side = at.x < -0.4 ? -1 : 1, door = bankDoor(side), late = k * 140, profit = h.paid - h.bet;
+    const side = at.x < -0.4 ? -1 : 1, door = bankDoor(side), late = k * 140 + roll, profit = h.paid - h.bet;
     if (!h.paid) {
       // Lost: the bet is raked along the cloth to the bank.
       if (loud) soon(T_RAKE + late, () => sound("slide", 0.9));
@@ -881,7 +950,8 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       }
     }
     // Then the whole lot is drawn in by the player: a push just goes back.
-    soon(T_HOME + late / 2, () => {
+    if (h.result === "blackjack" && seat === L.me) lean(900, 2100, 1100); // down over the hand for the push and the spill
+    soon(T_HOME + (late - roll) / 2, () => {
       if (phase !== "pay" || last.view.round !== round) return;
       if (loud) sound("slide", 0.8);
       for (const q of keys) { const st = stacks.get(q); if (st) clearStack(q, { x: st.at.x + away.x - at.x, z: st.at.z + away.z - at.z }, 0, { ms: 850, fade }); }
@@ -949,8 +1019,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   function win(kind) {
     if (!L || kind !== "blackjack" || calm.matches || document.hidden) return;
     const round = last?.view.round;
-    focus(0.06, L.me.bet.x * 0.4, L.me.bet.z * 0.45, 1700);
-    soon(3500, () => { if (phase === "pay" && last.view.round === round) focus(0, 0, 0, 1300); });
+    if (!cam.push && phase === "pay" && round === last?.view.round) lean(900, 1800, 1100); // payOut has usually done this already
   }
 
   /** Screen places for labels. */
@@ -966,5 +1035,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     return { side: Math.sign(seat.x), edge, tag: project(seat.x, 0, seat.z + H / 2 * seat.s), total: project((left.x + right.x) / 2, 0, Math.min(left.z, right.z) - H / 2 * seat.s), bet: project(seat.bet.x, 0, seat.bet.z + 0.4 * (id === last.you ? 1.12 : L.tall ? 0.72 : 0.9)) };
   }
 
-  return { sync, resize, where, win, burst: () => win("blackjack"), shake, landed: (k) => landed.has(k), get results() { return results; }, get tall() { return !!L?.tall; }, idle: () => !jobs.size, stats: () => renderer.info.render };
+  return { sync, resize, where, win, burst: () => win("blackjack"), shake, landed: (k) => landed.has(k), get results() { return results; }, get tall() { return !!L?.tall; }, idle: () => !jobs.size, stats: () => renderer.info.render,
+    /** For checks: what lies on the table, where, and where the camera is. */
+    state: () => ({ cards: [...cards].map(([k, c]) => ({ k, x: c.pos.x, y: c.pos.y, z: c.pos.z, flip: c.pos.flip, to: c.to && { x: c.to.x, z: c.to.z, flip: c.to.flip } })), stacks: [...stacks].map(([k, st]) => ({ k, sum: st.list.reduce((n, c) => n + c.v, 0), off: Math.max(0, ...st.list.map((c, i) => c.lean ? 0 : Math.hypot(c.m.position.x - stackAt(st.at, i, st.s).x, c.m.position.z - stackAt(st.at, i, st.s).z))) })), cam: { ...cam }, taken: [...taken] }) };
 }
