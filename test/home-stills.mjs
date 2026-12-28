@@ -6,7 +6,7 @@ import { setup } from "./ui-kit.mjs";
 
 const OUT = new URL("../public/home/", import.meta.url).pathname;
 const VIEW = { width: 1400, height: 1000 }, DPR = 2;
-const CROP = { x: 100, y: 0, w: 1200, h: 800 }; // the part of the view that becomes the picture
+const CROP = { x: 70, y: 0, w: 1260, h: 840 }; // the part of the view that becomes the picture
 const PLATE_W = 1680; // pixels across in the saved picture
 const SHOE = { x: 1040, y: 236 }; // where cards leave the shoe, in the view
 const BET = 760, CHIPS = 1240;
