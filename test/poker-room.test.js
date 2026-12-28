@@ -80,7 +80,7 @@ async function newRoom(app, settings) {
 }
 
 const GAME = ["actionSeq", "blinds", "board", "button", "buttonSpot", "can", "canRebuy", "canShow", "canStart", "deadline", "hand", "lastAct", "minTo", "nextSettings", "phase", "players", "pots", "proof", "results", "returned", "settings", "street", "toCall", "turn"];
-const PLAYER = ["bet", "bought", "cards", "chips", "handName", "id", "last", "left", "name", "shown", "sittingOut", "spot", "state", "total"];
+const PLAYER = ["bet", "bought", "cards", "chips", "handName", "id", "last", "left", "name", "removing", "shown", "sittingOut", "spot", "state", "total", "waiting"];
 
 class Client {
   constructor(app, room, token) {
@@ -434,10 +434,13 @@ test("removed in the middle of a hand, in and out of turn", async () => {
     const { hand } = room.game;
     const target = (room.game.turn.id === b.id) === inTurn ? b : c;
     a.send({ t: "kick", id: target.id });
+    await a.until((r) => r.game.players.find((p) => p.id === target.id).removing);
+    assert.equal(target.me().state, "in", "the hand is still theirs");
+    for (const p of players) p.autoplay(free);
     await target.until(() => target.msgs.some((m) => m.t === "kicked"));
     await target.until((r) => r.seats.length === 2);
+    for (const p of players) p.stop();
     assert.ok(!target.g.can && !target.me());
-    assert.equal(room.game.hand, hand);
     await target.refused({ t: "sit", name: "Back" }, /removed/);
     const left = players.filter((p) => p !== target);
     for (const p of left) p.autoplay(free);

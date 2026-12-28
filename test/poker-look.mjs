@@ -60,6 +60,8 @@ export const SCENES = {
   broke: [[room(3, { ...down(3), board: [], pots: [], phase: "deal", canRebuy: true }, (i) => (i ? {} : { chips: 0, state: "out", cards: null, handName: null }))]],
   out: [[room(3, { turn: { id: "p2", deadline: Date.now() + 9000 } }, (i) => (i ? {} : { sittingOut: true, state: "out", cards: null, handName: null }))]],
   menu: [[facing(6)], (p) => p.click("#menu")],
+  blind6: [[room(6, { turn: { id: "p3", deadline: Date.now() + 9000 }, toCall: 40 }, (i) => (i ? {} : { state: "waiting", waiting: "bigBlind", cards: null, handName: null, total: 0 }))]],
+  leaving6: [[room(6, { ...yours() }, (i) => (i === 1 || i === 5 ? { removing: true } : {}))], (p) => p.click("#menu")],
   setup: [[facing(6)], async (p) => { await p.click("#menu"); await p.click("text=Table settings"); }],
   ranks: [[facing(6)], (p) => p.click(".handname")],
   fair: [[facing(6), pay(6, "p0", [0, 2, 4])], async (p) => { await p.click("#menu"); await p.click("text=Check the shuffle"); }],

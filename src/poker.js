@@ -7,6 +7,7 @@
 // Who pays the blinds: the button moves to the next player who is dealt in, and the blinds are the next two after it
 // (with two players the button is the small blind). One exception keeps it fair when people come and go: nobody pays the
 // big blind two hands running, so when that would happen the button moves one player further. Nobody posts extra to join.
+// Somebody who was away while a hand was dealt waits until the big blind comes to them, so going away saves no blinds.
 import { rank } from "./poker-hands.js";
 
 export const UNIT = 5; // smallest chip, and every amount is a multiple of it
@@ -74,7 +75,7 @@ export function createTable({ settings = {} } = {}) {
     level: 0, raiseBy: 0, // the bet to match on this street, and the size of the last full bet or raise
     turn: null, aggressor: null, lastAct: null, faceUp: false, queue: [], results: null, returned: null,
     bank: { in: 0, out: 0 }, // every chip ever bought and cashed out
-    cashed: {}, // id -> {chips, bought} of people who left, so that leaving wipes no loss and sells no chips
+    cashed: {}, // id -> {chips, bought, waits} of people who left, so that leaving wipes no loss and sells no chips
   };
 }
 
@@ -94,6 +95,9 @@ const isLive = (p) => p.state === "in" || p.state === "allin";
 const liveOnes = (t) => t.players.filter(isLive);
 const open = (t) => t.players.filter((p) => p.state === "in");
 const ready = (t) => t.players.filter((p) => !p.sittingOut && !p.left && p.chips > 0);
+/** Waits for the big blind. Only while two others play on: a table never stops for this. */
+const isWaiting = (t, p) => p.waits && !p.sittingOut && !p.left && !isLive(p) && p.chips > 0
+  && t.players.filter((x) => !x.waits && !x.sittingOut && !x.left && (x.chips > 0 || isLive(x))).length >= 2;
 const inPlay = (t) => t.phase !== "wait" && t.phase !== "pay"; // chips are at stake
 /** Once nothing is left to decide, a hand plays on even if its owner walks away. */
 const decided = (t) => t.faceUp || t.phase === "showdown" || ((t.phase === "deal" || t.phase === "street") && open(t).length <= 1 && bettingOver(t));
@@ -118,7 +122,7 @@ const MAX_CASHED = 200;
 /** Somebody's chips leave the table with them. */
 function cashOut(t, p) {
   t.bank.out += p.chips;
-  t.cashed = { ...t.cashed, [p.id]: { chips: p.chips, bought: p.bought } };
+  t.cashed = { ...t.cashed, [p.id]: { chips: p.chips, bought: p.bought, waits: p.waits } };
   const ids = Object.keys(t.cashed);
   if (ids.length > MAX_CASHED) delete t.cashed[ids[0]];
 }
@@ -140,7 +144,7 @@ export function addPlayer(t, id, spot, buyIn = defaultBuy(t.settings)) {
   }
   if (old) delete t.cashed[id];
   // chips - bought stays what this person has won or lost so far.
-  t.players.push({ id, spot, chips: buyIn, bought: buyIn + (old ? old.bought - old.chips : 0), sittingOut: false, timeouts: 0, left: false, ...blank() });
+  t.players.push({ id, spot, chips: buyIn, bought: buyIn + (old ? old.bought - old.chips : 0), sittingOut: false, waits: old?.waits ?? false, timeouts: 0, left: false, ...blank() });
   t.players.sort((a, b) => a.spot - b.spot);
   t.bank.in += buyIn;
   return done();
@@ -228,14 +232,30 @@ const boardPlaces = (t) => {
 const boardCards = (t) => (t.deck ? boardPlaces(t).slice(0, t.board).map((i) => t.deck[i]) : []);
 const cardsOf = (t, p) => p.places.map((i) => t.deck[i]);
 
+/** Who is dealt in, and who has the button and the blinds. The button and the small blind pass over whoever is
+ *  waiting for the big blind; when the big blind comes to one of them, they are in again. */
+function lineUp(t) {
+  const all = ready(t);
+  let sure = all.filter((p) => !p.waits);
+  if (sure.length < 2) sure = all;
+  const order = after(sure, t.button?.spot ?? -1);
+  const from = (button) => {
+    const [next] = after(sure, button.spot);
+    const [big] = after(all, next.spot);
+    return big === button ? { button, small: button, big: next } : { button, small: next, big };
+  };
+  let roles = from(order[0]);
+  if (roles.big.id === t.lastBig) roles = from(order[1]);
+  return { ...roles, list: all.filter((p) => sure.includes(p) || p === roles.big) };
+}
+
 function deal(t, now, { cards, proof }) {
-  const list = ready(t);
-  let order = after(list, t.button?.spot ?? -1); // order[0] is the button
-  const bigAt = () => order[list.length === 2 ? 1 : 2];
-  if (bigAt().id === t.lastBig) order = [...order.slice(1), order[0]];
-  t.button = place(order[0]);
-  t.small = place(order[list.length === 2 ? 0 : 1]);
-  t.big = place(bigAt());
+  const { list, button, small, big } = lineUp(t);
+  for (const p of t.players) p.waits = !list.includes(p) && (p.waits || p.sittingOut);
+  for (const id of Object.keys(t.cashed ?? {})) t.cashed[id].waits = true;
+  t.button = place(button);
+  t.small = place(small);
+  t.big = place(big);
   t.lastBig = t.big.id;
   t.live = { ...t.settings };
   t.hand++;
@@ -598,7 +618,7 @@ export function viewFor(t, viewerId) {
       cards: visible ? cardsOf(t, p) : isLive(p) && !p.mucked ? [null, null] : null,
       shown: p.shown,
       handName: !name ? null : board.length ? handOf(t, p).name : pairName(cardsOf(t, p)),
-      last: p.last,
+      last: p.last, waiting: isWaiting(t, p) ? "bigBlind" : null,
     };
   });
   if (t.deck) seen.push(...boardPlaces(t).slice(0, t.board));

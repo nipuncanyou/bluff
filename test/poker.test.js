@@ -824,7 +824,7 @@ function leaks(t, viewer, open = new Set()) {
   return (JSON.stringify(view).match(/"(?:(?:\d+|[JQKA])[SHDC]|s(?:alt)?\d+\.?)"/g) ?? []).map((x) => x.slice(1, -1)).filter((x) => !fine.has(x));
 }
 const VIEW = ["hand", "phase", "street", "actionSeq", "settings", "nextSettings", "button", "buttonSpot", "blinds", "board", "pots", "toCall", "minTo", "turn", "lastAct", "players", "can", "canShow", "canRebuy", "canStart", "results", "returned", "proof", "deadline"];
-const PLAYER = ["id", "spot", "chips", "bet", "total", "state", "sittingOut", "left", "bought", "cards", "shown", "handName", "last"];
+const PLAYER = ["id", "spot", "chips", "bet", "total", "state", "sittingOut", "left", "bought", "cards", "shown", "handName", "last", "waiting"];
 
 test("a view has exactly the agreed fields, is a copy, and opens the seals it should", () => {
   const g = begin([1000, 1000, 1000], { cards: newDeck });
@@ -859,7 +859,9 @@ const mulberry = (a) => () => { a = (a + 0x6d2b79f5) | 0; let x = Math.imul(a ^ 
 function fairShares(t) {
   const share = new Map(t.players.map((p) => [p.id, 0]));
   const live = t.players.filter((p) => p.state === "in" || p.state === "allin");
-  const put = [...t.players.map((p) => p.total), ...t.dead.map((d) => d.total)];
+  // With everybody all-in, what a player who gave up had bet beyond them goes back and is in no pot.
+  const top = live.every((p) => p.state === "allin") ? Math.max(...live.map((p) => p.total)) : Infinity;
+  const put = [...t.players.map((p) => p.total), ...t.dead.map((d) => d.total)].map((n) => Math.min(n, top));
   const board = t.deck ? [1, 2, 3, 5, 7].slice(0, t.board).map((i) => t.deck[t.dealt * 2 + i]) : [];
   const score = new Map(live.length > 1 ? live.map((p) => [p.id, rank([...p.places.map((i) => t.deck[i]), ...board]).score]) : live.map((p) => [p.id, 1]));
   let last = null;

@@ -17,6 +17,7 @@ const AWAY = 45_000; // after this long offline a player is no longer waited for
 const AWAY_TURN = 5_000; // what their turns take from then on
 const GONE = 10 * 60_000; // and after this long the chair is given up
 const HOST_GRACE = 60_000;
+const LEAVER_TURN = 30_000; // a turn of somebody the host removed, at a table without a clock
 const LATE = 1000; // a tap sent in time may arrive this much after the clock ran out
 const WAKE_GRACE = 10_000;
 const BOT_MIN = 900;
@@ -39,6 +40,7 @@ export class PokerRoom extends Room {
     // Settings that make no sense are left out as a whole; the host sees the usual ones and can change them.
     this.game = createTable({ settings: cleanSettings(settings ?? {}).ok ? settings ?? {} : {} });
     this.gone = {}; // id -> name of people who left while their all-in hand plays on
+    this.leaving = new Map(); // id -> engine time: removed by the host, but this hand is still theirs
     this.botAt = null; // {id, key, at}: when the next bot moves
     this.buyIn = undefined; // what the person sitting down right now asked for
     this.sealed = null; // root of the last deck whose seals were sent out
@@ -50,6 +52,12 @@ export class PokerRoom extends Room {
   gameStatus(id) { return this.look().players.find((p) => p.id === id)?.state ?? null; }
   nameOf(id) { return this.seat(id)?.name ?? this.gone[id] ?? "Someone"; }
 
+  /** Engine time when the turn ends, or null when there is no hurry. */
+  turnEnd(turn) {
+    if (!turn) return null;
+    return turn.deadline ?? (this.leaving.has(turn.id) ? Math.max(this.turn.at, this.leaving.get(turn.id)) + LEAVER_TURN : null);
+  }
+
   gameView(id) {
     const v = this.look(id);
     const shift = this.clock.now() - this.gameNow();
@@ -57,8 +65,8 @@ export class PokerRoom extends Room {
     return {
       ...v,
       deadline: wall(v.deadline),
-      turn: v.turn && { ...v.turn, deadline: wall(v.turn.deadline) },
-      players: v.players.map((p) => ({ ...p, name: this.nameOf(p.id) })),
+      turn: v.turn && { ...v.turn, deadline: wall(this.turnEnd(v.turn)) },
+      players: v.players.map((p) => ({ ...p, name: this.nameOf(p.id), removing: this.leaving.has(p.id) })),
     };
   }
 
@@ -88,6 +96,7 @@ export class PokerRoom extends Room {
       const fresh = t.players.find((x) => x.id === p.id);
       fresh.chips = p.chips + (old.phase === "pay" ? 0 : p.total); // in "pay" the winners already have it
       fresh.bought = p.bought;
+      fresh.waits = p.waits;
       fresh.sittingOut = p.sittingOut;
     }
     const chips = t.players.reduce((n, p) => n + p.chips, 0);
@@ -157,6 +166,7 @@ export class PokerRoom extends Room {
 
   commit() {
     if (this.deleted) return;
+    if (this.game.phase === "wait") this.finishRemovals();
     const here = new Set(this.game.players.map((p) => p.id));
     for (const id of Object.keys(this.gone)) if (!here.has(id)) delete this.gone[id];
     if (this.game.phase === "wait") this.settleSeats();
@@ -183,7 +193,18 @@ export class PokerRoom extends Room {
     return out.ok ? null : out.error;
   }
 
+  /** The hand is over: whoever the host removed during it goes now. */
+  finishRemovals() {
+    for (const id of [...this.leaving.keys()]) {
+      const name = this.nameOf(id);
+      if (this.seat(id)) this.removeSeat(id);
+      this.leaving.delete(id);
+      this.addLog(`${name} was removed by the host.`);
+    }
+  }
+
   removeSeat(id) {
+    if (this.leaving.delete(id)) for (const m of [...this.members]) if (m.id === id) m.send(JSON.stringify({ t: "kicked" }));
     this.gone[id] = this.nameOf(id);
     const out = this.change((t, ctx) => removePlayer(t, id, ctx));
     if (!out.ok) console.error(`room ${this.id}: could not remove a player: ${out.error}`);
@@ -250,6 +271,20 @@ export class PokerRoom extends Room {
         if (!me) return "Sit down first.";
         out = this.change((t) => show(t, me.id));
         break;
+      case "kick": {
+        const target = typeof msg.id === "string" ? this.seat(msg.id) : null;
+        const p = this.game.players.find((x) => x.id === target?.id);
+        if (!me || this.hostId !== me.id || !p || target === me || !(live(p, this.game.phase) || this.leaving.has(p.id))) return super.handle(member, msg);
+        // Nobody can win a pot by sending an opponent away: they play this hand to its end.
+        if (this.leaving.has(p.id)) return `${target.name} already leaves after this hand.`;
+        this.leaving.set(p.id, this.gameNow());
+        if (!target.bot) this.kicked = [...this.kicked, p.id].slice(-200);
+        this.addLog(`${target.name} will be removed after this hand.`);
+        return this.commit();
+      }
+      case "makeHost":
+        if (me && this.hostId === me.id && this.leaving.has(msg.id)) return "That player leaves after this hand.";
+        return super.handle(member, msg);
       case "settings":
         if (!me || this.hostId !== me.id) return "Only the host can do that.";
         if (!isObject(msg.patch)) return "Those settings are not valid.";
@@ -278,7 +313,7 @@ export class PokerRoom extends Room {
     const seat = this.seat(member.id);
     if (seat) seat.offlineSince = null;
     // Do not greet a returning player with a turn that has half a second left.
-    const end = waking ? this.look().turn?.deadline : null;
+    const end = waking ? this.turnEnd(this.look().turn) : null;
     if (typeof end === "number") this.gameAt = Math.min(this.gameAt, end - Math.min(WAKE_GRACE, this.game.settings.turnTime * 1000 || WAKE_GRACE));
     member.send(JSON.stringify({ t: "welcome", id: member.id, token, now }));
     this.sendSeals([member]);
@@ -291,7 +326,7 @@ export class PokerRoom extends Room {
     const v = this.look();
     const key = v.turn ? `${v.hand}|${v.actionSeq}|${v.turn.id}` : "";
     if (key !== this.turn.key) this.turn = { key, at: this.gameNow() };
-    return v.turn && { id: v.turn.id, key };
+    return v.turn && { id: v.turn.id, key, deadline: v.turn.deadline };
   }
 
   /** Engine time when a player who is long gone is played for, or Infinity. */
@@ -301,6 +336,9 @@ export class PokerRoom extends Room {
     const away = this.gameNow() - (this.clock.now() - seat.offlineSince);
     return Math.max(away + AWAY, this.turn.at + AWAY_TURN);
   }
+
+  /** Engine time when somebody on their way out has used up a turn that has no other clock, or Infinity. */
+  leaverAt(turn) { return turn?.deadline === null ? (this.turnEnd(turn) ?? Infinity) + LATE : Infinity; }
 
   planBot(turn) {
     if (!turn || !this.seat(turn.id)?.bot) { this.botAt = null; return; }
@@ -330,7 +368,7 @@ export class PokerRoom extends Room {
     }
     const turn = this.planTurn();
     this.planBot(turn);
-    due = Math.min(due, now + Math.min(this.engineDue(), this.absentAt(turn), this.botAt?.at ?? Infinity) - this.gameNow());
+    due = Math.min(due, now + Math.min(this.engineDue(), this.absentAt(turn), this.leaverAt(turn), this.botAt?.at ?? Infinity) - this.gameNow());
     if (due === Infinity) return;
     // The floor keeps a deadline that will not clear from turning into a busy loop.
     this.timer = this.clock.after(Math.min(Math.max(due - now, 20), 3600_000), () => this.wake());
@@ -380,6 +418,10 @@ export class PokerRoom extends Room {
     if (game >= this.engineDue()) {
       this.runClock();
       changed = true;
+    } else if (game >= this.leaverAt(turn)) {
+      this.addLog(`${this.nameOf(turn.id)} ran out of time.`);
+      this.playSafe(turn.id);
+      changed = true;
     } else if (game >= this.absentAt(turn)) {
       this.addLog(`${this.nameOf(turn.id)} is away.`);
       this.playSafe(turn.id);
@@ -394,7 +436,10 @@ export class PokerRoom extends Room {
   runClock() {
     const late = this.look().turn;
     if (late) this.addLog(`${this.nameOf(late.id)} ran out of time.`);
-    if (["wait", "pay"].includes(this.game.phase)) this.settleSeats(); // the next step may deal
+    if (["wait", "pay"].includes(this.game.phase)) { // the next step may deal
+      this.finishRemovals();
+      this.settleSeats();
+    }
     this.change((t, ctx) => { tick(t, ctx); }, { acted: !!late });
   }
 
@@ -419,7 +464,7 @@ export class PokerRoom extends Room {
   }
 
   // ---- saving ----
-  toJSON() { return { ...super.toJSON(), gone: this.gone }; }
+  toJSON() { return { ...super.toJSON(), gone: this.gone, leaving: [...this.leaving] }; }
 
   /** Throws if a saved table cannot be used. */
   static checkGame(g) {
@@ -434,6 +479,7 @@ export class PokerRoom extends Room {
     const room = super.fromJSON(manager, data);
     room.game ??= createTable();
     room.gone = isObject(data.gone) ? data.gone : {};
+    for (const e of Array.isArray(data.leaving) ? data.leaving : []) if (Array.isArray(e) && room.seat(e[0]) && Number.isFinite(e[1])) room.leaving.set(e[0], e[1]);
     // Seats and table always agree when we write them. If a file says otherwise, the seats win.
     const known = new Set(room.seats.map((s) => s.id));
     room.game.players = room.game.players.filter((p) => known.has(p.id) || p.left);
