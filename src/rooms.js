@@ -72,7 +72,7 @@ function awardsFor(tally, results) {
   });
 }
 
-const newStats = () => ({ games: 0, wins: 0, calls: 0, goodCalls: 0, bluffs: 0, caught: 0 });
+export const newStats = () => ({ games: 0, wins: 0, calls: 0, goodCalls: 0, bluffs: 0, caught: 0 });
 
 /** Time source. speed > 1 runs the whole table faster (tests only). */
 export function makeClock(speed = 1) {
@@ -131,7 +131,11 @@ function autoAction(view) {
   return { type: "play", cards: [card], rank: view.rank ?? rankOf(card) };
 }
 
-class Room {
+export class Room {
+  static kind = "bluff";
+  maxSeats = MAX_SEATS;
+  /** After somebody took a chair. */
+  seated() {}
   constructor(manager, id, settings) {
     this.manager = manager;
     this.clock = manager.clock;
@@ -541,11 +545,12 @@ class Room {
       case "sit": {
         if (me) return "You already have a seat.";
         if (this.kicked.includes(member.id)) return "The host removed you from this table. You can still watch.";
-        if (this.seats.length >= MAX_SEATS) return "The table is full.";
+        if (this.seats.length >= this.maxSeats) return "The table is full.";
         const name = cleanText(msg.name, 16);
         if (!name) return "Type a name first.";
         const seat = { id: member.id, name: this.uniqueName(name), bot: false, stats: newStats(), offlineSince: null };
         this.seats.push(seat);
+        this.seated(seat);
         this.addLog(`${seat.name} sat down.`);
         if (!this.hostId) this.hostId = seat.id;
         break;
@@ -634,10 +639,11 @@ class Room {
         break;
       }
       case "addBot": {
-        if (this.seats.length >= MAX_SEATS) return "The table is full.";
+        if (this.seats.length >= this.maxSeats) return "The table is full.";
         const free = BOT_NAMES.find((n) => !this.seats.some((s) => s.name === n)) ?? "Bot";
         const seat = { id: `bot-${randomBytes(9).toString("base64url")}`, name: this.uniqueName(free), bot: true, stats: newStats(), offlineSince: null };
         this.seats.push(seat);
+        this.seated(seat);
         this.addLog(`${seat.name} sat down.`);
         break;
       }
@@ -681,15 +687,18 @@ class Room {
   // ---- saving ----
   toJSON() {
     return {
-      v: 1, id: this.id, settings: this.settings, hostId: this.hostId, paused: this.paused, gameNo: this.gameNo,
+      v: 1, kind: this.constructor.kind, id: this.id, settings: this.settings, hostId: this.hostId, paused: this.paused, gameNo: this.gameNo,
       seats: this.seats.map(({ id, name, bot, stats }) => ({ id, name, bot, stats })),
       chat: this.chat, log: this.log, kicked: this.kicked, game: this.game, lastLoserId: this.lastLoserId, tally: this.tally, awards: this.awards,
       lastActive: this.lastActive, gameAt: this.gameNow(),
     };
   }
 
+  /** Throws if a saved game cannot be used. */
+  static checkGame(game) { viewFor(game, null); nextDeadline(game); }
+
   static fromJSON(manager, data) {
-    const room = new Room(manager, data.id, data.settings);
+    const room = new this(manager, data.id, data.settings);
     room.seats = data.seats.map((s) => ({
       id: String(s.id), name: String(s.name), bot: s.bot === true, stats: { ...newStats(), ...s.stats }, offlineSince: null,
     }));
@@ -704,8 +713,7 @@ class Room {
     room.lastActive = Number(data.lastActive) || room.clock.now();
     if (data.game && Number.isFinite(data.gameAt)) {
       try {
-        viewFor(data.game, null);
-        nextDeadline(data.game);
+        this.checkGame(data.game);
         room.game = data.game;
         room.gameAt = data.gameAt; // frozen until somebody connects
         room.paused = data.paused === true && room.playing();
@@ -719,7 +727,8 @@ class Room {
 }
 
 export class Rooms {
-  constructor({ dataDir, clock = makeClock() }) {
+  constructor({ dataDir, clock = makeClock(), kinds = [Room] }) {
+    this.kinds = new Map(kinds.map((K) => [K.kind, K]));
     this.dir = path.resolve(dataDir);
     this.clock = clock;
     this.rooms = new Map();
@@ -737,7 +746,7 @@ export class Rooms {
       try {
         const data = JSON.parse(readFileSync(path.join(this.dir, file), "utf8"));
         if (data.id !== id) throw new Error("id does not match the file name");
-        this.rooms.set(id, Room.fromJSON(this, data));
+        this.rooms.set(id, (this.kinds.get(data.kind) ?? Room).fromJSON(this, data));
       } catch (err) {
         console.error(`could not restore room ${id}: ${err.message}`);
       }
@@ -748,11 +757,11 @@ export class Rooms {
   get(id) { return this.rooms.get(id); }
 
   /** Returns the new room, or null when the server is full. */
-  create(settings) {
+  create(settings, kind = "bluff") {
     if (this.rooms.size >= MAX_ROOMS && !this.makeSpace()) return null;
     let id;
     do id = Array.from({ length: 8 }, () => ID_CHARS[randomInt(ID_CHARS.length)]).join(""); while (this.rooms.has(id));
-    const room = new Room(this, id, isObject(settings) ? settings : {});
+    const room = new (this.kinds.get(kind) ?? Room)(this, id, isObject(settings) ? settings : {});
     this.rooms.set(id, room);
     this.save(room);
     return room;

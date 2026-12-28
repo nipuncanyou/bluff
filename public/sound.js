@@ -49,6 +49,10 @@ function slap(at, len, vol) {
 }
 
 const SOUNDS = {
+  chip: () => { const f = 2300 + Math.random() * 900; tone(f, 0, 0.05, "triangle", 0.09); tone(f * 1.52, 0.012, 0.04, "sine", 0.06); slap(0, 0.02, 0.18); },
+  win: () => [523, 659, 784].forEach((f, i) => tone(f, i * 0.08, 0.2)),
+  jackpot: () => { slap(0, 0.2, 0.8); [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.05 + i * 0.075, 0.28)); },
+  lose: () => { tone(262, 0, 0.16, "sine", 0.14); tone(196, 0.14, 0.26, "sine", 0.14); },
   swish: () => slap(0, 0.13, 0.12),
   deal: () => slap(0, 0.045, 0.22),
   last: () => { slap(0, 0.12, 0.5); tone(440, 0, 0.12, "square", 0.05); tone(440, 0.16, 0.12, "square", 0.05); tone(660, 0.32, 0.3, "square", 0.05); },

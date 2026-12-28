@@ -1,4 +1,5 @@
 import { h } from "./vdom.js";
+import { PIPS } from "./pips.js";
 import { S, act, wide, mySeat, playing } from "./state.js";
 import { rankOf, suitOf, rankName, REACTIONS } from "./words.js";
 
@@ -7,21 +8,6 @@ const SUIT = { S: "Spades", H: "Hearts", D: "Diamonds", C: "Clubs" };
 export const suitIcon = (s) => h("svg", { class: "suit", "aria-hidden": "true" }, h("use", { href: `#suit-${s}` }));
 export const cardLabel = (id) => `${rankName(rankOf(id))} of ${SUIT[suitOf(id)]}`;
 const red = (id) => (suitOf(id) === "H" || suitOf(id) === "D" ? " red" : "");
-
-// Pip places in percent of the face, as printed on a normal deck.
-const L = 0, M = 50, R = 100;
-const PIPS = {
-  A: [[M, 50]],
-  2: [[M, 0], [M, 100]],
-  3: [[M, 0], [M, 50], [M, 100]],
-  4: [[L, 0], [R, 0], [L, 100], [R, 100]],
-  5: [[L, 0], [R, 0], [M, 50], [L, 100], [R, 100]],
-  6: [[L, 0], [R, 0], [L, 50], [R, 50], [L, 100], [R, 100]],
-  7: [[L, 0], [R, 0], [M, 25], [L, 50], [R, 50], [L, 100], [R, 100]],
-  8: [[L, 0], [R, 0], [M, 25], [L, 50], [R, 50], [M, 75], [L, 100], [R, 100]],
-  9: [[L, 0], [R, 0], [L, 33.3], [R, 33.3], [M, 50], [L, 66.7], [R, 66.7], [L, 100], [R, 100]],
-  10: [[L, 0], [R, 0], [M, 16.7], [L, 33.3], [R, 33.3], [L, 66.7], [R, 66.7], [M, 83.3], [L, 100], [R, 100]],
-};
 
 const index = (id, cls = "") => h("span", { class: "index" + cls }, h("b", null, rankOf(id)), suitIcon(suitOf(id)));
 

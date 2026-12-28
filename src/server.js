@@ -5,7 +5,8 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
-import { MAX_OPEN, MAX_SOCKETS, Rooms, makeClock, newToken, validToken } from "./rooms.js";
+import { BlackjackRoom } from "./blackjack-room.js";
+import { MAX_OPEN, MAX_SOCKETS, Room, Rooms, makeClock, newToken, validToken } from "./rooms.js";
 
 const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
 const MAX_BYTES = 8 * 1024;
@@ -114,7 +115,7 @@ async function createRoom(req, res, rooms, mayCreate) {
   if (text.trim()) {
     try { body = JSON.parse(text); } catch { return replyJson(req, res, 400, { error: "That is not valid JSON." }); }
   }
-  const room = rooms.create(body?.settings);
+  const room = rooms.create(body?.settings, body?.game === "blackjack" ? "blackjack" : "bluff");
   if (!room) return replyJson(req, res, 503, { error: "The server is full. Try again later." });
   replyJson(req, res, 201, { id: room.id });
 }
@@ -132,6 +133,7 @@ async function onRequest(req, res, rooms, mayCreate) {
   }
   if (pathname === "/healthz") return reply(req, res, 200, "ok", { "Content-Type": TYPES[".txt"] });
   if (pathname === "/" || /^\/r\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "index.html"));
+  if (/^\/blackjack\/?$/.test(pathname) || /^\/b\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "blackjack/index.html"));
   // Seat photos: only for people who know the table and the photo's own random key.
   const seat = /^\/photo\/([a-z2-9]{8})\/([A-Za-z0-9_-]{22})$/.exec(pathname);
   if (seat) {
@@ -237,7 +239,7 @@ function onSocket(ws, room) {
 
 /** speed is for tests: 50 makes every game clock run 50 times faster. */
 export async function startServer({ port = 4900, dataDir = "./data", speed = 1 } = {}) {
-  const rooms = new Rooms({ dataDir, clock: makeClock(speed) });
+  const rooms = new Rooms({ dataDir, clock: makeClock(speed), kinds: [Room, BlackjackRoom] });
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_BYTES, perMessageDeflate: false });
 
   const creators = new Map(); // address -> bucket for new tables

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Blackjack</title>
+<meta name="description" content="Play Blackjack with friends for play chips. Open a link, type a name, sit down.">
+<meta property="og:title" content="Come play Blackjack">
+<meta property="og:description" content="Tap to take a seat. Play chips, no sign-up.">
+<meta name="theme-color" content="#07110D">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/archivo-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="/blackjack/three.js">
+<link rel="stylesheet" href="/blackjack/style.css">
+</head>
+<body>
+<canvas id="table" aria-hidden="true"></canvas>
+<svg class="sprite" aria-hidden="true" width="0" height="0">
+  <symbol id="chip-edge" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48.500"/><path fill="currentColor" transform="rotate(22.5 50 50)" d="M43.500 1.500h13v14h-13z"/><path fill="currentColor" transform="rotate(67.5 50 50)" d="M43.500 1.500h13v14h-13z"/><path fill="currentColor" transform="rotate(112.5 50 50)" d="M43.500 1.500h13v14h-13z"/><path fill="currentColor" transform="rotate(157.5 50 50)" d="M43.500 1.500h13v14h-13z"/><path fill="currentColor" transform="rotate(202.5 50 50)" d="M43.500 1.500h13v14h-13z"/><path fill="currentColor" transform="rotate(247.5 50 50)" d="M43.500 1.500h13v14h-13z"/><path fill="currentColor" transform="rotate(292.5 50 50)" d="M43.500 1.500h13v14h-13z"/><path fill="currentColor" transform="rotate(337.5 50 50)" d="M43.500 1.500h13v14h-13z"/></symbol>
+  <symbol id="chip-ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="30" fill="none" stroke="currentColor" stroke-width="2.500"/></symbol>
+</svg>
+<div id="app"></div>
+<div id="live" class="sr" aria-live="polite" role="status"></div>
+<noscript>Blackjack needs JavaScript to run.</noscript>
+<script type="module" src="/blackjack/app.js"></script>
+</body>
+</html>
