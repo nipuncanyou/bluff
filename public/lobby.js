@@ -3,6 +3,9 @@ import { S, act, isHost, mySeat, nameOf, online } from "./state.js";
 import { btn, confirmBtn, copyBtn, topbar, sitForm, themes } from "./parts.js";
 import { cards, place } from "./words.js";
 
+/* Phones have a share sheet: straight to WhatsApp instead of copy and paste. */
+const canShare = !!navigator.share && matchMedia("(pointer: coarse)").matches;
+
 const OPTIONS = [
   ["mode", "Rank", [["same", "Same all round"], ["ladder", "Climbs every play"]]],
   ["decks", "Decks", [["auto", "Auto"], [1, "1"], [2, "2"], [3, "3"]]],
@@ -67,7 +70,9 @@ function results(g) {
     h("ol", null, list.map((r) => h("li", { key: r.id, class: r.id === S.youId ? "you" : "" },
       h("b", { class: "pos" }, place(r.place)),
       h("span", { class: "who" }, r.name),
-      h("span", { class: "left" }, r.cards ? `${cards(r.cards)} left` : "Out")))));
+      h("span", { class: "left" }, r.cards ? `${cards(r.cards)} left` : "Out")))),
+    S.room.awards?.length ? h("dl", { class: "awards" }, S.room.awards.map((a, i) => h("div", { key: a.title, style: { "--i": i } },
+      h("dt", null, a.title), h("dd", null, h("b", null, nameOf(a.id)), h("span", null, a.text))))) : null);
 }
 
 export function lobbyView() {
@@ -94,7 +99,8 @@ export function lobbyView() {
         !me && !over ? h("section", { class: "join", key: "join" }, h("h1", null, "Take a seat"), sitForm("Name")) : null,
         over ? null : h("section", { class: "invite", key: "invite" },
           h("h2", null, "Invite link"),
-          h("div", { class: "field" }, h("output", null, location.host + location.pathname), copyBtn(me ? "solid" : "line"))),
+          h("div", { class: "field" }, h("output", null, location.host + location.pathname), copyBtn(me ? "solid" : "line")),
+          canShare ? btn("Send to friends", act.share, "line wide") : null),
         players(),
         themes("Table colour, only for you")),
       settings()),

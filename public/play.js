@@ -1,8 +1,8 @@
 import { h } from "./vdom.js";
 import { S, act, now, seconds, moves, nameOf, wide, roomy, short, tight, isHost, mySeat, online, leadRank, quick, handNow } from "./state.js";
-import { RANKS, rankOf, rankName, claim, cards, place } from "./words.js";
+import { REACTIONS, RANKS, rankOf, rankName, claim, cards, place } from "./words.js";
 import { turnAt, verdictAt } from "./motion.js";
-import { btn, turned, handCard, topbar, sitForm } from "./parts.js";
+import { btn, wordRow, turned, handCard, topbar, sitForm } from "./parts.js";
 
 const verb = (id, you, other) => (id === S.youId ? you : other);
 
@@ -43,6 +43,7 @@ function seat(p, g) {
       off ? null : h("b", { key: "n" + count, class: "count", "aria-label": cards(count) }, count),
       h("span", { class: "mark-text" }, mark)),
     turn ? timeBar(g) : null,
+    S.says.has(p.id) ? h("b", { key: "say" + S.says.get(p.id).n, class: "shout" }, REACTIONS[S.says.get(p.id).k]) : null,
     off ? null : held(count));
 }
 
@@ -125,7 +126,12 @@ function tools(g) {
     S.selected.size ? h("button", { key: "none", type: "button", "aria-label": "Clear picked cards", onclick: act.clear }, "Clear") : null);
 }
 
+/* The panel covers the seats while cards are shown, so words are said there instead. */
+const shouts = () => h("div", { class: "shouts", key: "shouts", "aria-hidden": "true" },
+  [...S.says].slice(-2).map(([id, { k, n }]) => h("span", { key: n, class: "shout" }, h("i", null, nameOf(id)), REACTIONS[k])));
+
 function status(g, m) {
+  const mine = S.says.get(S.youId);
   let title;
   let side = "";
   if (S.room.paused) title = "Paused";
@@ -136,6 +142,7 @@ function status(g, m) {
   }
   return h("div", { class: "status" + (m.mine && !S.room.paused ? " mine" : "") },
     h("strong", null, title),
+    mine ? h("b", { key: "say" + mine.n, class: "shout" }, REACTIONS[mine.k]) : null,
     tools(g),
     g.hand && (roomy.matches || !S.selected.size) ? h("span", { class: "own" }, S.selected.size ? `${S.selected.size} picked` : S.back.size && !S.hold ? `${cards(g.hand.length)}, ${S.back.size} new` : cards(handNow(g).length)) : null,
     side ? h("b", { class: "clock" }, side) : null,
@@ -296,7 +303,9 @@ export function playView() {
     h("section", { class: `table n${r.top.length} s${r.left.length}${g.players.length < 7 ? " few" : ""}`, "aria-label": "Table" },
       h("div", { class: "print", key: "print", "aria-hidden": "true" }),
       col("left", r.left), col("top", r.top), col("right", r.right),
-      g.phase === "reveal" ? reveal(g.reveal) : centre(g)),
+      g.phase === "reveal" ? reveal(g.reveal) : centre(g),
+      g.phase === "reveal" && S.says.size ? shouts() : null,
+      S.words ? wordRow() : null),
     status(g, m),
     hand(g),
     dock(g, m));

@@ -43,7 +43,8 @@ function assertClean(msg, raw) {
   for (const [, card] of raw.matchAll(CARD)) assert.ok(allowed.has(card), `leaked ${card} in ${msg.t}`);
   if (msg.t !== "welcome") assert.ok(!raw.includes('"token"'));
   if (msg.t !== "state") return;
-  assert.deepEqual(Object.keys(msg.room).sort(), ["chat", "game", "gameNo", "hostId", "id", "log", "paused", "seats", "settings", "watchers", "youId"]);
+  if (msg.room.game && msg.room.game.phase !== "over") assert.equal(msg.room.awards, null, "awards name lies, so never during a game");
+  assert.deepEqual(Object.keys(msg.room).sort(), ["awards", "chat", "game", "gameNo", "hostId", "id", "log", "paused", "seats", "settings", "watchers", "youId"]);
   for (const s of msg.room.seats) assert.deepEqual(Object.keys(s).sort(), ["bot", "id", "name", "online", "stats"]);
   if (msg.room.game) {
     assert.deepEqual(Object.keys(msg.room.game).sort(), ["asideCount", "can", "canCallIds", "deadline", "decks", "hand", "isLead", "lastPlay", "leaderId", "maxPlay", "mode", "passedIds", "phase", "pileCount", "players", "plays", "rank", "results", "reveal", "turnId", "windowEndsAt"]);
@@ -542,4 +543,32 @@ test("websocket origin must match the host, also behind a proxy", async () => {
   assert.equal(await attempt({ Host: "bluff.example", Origin: "https://bluff.example.evil.com" }), 403);
   assert.equal(await attempt({ Host: "bluff.example", Origin: "null" }), 403);
   assert.equal(await attempt({}, "/other"), 404);
+});
+
+test("reactions reach everyone from seated players, and floods are dropped", async () => {
+  const { app, id, players: [a, b] } = await table(["Ann", "Ben"]);
+  const w = await join(app, id);
+  a.send({ t: "react", k: 2 });
+  for (const c of [a, b, w]) assert.deepEqual(await c.until(() => c.msgs.find((m) => m.t === "react")), { t: "react", id: a.id, k: 2 });
+  await w.refused({ t: "react", k: 1 }, /Sit down/);
+  for (const k of [6, "1"]) await b.refused({ t: "react", k }, /not valid/);
+  for (let i = 0; i < 12; i++) a.send({ t: "react", k: 0 });
+  a.send({ t: "chat", text: "done" });
+  await b.until(() => b.room && b.msgs.some((m) => m.t === "chat" && m.text === "done"));
+  assert.ok(b.msgs.filter((m) => m.t === "react").length <= 4);
+});
+
+test("awards appear when the game ends and match what was played", async () => {
+  const { players: [a, b] } = await table(["Ann", "Ben"], { window: 0, timer: 15, end: "first" }, { speed: 40 });
+  a.autoplay(); b.autoplay();
+  a.send({ t: "start" });
+  await a.until((r) => r.game?.phase === "over", "game over", 60_000);
+  const { awards, game } = a.room;
+  assert.ok(Array.isArray(awards) && awards.length <= 4);
+  const ids = new Set(game.results.map((r) => r.id));
+  for (const w of awards) { assert.deepEqual(Object.keys(w).sort(), ["id", "text", "title"]); assert.ok(ids.has(w.id)); }
+  const liar = awards.find((w) => w.title === "Biggest liar");
+  const caught = a.events("call").filter((e) => e.bluff && e.playerId === liar?.id).length;
+  if (liar) assert.match(liar.text, new RegExp(`^\\d+ lies?, caught ${caught}$`));
+  for (const c of [a, b]) assert.deepEqual(c.problems, []);
 });

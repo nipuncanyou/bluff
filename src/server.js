@@ -177,6 +177,7 @@ function onSocket(ws, room) {
   const helloTimer = setTimeout(() => ws.terminate(), HELLO_WAIT);
   const mayTalk = bucket(10, 30);
   const mayChat = bucket(1, 5);
+  const mayReact = bucket(0.5, 3);
   const mayRename = bucket(0.2, 4);
   let strikes = 0;
 
@@ -214,6 +215,7 @@ function onSocket(ws, room) {
       }
       if (!member.id) return say({ t: "error", message: "Say hello first." });
       if (msg.t === "chat" && !mayChat()) return say({ t: "error", message: "Slow down a little." });
+      if (msg.t === "react" && !mayReact()) return; // extra taps are dropped quietly
       if (msg.t === "rename" && !mayRename()) return say({ t: "error", message: "Slow down a little." });
       const error = room.handle(member, msg);
       if (error) say({ t: "error", message: error });

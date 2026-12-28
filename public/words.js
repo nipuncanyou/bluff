@@ -1,6 +1,8 @@
 export const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
 const ONE = { A: "Ace", 2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten", J: "Jack", Q: "Queen", K: "King" };
 
+export const REACTIONS = ["Liar", "Trust me", "No way", "Too easy", "Hurry up", "Ouch"];
+
 export const rankOf = (card) => card.slice(0, -2);
 export const suitOf = (card) => card.at(-2);
 export const rankName = (rank, n = 1) => (n === 1 ? ONE[rank] : rank === "6" ? "Sixes" : ONE[rank] + "s");

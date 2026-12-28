@@ -28,15 +28,15 @@ function chat() {
 }
 
 const log = () => h("div", { class: "scroll", key: "log", init: act.toEnd, "data-end": "1" },
-  S.room.log.length
-    ? S.room.log.map((l, i) => h("p", { key: `${l.at}.${i}`, class: "entry" }, h("time", null, clock(l.at)), h("span", null, l.text)))
+  (S.hold?.log || S.room.log).length
+    ? (S.hold?.log || S.room.log).map((l, i) => h("p", { key: `${l.at}.${i}`, class: "entry" }, h("time", null, clock(l.at)), h("span", null, l.text)))
     : h("p", { class: "note" }, "Nothing has happened yet."));
 
 const scores = () => h("div", { class: "scroll", key: "scores" },
   h("table", null,
     h("thead", null, h("tr", null, h("th", { scope: "col" }, "Player"), h("th", { scope: "col" }, "Won"),
       h("th", { scope: "col" }, "Good calls"), h("th", { scope: "col" }, "Caught"))),
-    h("tbody", null, [...S.room.seats].sort((a, b) => b.stats.wins - a.stats.wins).map((s) =>
+    h("tbody", null, [...(S.hold?.seats || S.room.seats)].sort((a, b) => b.stats.wins - a.stats.wins).map((s) =>
       h("tr", { key: s.id }, h("th", { scope: "row" }, s.name), h("td", null, `${s.stats.wins}/${s.stats.games}`),
         h("td", null, `${s.stats.goodCalls}/${s.stats.calls}`), h("td", null, s.stats.caught))))),
   h("p", { class: "note" }, "Won is out of games played. Good calls is out of calls made."));

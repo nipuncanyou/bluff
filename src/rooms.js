@@ -32,6 +32,29 @@ const rng = () => randomInt(2 ** 47) / 2 ** 47;
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const rankText = (rank, n) => (RANK_WORDS[rank] ?? rank) + (n === 1 ? "" : "s");
 const cardsText = (n) => `${n} card${n === 1 ? "" : "s"}`;
+const REACTIONS = 6; // the words live in the client
+/** What each player did this game. Lies nobody called stay secret until the game is over. */
+const newTally = () => ({ plays: 0, lies: 0, caught: 0, calls: 0, good: 0, took: 0 });
+
+/** Up to four awards, one per player where possible. */
+function awardsFor(tally, results) {
+  const rows = results.map((r) => ({ id: r.id, ...newTally(), ...tally[r.id] }));
+  const top = (list, key) => list.filter((r) => r[key] > 0).sort((a, b) => b[key] - a[key]);
+  const kinds = [
+    ["Biggest liar", top(rows, "lies"), (r) => `${r.lies} ${r.lies === 1 ? "lie" : "lies"}, caught ${r.caught}`],
+    ["Best caller", top(rows, "good"), (r) => `${r.good} of ${r.calls} calls right`],
+    ["Most honest", top(rows.filter((r) => r.lies === 0 && r.plays > 2), "plays"), (r) => `No lies in ${r.plays} plays`],
+    ["Heaviest hand", top(rows, "took"), (r) => `Picked up ${cardsText(r.took)}`],
+  ];
+  const used = new Set();
+  return kinds.flatMap(([title, list, text]) => {
+    const r = list.find((x) => !used.has(x.id)) ?? list[0];
+    if (!r) return [];
+    used.add(r.id);
+    return [{ title, id: r.id, text: text(r) }];
+  });
+}
+
 const newStats = () => ({ games: 0, wins: 0, calls: 0, goodCalls: 0, bluffs: 0, caught: 0 });
 
 /** Time source. speed > 1 runs the whole table faster (tests only). */
@@ -106,6 +129,8 @@ class Room {
     this.kicked = [];
     this.game = null;
     this.lastLoserId = null;
+    this.tally = {}; // this game only
+    this.awards = null; // set when a game ends
     this.members = new Set(); // connected sockets after hello: {id, send(json)}
     this.open = new Set(); // {member, ws} for each of them
     this.sentAt = -Infinity;
@@ -201,7 +226,7 @@ class Room {
       id: this.id, settings: this.settings, hostId: this.hostId, paused: this.paused, gameNo: this.gameNo,
       seats: this.seats.map((s) => ({ id: s.id, name: s.name, bot: s.bot, online: s.bot || online.has(s.id), stats: { ...s.stats } })),
       watchers: [...online].filter((id) => !this.seat(id)).length,
-      chat: this.chat, log: this.log,
+      chat: this.chat, log: this.log, awards: this.playing() ? null : this.awards,
     };
   }
 
@@ -272,13 +297,23 @@ class Room {
     for (const f of fields) ev[f] = raw[f];
     const name = (id) => this.nameOf(id);
     const stat = (id, key) => { const s = this.seat(id); if (s) s.stats[key]++; };
+    const count = (id, key, n = 1) => { (this.tally[id] ??= newTally())[key] += n; };
     switch (ev.type) {
-      case "play": this.addLog(`${name(ev.playerId)} says ${ev.count} ${rankText(ev.rank, ev.count)}.`); break;
+      case "play": {
+        const cards = this.game.plays.find((p) => p.id === ev.playId)?.cards ?? [];
+        count(ev.playerId, "plays");
+        if (cards.some((c) => rankOf(c) !== ev.rank)) count(ev.playerId, "lies");
+        this.addLog(`${name(ev.playerId)} says ${ev.count} ${rankText(ev.rank, ev.count)}.`);
+        break;
+      }
       case "pass": this.addLog(`${name(ev.playerId)} passes.`); break;
       case "timeout": this.addLog(`${name(ev.playerId)} ran out of time.`); break;
       case "aside": this.addLog(`Everyone passed. ${cardsText(ev.count)} set aside.`); break;
       case "call":
         this.addLog(`${name(ev.callerId)} calls bluff on ${name(ev.playerId)}. ${ev.bluff ? "It was a bluff" : "It was true"}. ${name(ev.takerId)} takes ${cardsText(ev.taken)}.`);
+        count(ev.callerId, "calls");
+        count(ev.takerId, "took", ev.taken);
+        if (ev.bluff) { count(ev.callerId, "good"); count(ev.playerId, "caught"); }
         stat(ev.callerId, "calls");
         if (ev.bluff) { stat(ev.callerId, "goodCalls"); stat(ev.playerId, "bluffs"); stat(ev.playerId, "caught"); }
         break;
@@ -289,6 +324,7 @@ class Room {
         for (const r of results) { stat(r.id, "games"); if (r.place === 1) stat(r.id, "wins"); }
         const last = results.reduce((a, b) => (!a || b.place > a.place ? b : a), null);
         const first = results.find((r) => r.place === 1);
+        this.awards = awardsFor(this.tally, results);
         this.lastLoserId = last?.id ?? null;
         this.paused = false;
         this.addLog(first ? `Game over. ${name(first.id)} wins.` : "Game over.");
@@ -520,6 +556,12 @@ class Room {
         this.sendAll({ t: "chat", ...entry });
         break;
       }
+      case "react": {
+        if (!me) return "Sit down first.";
+        if (!Number.isInteger(msg.k) || msg.k < 0 || msg.k >= REACTIONS) return "That message is not valid.";
+        this.sendAll({ t: "react", id: me.id, k: msg.k });
+        return;
+      }
       case "act": {
         const status = this.gameStatus(member.id);
         if (!me || !this.playing() || !status || status === "left") return "You are not in this game.";
@@ -539,6 +581,8 @@ class Room {
           leaderId: this.seat(this.lastLoserId) ? this.lastLoserId : undefined,
         });
         this.gameNo++;
+        this.tally = {};
+        this.awards = null;
         this.paused = false;
         this.turn = { key: "", at: 0 };
         this.botPlans.clear();
@@ -603,7 +647,7 @@ class Room {
     return {
       v: 1, id: this.id, settings: this.settings, hostId: this.hostId, paused: this.paused, gameNo: this.gameNo,
       seats: this.seats.map(({ id, name, bot, stats }) => ({ id, name, bot, stats })),
-      chat: this.chat, log: this.log, kicked: this.kicked, game: this.game, lastLoserId: this.lastLoserId,
+      chat: this.chat, log: this.log, kicked: this.kicked, game: this.game, lastLoserId: this.lastLoserId, tally: this.tally, awards: this.awards,
       lastActive: this.lastActive, gameAt: this.gameNow(),
     };
   }
@@ -619,6 +663,8 @@ class Room {
     room.log = Array.isArray(data.log) ? data.log.slice(-LOG_KEEP) : [];
     room.kicked = Array.isArray(data.kicked) ? data.kicked : [];
     room.lastLoserId = data.lastLoserId ?? null;
+    room.tally = isObject(data.tally) ? data.tally : {};
+    room.awards = Array.isArray(data.awards) ? data.awards : null;
     room.lastActive = Number(data.lastActive) || room.clock.now();
     if (data.game && Number.isFinite(data.gameAt)) {
       try {

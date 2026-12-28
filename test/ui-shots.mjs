@@ -42,6 +42,10 @@ const SCENES = [
   ["menu", [PHONE], () => room(6, claimed()), async (p) => { await p.getByRole("button", { name: "Menu" }).click(); }],
   ["scores", [PHONE, DESK], () => room(6, claimed()), async (p, s) => { if (s.width < 1100) await p.getByRole("button", { name: "Menu" }).click(); await p.getByRole("button", { name: "Scores" }).click(); }],
   ["lost", [PHONE, DESK], () => room(4, claimed()), async (p) => { p.dead = true; await p.sock.close(); await p.waitForTimeout(300); }],
+  ["words", [PHONE, SAFARI, SMALL, LAND, DESK], () => room(4, claimed()), async (p) => { await p.getByRole("button", { name: "React" }).click(); }, 300],
+  ...[PHONE, SMALL, LAND, DESK].map((size) => ["said", [size], () => room(10, { ...claimed(), ...status }), async (p) => { for (const [id, k] of [["p0", 1], ["p1", 0], ["p5", 4], ["p9", 3]]) p.sock.send(JSON.stringify({ t: "react", id, k })); }, 350]), // one page each: the words leave after 2.4 s
+  ...[PHONE, SMALL, LAND, DESK].map((size) => ["said-reveal", [size], () => room(4, shown(true, ["KS0", "7H0", "4D0"])), async (p) => { await p.waitForTimeout(1500); for (const [id, k] of [["p1", 5], ["p3", 3], ["p0", 0]]) p.sock.send(JSON.stringify({ t: "react", id, k })); }, 400]),
+  ["awards", [PHONE, SMALL, LAND, DESK], () => room(4, results(4), { awards: [{ title: "Biggest liar", id: "p1", text: "6 lies, caught 2" }, { title: "Best caller", id: "p0", text: "4 of 5 calls right" }, { title: "Most honest", id: "p2", text: "No lies in 8 plays" }, { title: "Heaviest hand", id: "p3", text: "Picked up 41 cards" }] }), null, 900],
   ["ladder", [PHONE], () => room(3, { ...lead, mode: "ladder", rank: "7", hand: 17 })],
 ];
 
@@ -59,9 +63,11 @@ try {
     const bad = [...await audit(page, false), ...problems];
     if (bad.length) { faults++; console.log("home", size.width, bad); }
   }
-  await Promise.all(SCENES.map(async ([name, sizes, make, then, wait]) => {
-    if (only && !name.match(new RegExp(`^(${only})$`))) return;
-    for (const size of sizes) {
+  // Eight pages at a time: with more, Chrome starves them and clicks time out.
+  const jobs = SCENES.filter(([name]) => !only || name.match(new RegExp(`^(${only})$`))).flatMap(([name, sizes, ...rest]) => sizes.map((size) => [name, size, ...rest]));
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    for (let job; (job = jobs.shift());) {
+      const [name, size, make, then, wait] = job;
       const page = await openFixture(browser, base, size, make);
       try { await then?.(page, size); } catch (e) { faults++; console.log(name, size.width, "step failed", e.message.split("\n")[0]); }
       if (wait) await page.waitForTimeout(wait);

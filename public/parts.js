@@ -1,6 +1,6 @@
 import { h } from "./vdom.js";
-import { S, act, wide } from "./state.js";
-import { rankOf, suitOf, rankName } from "./words.js";
+import { S, act, wide, mySeat, playing } from "./state.js";
+import { rankOf, suitOf, rankName, REACTIONS } from "./words.js";
 
 const SUIT = { S: "Spades", H: "Hearts", D: "Diamonds", C: "Clubs" };
 
@@ -76,11 +76,15 @@ export function topbar(copy = true) {
   return h("header", { class: "bar" },
     h("span", { class: "mark" }, "BLUFF"),
     h("div", { class: "tools" },
-      copy ? copyBtn("flat copy") : null,
+      playing() && mySeat() ? btn("React", act.words, "flat", { "aria-expanded": String(S.words) }) : copy ? copyBtn("flat copy") : null,
       wide.matches ? null : btn(["Chat", S.unread ? h("b", { class: "num" }, S.unread) : null],
         () => act.open("chat"), "flat", { "aria-label": S.unread ? `Chat, ${S.unread} unread` : "Chat" }),
       wide.matches ? null : btn("Menu", () => act.open("game"), "flat")));
 }
+
+/** One tap says it and closes the row. */
+export const wordRow = () => h("div", { class: "words-row", key: "words", role: "group", "aria-label": "Reactions" },
+  REACTIONS.map((w, k) => h("button", { key: k, type: "button", onclick: () => act.react(k) }, w)));
 
 export const sitForm = (label) => S.barred ? h("p", { class: "note" }, "The host removed you. You can watch.") :
   h("form", { class: "sit", onsubmit: (e) => { e.preventDefault(); act.sit(e.target.elements.name.value); } },

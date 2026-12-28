@@ -51,6 +51,10 @@ function slap(at, len, vol) {
 const SOUNDS = {
   swish: () => slap(0, 0.13, 0.12),
   deal: () => slap(0, 0.045, 0.22),
+  last: () => { slap(0, 0.12, 0.5); tone(440, 0, 0.12, "square", 0.05); tone(440, 0.16, 0.12, "square", 0.05); tone(660, 0.32, 0.3, "square", 0.05); },
+  streak: () => { slap(0, 0.14, 0.6); [392, 494, 587, 784].forEach((f, i) => tone(f, i * 0.07, 0.16)); },
+  bought: () => { tone(330, 0, 0.1, "sine", 0.12); tone(494, 0.1, 0.18, "sine", 0.12); },
+  pop: () => tone(620, 0, 0.07, "triangle", 0.1),
   flip: () => slap(0, 0.05, 0.3),
   slam: () => { slap(0, 0.2, 0.9); tone(74, 0, 0.3, "sine", 0.4); },
   card: () => slap(0, 0.07, 0.35),

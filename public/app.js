@@ -2,9 +2,10 @@ import { h, patch } from "./vdom.js";
 import { S, act, leadRank, quick, moves, now, wide, roomy, short, tight, playing, online, nameOf } from "./state.js";
 import { connect } from "./net.js";
 import { save } from "./store.js";
-import { RANKS, rankOf, claim, cards, place, rankName } from "./words.js";
+import { REACTIONS, RANKS, rankOf, claim, cards, place, rankName } from "./words.js";
 import * as sound from "./sound.js";
 import * as motion from "./motion.js";
+import * as moments from "./moments.js";
 import { btn, turned, themes } from "./parts.js";
 import { lobbyView } from "./lobby.js";
 import { playView } from "./play.js";
@@ -203,6 +204,23 @@ act.toggle = (id) => {
   render();
 };
 
+act.words = () => { S.words = !S.words; render(); };
+act.react = (k) => { S.words = false; act.send({ t: "react", k }); render(); };
+let spoken = 0;
+function hear({ id, k }) {
+  if (!REACTIONS[k]) return;
+  const n = ++spoken;
+  S.says.delete(id);
+  S.says.set(id, { k, n });
+  sound.play("pop");
+  live.textContent = `${nameOf(id)}: ${REACTIONS[k]}`;
+  setTimeout(() => { if (S.says.get(id)?.n === n) { S.says.delete(id); render(); } }, 2400);
+}
+act.share = async () => {
+  try { await navigator.share({ title: "Bluff", text: "Come play Bluff", url: location.href }); }
+  catch (e) { if (e.name !== "AbortError") act.copy(); }
+};
+
 act.take = (list) => { S.selected = new Set(list); buzz(8); render(); };
 act.clear = () => { S.selected.clear(); S.rank = null; render(); };
 
@@ -331,6 +349,7 @@ function describe(e) {
 
 function onEvent(e) {
   motion.before(e, S.youId);
+  moments.event(e, S.youId, nameOf);
   const text = describe(e);
   const tell = () => { if (text) live.textContent = text; };
   if (e.type === "play") { sound.play("swish"); setTimeout(sound.play, motion.still() ? 0 : 300, "card"); }
@@ -370,6 +389,7 @@ function onState(room) {
   const before = S.room?.game;
   const wasMine = S.room && moves().mine;
   const wasLead = S.room && moves().needsRank;
+  const seen = S.room;
   S.room = room;
   S.youId = room.youId ?? S.youId;
   const g = room.game;
@@ -379,6 +399,7 @@ function onState(room) {
   if (!m.needsRank || !wasLead) S.rank = null;
   if (m.mine && !wasMine) {
     sound.play("turn");
+    buzz(45);
     live.textContent = m.lead ? "Your turn to lead." : `Your turn. The rank is ${rankName(g.rank, 2)}.`;
   }
   if (!before && g) S.selected.clear();
@@ -391,7 +412,7 @@ function onState(room) {
   if (g?.phase !== "reveal") endHold(false);
   else if (before?.phase === "turn" && !motion.still()) {
     const { takerId, taken } = g.reveal;
-    S.hold = { takerId, taken, counts: Object.fromEntries(before.players.map((p) => [p.id, p.count])) };
+    S.hold = { takerId, taken, log: seen.log, seats: seen.seats, counts: Object.fromEntries(before.players.map((p) => [p.id, p.count])) };
     S.hold.timer = setTimeout(endHold, motion.pileAt(g.reveal.cards.length), true);
   }
 }
@@ -408,6 +429,7 @@ function onMessage(m) {
       render();
       const g = m.room.game;
       motion.after(g?.lastPlay);
+      moments.state(old, m.room, S.youId, nameOf);
       if (!fresh && g?.phase === "turn" && (!old || old.phase === "over")) {
         const n = motion.deal(S.youId);
         for (let i = 0; i < n; i++) later(() => sound.play("deal"), i * 90);
@@ -425,6 +447,7 @@ function onMessage(m) {
       if (!seen && entry.id !== S.youId) { S.unread++; live.textContent = `${entry.name}: ${entry.text}`; }
       break;
     }
+    case "react": if (S.room) hear(m); break;
     case "error": return say(m.message);
     case "kicked": S.gone = "kicked"; S.barred = true; net.stop(); break;
     case "noroom": S.gone = "noroom"; net.stop(); break;
@@ -440,6 +463,9 @@ function enter() {
   if (S.hold) clearTimeout(S.hold.timer);
   S.hold = null;
   S.back.clear();
+  S.says.clear();
+  moments.clear();
+  S.words = false;
   const id = location.pathname.match(/^\/r\/([a-z0-9]+)\/?$/i)?.[1];
   Object.assign(S, { roomId: id || null, room: null, youId: null, conn: "connecting", gone: null, drawer: false, unread: 0, rank: null, tab: "chat" });
   S.selected.clear();
@@ -453,7 +479,7 @@ function enter() {
 addEventListener("keydown", (e) => {
   sound.unlock();
   if (e.key === "Escape") {
-    if (S.showLink) { S.showLink = false; render(); } else if (S.drawer) act.close(); else if (S.selected.size) act.clear();
+    if (S.showLink) { S.showLink = false; render(); } else if (S.words) act.words(); else if (S.drawer) act.close(); else if (S.selected.size) act.clear();
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || !playing()) return;

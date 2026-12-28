@@ -11,6 +11,8 @@ export const S = {
   offset: 0,
   selected: new Set(),
   back: new Set(), // cards that just came back to the hand
+  says: new Map(), // seat id -> index of the word it is showing
+  words: false, // the reaction row is open
   hold: null, // while a reveal plays out: the counts from before it
   theme: load("theme") || "red",
   rank: null,
