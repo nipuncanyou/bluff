@@ -67,13 +67,14 @@ export function createTable({ settings = {} } = {}) {
     live: null, // the settings this hand is played with
     phase: "wait", step: null, hand: 0, street: null, actionSeq: 0, deadline: null,
     players: [], // sorted by spot
-    dead: [], // {total, bet}: chips of people who folded and left the table during this hand
+    dead: [], // {id, total, bet}: chips of people who folded and left the table during this hand
     button: null, small: null, big: null, // {id, spot}
     lastBig: null, // who paid the big blind last hand
     deck: null, proof: null, dealt: 0, board: 0, // hands dealt, and board cards turned so far
     level: 0, raiseBy: 0, // the bet to match on this street, and the size of the last full bet or raise
     turn: null, aggressor: null, lastAct: null, faceUp: false, queue: [], results: null, returned: null,
     bank: { in: 0, out: 0 }, // every chip ever bought and cashed out
+    cashed: {}, // id -> {chips, bought} of people who left, so that leaving wipes no loss and sells no chips
   };
 }
 
@@ -113,16 +114,33 @@ const blank = () => ({ state: null, places: null, bet: 0, total: 0, acted: false
 
 export const defaultBuy = (settings) => Math.min(Math.max(DEFAULT_BUY, settings.minBuy), settings.maxBuy);
 
+const MAX_CASHED = 200;
+/** Somebody's chips leave the table with them. */
+function cashOut(t, p) {
+  t.bank.out += p.chips;
+  t.cashed = { ...t.cashed, [p.id]: { chips: p.chips, bought: p.bought } };
+  const ids = Object.keys(t.cashed);
+  if (ids.length > MAX_CASHED) delete t.cashed[ids[0]];
+}
+
 export function addPlayer(t, id, spot, buyIn = defaultBuy(t.settings)) {
   if (typeof id !== "string" || !id) return fail("That player is not valid.");
   if (seated(t, id)) return fail("You are already at the table.");
   if (byId(t, id)) return fail("Your last hand is still being played. Sit down when it is over.");
   if (!Number.isInteger(spot) || spot < 0 || spot >= SPOTS) return fail("There is no such seat.");
   if (t.players.some((p) => p.spot === spot)) return fail("That seat is taken.");
-  const { minBuy, maxBuy } = t.settings;
-  if (!isAmount(buyIn)) return fail(`Buy in with a whole multiple of ${UNIT}.`);
-  if (buyIn < minBuy || buyIn > maxBuy) return fail(`Buy in for ${minBuy} to ${maxBuy}.`);
-  t.players.push({ id, spot, chips: buyIn, bought: buyIn, sittingOut: false, timeouts: 0, left: false, ...blank() });
+  const { minBuy, maxBuy, rebuy: sells } = t.settings;
+  const old = t.cashed?.[id];
+  if (old && !sells) { // the same chips again: a new stack would be buying more
+    if (!old.chips) return fail("This table does not allow buying more chips.");
+    buyIn = old.chips;
+  } else {
+    if (!isAmount(buyIn)) return fail(`Buy in with a whole multiple of ${UNIT}.`);
+    if (buyIn < minBuy || buyIn > maxBuy) return fail(`Buy in for ${minBuy} to ${maxBuy}.`);
+  }
+  if (old) delete t.cashed[id];
+  // chips - bought stays what this person has won or lost so far.
+  t.players.push({ id, spot, chips: buyIn, bought: buyIn + (old ? old.bought - old.chips : 0), sittingOut: false, timeouts: 0, left: false, ...blank() });
   t.players.sort((a, b) => a.spot - b.spot);
   t.bank.in += buyIn;
   return done();
@@ -139,8 +157,8 @@ export function removePlayer(t, id, ctx) {
   }
   const now = live ? clock(ctx) : 0;
   if (live) p.state = "folded";
-  if (inPlay(t) && p.total) t.dead.push({ total: p.total, bet: p.bet });
-  t.bank.out += p.chips;
+  if (inPlay(t) && p.total) t.dead.push({ id: p.id, total: p.total, bet: p.bet });
+  cashOut(t, p);
   t.players.splice(t.players.indexOf(p), 1);
   if (live) afterFold(t, now);
   recheckStart(t);
@@ -473,7 +491,11 @@ function capLeft(t) {
     p.chips += amount; p.total = top; p.bet = 0;
     if (!t.returned || amount > t.returned.amount) t.returned = { id: p.id, amount };
   }
-  for (const d of t.dead) if (d.total > top) { t.bank.out += d.total - top; d.total = top; d.bet = 0; }
+  for (const d of t.dead) if (d.total > top) {
+    t.bank.out += d.total - top;
+    if (t.cashed?.[d.id]) t.cashed[d.id].chips += d.total - top;
+    d.total = top; d.bet = 0;
+  }
 }
 
 /** Everybody else folded: no cards are shown. */
@@ -498,7 +520,7 @@ function finishPaying(t, deadline) {
 
 /** Clears the table for the next hand. */
 function clear(t) {
-  for (const p of t.players) if (p.left) t.bank.out += p.chips;
+  for (const p of t.players) if (p.left) cashOut(t, p);
   t.players = t.players.filter((p) => !p.left);
   for (const p of t.players) Object.assign(p, blank());
   Object.assign(t, {
