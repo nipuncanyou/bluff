@@ -126,12 +126,15 @@ function tools(g) {
     S.selected.size ? h("button", { key: "none", type: "button", "aria-label": "Clear picked cards", onclick: act.clear }, "Clear") : null);
 }
 
-/* The panel covers the seats while cards are shown, so words are said there instead. */
-const shouts = () => h("div", { class: "shouts", key: "shouts", "aria-hidden": "true" },
-  [...S.says].slice(-2).map(([id, { k, n }]) => h("span", { key: n, class: "shout" }, h("i", null, nameOf(id)), REACTIONS[k])));
+/* The panel covers the seats while cards are shown, so the newest word takes the status row. */
+function overheard() {
+  const [id, { k, n }] = [...S.says].at(-1);
+  return h("b", { key: "heard" + n, class: "shout" }, h("i", null, nameOf(id)), REACTIONS[k]);
+}
 
 function status(g, m) {
-  const mine = S.says.get(S.youId);
+  const shown = g.phase === "reveal";
+  const mine = shown ? null : S.says.get(S.youId);
   let title;
   let side = "";
   if (S.room.paused) title = "Paused";
@@ -142,9 +145,9 @@ function status(g, m) {
   }
   return h("div", { class: "status" + (m.mine && !S.room.paused ? " mine" : "") },
     h("strong", null, title),
-    mine ? h("b", { key: "say" + mine.n, class: "shout" }, REACTIONS[mine.k]) : null,
+    shown && S.says.size ? overheard() : null,
     tools(g),
-    g.hand && (roomy.matches || !S.selected.size) ? h("span", { class: "own" }, S.selected.size ? `${S.selected.size} picked` : S.back.size && !S.hold ? `${cards(g.hand.length)}, ${S.back.size} new` : cards(handNow(g).length)) : null,
+    mine ? h("b", { key: "say" + mine.n, class: "shout own" }, REACTIONS[mine.k]) : g.hand && (roomy.matches || !S.selected.size) ? h("span", { class: "own" }, S.selected.size ? `${S.selected.size} picked` : S.back.size && !S.hold ? `${cards(g.hand.length)}, ${S.back.size} new` : cards(handNow(g).length)) : null,
     side ? h("b", { class: "clock" }, side) : null,
     m.mine ? timeBar(g) : null);
 }
@@ -304,7 +307,6 @@ export function playView() {
       h("div", { class: "print", key: "print", "aria-hidden": "true" }),
       col("left", r.left), col("top", r.top), col("right", r.right),
       g.phase === "reveal" ? reveal(g.reveal) : centre(g),
-      g.phase === "reveal" && S.says.size ? shouts() : null,
       S.words ? wordRow() : null),
     status(g, m),
     hand(g),

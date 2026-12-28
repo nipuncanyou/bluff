@@ -339,10 +339,8 @@ input:not([type=radio]):focus-visible { outline-offset: -4px; outline-color: var
 .shout { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--hot); color: var(--hot-ink); font-size: 17px; font-weight: 900; letter-spacing: -.02em; white-space: nowrap; animation: shout .22s ease-out; }
 .shout i { font-style: normal; font-weight: 600; }
 @keyframes shout { from { transform: scale(.4) rotate(-6deg); } 60% { transform: scale(1.12); } }
-.status > .shout { inset: 0 0 0 auto; padding: 0 var(--pad); }
-.shouts { position: absolute; z-index: 4; left: 8px; right: 8px; top: 8px; display: flex; gap: 6px; }
-.shouts .shout i { overflow: hidden; text-overflow: ellipsis; }
-.shouts .shout { position: static; min-width: 0; padding: 5px 9px; background: var(--fg); color: var(--page); }
+.status > .shout.own { position: static; align-self: stretch; padding: 0 10px; color: var(--hot-ink); }
+.status > .shout i { overflow: hidden; text-overflow: ellipsis; }
 .words-row { position: absolute; z-index: 5; top: 0; left: 0; right: 0; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--on); color: var(--on-ink); animation: drop-row .18s ease-out; }
 .words-row button { min-height: 52px; font-size: 17px; font-weight: 800; border: 1px solid var(--page); border-width: 0 1px 1px 0; }
 .words-row button:focus-visible { outline-color: var(--on-ink); outline-offset: -5px; }
