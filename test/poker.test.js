@@ -548,6 +548,7 @@ test("split pots: units of 5, spare ones from the left of the button", () => {
   for (let i = 0; i < 3; i++) moves(g, "p2 check", "p3 check", "p0 check");
   until(g, "pay");
   assert.deepEqual(won(g), [[35, [["p2", 15], ["p3", 10], ["p0", 10]]]]);
+  assert.deepEqual(g.t.players.map((p) => p.shown), [true, false, true, true], "every tied hand is shown");
   const h = begin([1000, 1000, 1000, 1000, 1000], { cards: deck(["2H 3H", "4H 5H", "2D 3D", "4D 5D", "6D 7D"], board) });
   moves(h, "p3 fold", "p4 call", "p0 call", "p1 fold", "p2 check");
   until(h);
