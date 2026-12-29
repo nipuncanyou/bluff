@@ -4,6 +4,8 @@
 //   flood (held up for seconds, then all at once), quick (nobody thinks for longer than a moment)
 //   node test/poker-rest.mjs layout     the fullest tables, 2 to 8 players: nothing may stand in anything else
 //   BREAK=jump|sink|cut|face|left|idle|again node test/poker-rest.mjs    breaks one motion on purpose: this must fail
+//   GAME='{"game":"omaha","twice":true,"bomb":3,"seven":2,"nit":1}' node test/poker-rest.mjs ...   the same with these table
+//   settings; with "layout" game and twice count: hands of four, and the full tables with two boards
 // At rest the table is compared with one built fresh from the same view. In flight every frame is measured.
 import { setup, watch } from "./ui-kit.mjs";
 import * as P from "../src/poker.js";
@@ -13,6 +15,7 @@ const SIZES = { laptop: [1440, 900, 48, 174], phone: [375, 812, 72, 176], small:
 const MORE = { se: [375, 667, 72, 176], android: [360, 640, 72, 176], long: [360, 800, 72, 176], max: [430, 932, 72, 176], ipad: [1024, 768, 60, 176], hd: [1920, 1080, 48, 174], small13: [1280, 640, 48, 174], short: [320, 512, 62, 148], tallest: [320, 624, 62, 148], landscape: [568, 319, 48, 4], turned: [536, 319, 48, 4], bigland: [660, 430, 48, 4], low: [776, 330, 48, 4] };
 const random = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const DECK = [..."SHDC"].flatMap((s) => ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"].map((r) => r + s));
+const GAME = JSON.parse(process.env.GAME ?? "{}"), HOLES = GAME.game === "omaha" ? 4 : 2;
 const STYLES = ["server", "burst", "twice", "slow", "stall", "flood", "quick"];
 
 /** Runs in the page: the clock, the drawing switched off, and the measuring. */
@@ -234,7 +237,7 @@ async function play(k, size, seats, seed, hands, style) {
   let box = [w, h, top, bottom];
   await page.evaluate(async (s) => { window.scene = await window.build(document.querySelector("canvas"), s); }, box);
   if (BREAKS[process.env.BREAK]) await page.evaluate((f) => { window.BREAK = (0, eval)(f); }, BREAKS[process.env.BREAK]);
-  const t = P.createTable({ settings: { smallBlind: 5, turnTime: 0, minBuy: 200, maxBuy: 10000 } });
+  const t = P.createTable({ settings: { smallBlind: 5, turnTime: 0, minBuy: 200, maxBuy: 10000, ...GAME } });
   let held = 0, base = null, clock = 1e6, next = seats, you = "p0", sent = null, stops = 0, faults = [], trail = [], views = 0, seen = {};
   for (let i = 0; i < seats; i++) P.addPlayer(t, "p" + i, seats === 2 ? i * 4 : i, pick([200, 400, 1000, 1000, 2500]));
   const ctx = () => ({ now: clock, deck: () => { const d = [...DECK]; for (let i = 51; i > 0; i--) { const j = rng() * (i + 1) | 0; [d[i], d[j]] = [d[j], d[i]]; } return { cards: d, proof: null }; } });
@@ -277,7 +280,7 @@ async function play(k, size, seats, seed, hands, style) {
     if (t.phase !== "bet" && P.nextDeadline(t) === null) for (const p of t.players) { if (!p.chips) P.rebuy(t, p.id, 400); if (p.sittingOut) P.sitOut(t, p.id, false, ctx()); }
     for (let s = 0; t.players.length < 2 && s < 8; s++) if (!t.players.some((q) => q.spot === s)) P.addPlayer(t, "p" + next++, s, 600);
     if (!t.players.some((p) => p.id === you)) { you = t.players[0].id; sent = null; }
-    const v = P.viewFor(t, you); seen[v.phase + (v.pots.length > 1 ? "+side" : "")] = 1; if (v.results?.some((r) => r.winners.length > 1)) seen.split = 1;
+    const v = P.viewFor(t, you); seen[v.phase + (v.pots.length > 1 ? "+side" : "")] = 1; if (v.results?.some((r) => r.winners.length > 1)) seen.split = 1; if (v.twice !== null) seen["twice" + v.twice] = 1; for (const b of v.bonus ?? []) seen[b.kind] = 1; if (v.bomb) seen.bomb = 1;
     trail.push(`${v.hand}:${did}:${v.phase}${v.step ? "/" + v.step : ""}:${v.board.length}`);
     if (style === "burst" && rng() < 0.34) { trail[trail.length - 1] = "(" + trail.at(-1) + ")"; continue; }
     await send(v);
@@ -323,10 +326,10 @@ async function layout(k) {
     await page.route("**/film", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><canvas></canvas>" })); await page.addInitScript(lab); await page.goto(k.base + "/film");
     await page.evaluate(async (s) => { window.STATIC = s; window.scene = await window.build(document.querySelector("canvas"), s); }, [w, h, top, bottom]);
     const found = new Map(); let serial = 1;
-    for (let n = 2; n <= 8; n++) for (const kind of ["bets", "river", "show", "side", "allin", "three", "four", "six", "folded", "some"]) for (let b = 0; b < n; b++) {
+    for (let n = 2; n <= 8; n++) for (const kind of GAME.twice ? ["show", "side", "allin", "three", "four", "six"] : ["bets", "river", "show", "side", "allin", "three", "four", "six", "folded", "some"]) for (let b = 0; b < n; b++) {
       const cards = [...DECK].reverse(), board = kind === "bets" || kind === "folded" ? [] : ["2S", "3S", "4S", "5S", "6S"], up = kind === "show" || kind === "side" || kind === "allin" || kind === "three" || kind === "four" || kind === "six";
-      const view = { hand: serial += 3, phase: "bet", step: null, street: "river", board, button: "p" + b, buttonSpot: b, turn: null, results: null, pots: kind === "bets" || kind === "folded" ? [] : kind === "side" ? [{ amount: 1355 }, { amount: 1465 }] : kind === "four" || kind === "six" ? [1355, 965, 845, 1290, 1155, 760].slice(0, kind === "six" ? 6 : 4).map((amount) => ({ amount })) : kind === "allin" || kind === "three" ? [{ amount: 1355 }, { amount: 965 }, { amount: 845 }] : [{ amount: 3985 }],
-        players: Array.from({ length: n }, (_, i) => { const out = (kind === "folded" && i && i < n - 1) || (kind === "some" && i % 3 === 1), all = kind === "allin" && i % 2 === 0; return { id: "p" + i, spot: i, chips: all ? 0 : [1235, 8885, 4440, 3888][(i + b) % 4], bet: up ? 0 : [1385, 60, 3888][i % 3], total: 2000, state: out ? "folded" : all ? "allin" : "in", shown: up, cards: out ? null : up || !i ? [cards.pop(), cards.pop()] : [null, null] }; }) };
+      const both = GAME.twice ? { twice: [0, 3, 4][b % 3], board2: [...board.slice(0, [0, 3, 4][b % 3]), "7S", "8S", "9S", "10S", "JS"].slice(0, 5) } : {}, view = { ...both, settings: { game: GAME.game }, hand: serial += 3, phase: "bet", step: null, street: "river", board, button: "p" + b, buttonSpot: b, turn: null, results: null, pots: kind === "bets" || kind === "folded" ? [] : kind === "side" ? [{ amount: 1355 }, { amount: 1465 }] : kind === "four" || kind === "six" ? [1355, 965, 845, 1290, 1155, 760].slice(0, kind === "six" ? 6 : 4).map((amount) => ({ amount })) : kind === "allin" || kind === "three" ? [{ amount: 1355 }, { amount: 965 }, { amount: 845 }] : [{ amount: 3985 }],
+        players: Array.from({ length: n }, (_, i) => { const out = (kind === "folded" && i && i < n - 1) || (kind === "some" && i % 3 === 1), all = kind === "allin" && i % 2 === 0; return { id: "p" + i, spot: i, chips: all ? 0 : [1235, 8885, 4440, 3888][(i + b) % 4], bet: up || GAME.twice ? 0 : [1385, 60, 3888][i % 3], total: 2000, state: out ? "folded" : all ? "allin" : "in", shown: up, cards: out ? null : up || !i ? Array.from({ length: HOLES }, () => cards.pop()) : Array(HOLES).fill(null) }; }) };
       const bad = await page.evaluate((v) => { window.lab.leap(); window.view = v; window.scene.sync(v, "p0"); return window.lab.run(17); }, view);
       for (const f of bad) { const key = `${n} ${kind}: ` + f.replace(/=\w+/g, "").replace(/ at -?[\d.]+,-?[\d.]+.*/, "").replace(/chip \d+/, "chip"); if (!found.has(key)) found.set(key, f); }
     }
