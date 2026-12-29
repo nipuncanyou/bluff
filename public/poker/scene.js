@@ -38,7 +38,7 @@ export const TIMES = {
   turn: { slide: 370, beat: 140, turn: 420, tense: 420, tenseTurn: 640 },
   river: { slide: 370, beat: 230, turn: 420, peel: 1190 },
   show: { turn: 640 },
-  win: { pot: 2600, read: 850, unseen: 420, swept: 120, cut: 360, push: 900, stop: 40, draw: 400, share: 130, rise: 120, lift: 480 },
+  win: { pot: 2600, read: 850, unseen: 420, swept: 120, cut: 360, push: 900, round: 1200, stop: 40, draw: 400, share: 130, rise: 120, lift: 480 },
   next: { flip: 300, gather: 320, far: 75, posted: 300, deal: 340, button: 820, along: 520 },
   camera: { push: 0.03, more: 0.018, ms: 1500, back: 1000 },
 };
@@ -51,6 +51,8 @@ const shoved = (high, far) => (t) => {
 };
 /** The slow turn of a last card: one long side is peeled up, held for a beat, then the card goes over. Gives [how far over, 0 to 1, and how bent]. */
 const peeled = (t) => { const up = t < 0.46 ? both(t / 0.46) : 1, on = both(clamp((t - 0.62) / 0.38)); return [mix(0.135 * up, 1, on), up * 0.5 * (1 - on) + Math.sin(Math.PI * on) * 0.3]; };
+/** Drawn into a stack, a heap opens into columns of one colour, changes height, and closes again: which part of the way each takes. */
+const APART = 0.3;
 const glide = (t) => 1 - (1 - t) ** 2;
 const jitter = (i, k) => Math.sin(i * 12.9 + k * 7.3);
 const DIA = CHIP_R * 2.07, FACE_DOWN = Math.PI;
@@ -199,16 +201,17 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   const CATCH = 3200, LAG = 4000;
   const endOf = (o) => (o.legs.length ? o.legs[o.legs.length - 1].at + o.legs[o.legs.length - 1].ms : 0);
   /** Adds a leg to a thing's path. It starts after `wait`, and never before the legs already there are done. */
-  function go(o, to, { at = 0, ms = 500, ease = soft, lift = 0, curl = 0, spin = 0, via = null, rail = 0, pack = 0, team = null, flock = team, turn = null, rise = 0, big = 0, snd = null, how, end = null, endHow, done = null } = {}) {
+  function go(o, to, { at = 0, ms = 500, ease = soft, lift = 0, curl = 0, spin = 0, via = null, rail = 0, pack = 0, team = null, flock = team, turn = null, path = null, sort = null, block = null, rise = 0, big = 0, snd = null, how, end = null, endHow, done = null } = {}) {
     const now = time();
     let begin = Math.max(at, now);
     const busy = endOf(o);
     if (busy > begin) begin = busy; // what is in the air lands first
     o.rest = to;
-    o.legs.push({ o, to, at: begin, ms, ease, lift, curl, spin, via, rail, pack, team, flock, turn, rise, big, snd, how, end, endHow, done, on: false, bumps: null, hold: 0, lvl: 0, seen: 0, turnTo: 0, x: 0, y: 0, z: 0, r: 0, flip: 0, tip: 0, s: 1, dim: 0 });
+    o.legs.push({ o, to, at: begin, ms, ease, lift, curl, spin, via, rail, pack, team, flock, turn, path, sort, block, rise, big, snd, how, end, endHow, done, on: false, bumps: null, hold: 0, lvl: 0, seen: 0, turnTo: 0, x: 0, y: 0, z: 0, r: 0, flip: 0, tip: 0, s: 1, dim: 0 });
     if (!o.on) { o.on = true; moving.push(o); }
     poke();
     team?.push(o.legs[o.legs.length - 1]);
+    block?.legs.push(o.legs[o.legs.length - 1]);
     return begin + ms;
   }
   /** The last place on a thing's path has moved. Under way it bends towards the new one from where it is. */
@@ -218,7 +221,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     if (!end.on) { end.to = to; return; }
     if (Math.abs(was.x - to.x) + Math.abs(was.y - to.y) + Math.abs(was.z - to.z) + Math.abs(was.s - to.s) < 0.0005) return;
     const now = time();
-    o.legs[o.legs.length - 1] = { ...end, to, at: now, ms: Math.max(260, end.at + end.ms - now), ease: glide, lift: 0, curl: 0, spin: 0, via: null, snd: null, on: false, bumps: null };
+    o.legs[o.legs.length - 1] = { ...end, to, at: now, ms: Math.max(260, end.at + end.ms - now), ease: glide, lift: 0, curl: 0, spin: 0, via: null, path: null, sort: null, block: null, snd: null, on: false, bumps: null };
   }
   function put(o, to) { o.legs.length = 0; o.rest = to; place(o, to); }
   function place(o, p) {
@@ -238,7 +241,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       if (!to.flip && g.flip >= FACE_DOWN) g.turnTo = FACE_DOWN * 2; else if (to.flip && !g.flip) g.flip = FACE_DOWN * 2;
     } else if (o.m) o.m.visible = true;
     g.lvl = g.rail > 0 ? g.y : to.y;
-    if (!still) { g.bumps = bumpsFor(o, g); if (!g.via && !g.pack && !g.rail && round(g)) g.bumps = bumpsFor(o, g); }
+    if (!still) { g.bumps = bumpsFor(o, g); if (!g.via && !g.path && !g.pack && !g.rail && round(g)) g.bumps = bumpsFor(o, g); }
   }
   /** Legs that are done by now are put down and the next one starts. Everything does this before anything is drawn. */
   function ready(o, now) {
@@ -257,6 +260,12 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     }
   }
   /** Nothing drops faster than a hand sets it down, or is snatched up. */
+  /** A heap goes over what is in its way as one: every chip is lifted by what the one that needs it most needs. */
+  function block(g, now, t) {
+    const b = g.block;
+    if (b.now !== now) { b.now = now; b.lift = 0; for (const q of b.legs) if (q.on && q.bumps && q.o.legs[0] === q) { along(q, q.ease(t)); b.lift = Math.max(b.lift, over(q, px, pz)); } }
+    return b.lift;
+  }
   function fall(g, now, was, y) { const ms = now > g.seen ? now - g.seen : 999; g.seen = now; return Math.max(was - ms * 0.013, Math.min(was + ms * 0.014, y)); }
   /** Where it is on its path now. Returns false once there is no path left. Makes nothing. */
   function step(o, now) {
@@ -275,7 +284,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
         if (g.pack) setCard(o, x - Math.sin(flip) * g.pack * LAYER, y + (Math.cos(flip) - mix(-1, 1, u)) * g.pack * LAYER, z, r, flip, mix(g.tip, to.tip, u), s, 0, arc * g.curl);
         else setCard(o, x, y, z, r, flip, mix(g.tip, to.tip, u), s, mix(g.dim, to.dim, u), bend);
       } else {
-        const y = g.rail ? g.lvl + overRail(x, z, over(g, x, z)) : fall(g, now, o.v ? o.y : o.m.position.y, mix(g.y, to.y, u) + Math.max(over(g, x, z), arc * g.lift));
+        const y = g.rail ? g.lvl + overRail(x, z, over(g, x, z)) : fall(g, now, o.v ? o.y : o.m.position.y, mix(g.y, to.y, g.sort ? soft(clamp((u - APART) / (1 - 2 * APART))) : u) + Math.max(g.block ? block(g, now, t) : over(g, x, z), arc * g.lift));
         if (o.v) setChip(o, x, y, z, r, s);
         else { o.x = x; o.z = z; o.r = r; o.m.position.set(x, y, z); o.m.rotation.y = r; o.m.scale.setScalar(s); }
       }
@@ -288,12 +297,14 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   /** Where a path is on the cloth, u of the way: straight, or in a curve by way of `via`. */
   function along(g, u) {
     const w = 1 - u, to = g.to;
+    if (g.path) { const p = g.path, k = u * (p.length / 2 - 1), n = Math.min(p.length / 2 - 2, k | 0) * 2, f = k - n / 2; px = mix(p[n], p[n + 2], f) + mix(g.x - p[0], to.x - p[p.length - 2], u); pz = mix(p[n + 1], p[n + 3], f) + mix(g.z - p[1], to.z - p[p.length - 1], u); return; }
     if (g.via) { px = w * w * g.x + 2 * w * u * g.via.x + u * u * to.x; pz = w * w * g.z + 2 * w * u * g.via.z + u * u * to.z; } else { px = mix(g.x, to.x, u); pz = mix(g.z, to.z, u); }
+    if (g.sort) { const q = g.sort, k = soft(Math.min(1, Math.min(u, w) / APART)); px += k * (q.x - mix(g.x - q.x0, to.x - q.x1, u)); pz += k * (q.z - mix(g.z - q.z0, to.z - q.z1, u)); }
   }
   /** Low things are slid over, a tall pile is slid round. What travels together takes the same way round. */
   function round(g) {
     const dx = g.to.x - g.x, dz = g.to.z - g.z, long = Math.hypot(dx, dz), b = g.bumps, mx = (g.x + g.to.x) / 2, mz = (g.z + g.to.z) / 2;
-    if (long < 0.6) return false;
+    if (long < 0.6 || g.path) return false;
     if (g.flock && g.flock.off !== undefined) { if (g.flock.off) g.via = { x: mx - dz / long * g.flock.off, z: mz + dx / long * g.flock.off }; return !!g.flock.off; }
     const highest = () => { let top = 0; for (let i = 1; i < 20; i++) { along(g, i / 20); for (let k = 0; b && k < b.length; k += 6) if (apart(px - b[k], pz - b[k + 1], b[k + 2], b[k + 3]) < 0.02) top = Math.max(top, b[k + 4]); } return top; };
     let least = highest(), best = 0;
@@ -987,7 +998,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
         const to = stacks.get("stack:" + w.id), seat = seats.get(w.id);
         if (!to || !seat || !shares[k].length) return void from.list.push(...shares[k]);
         if (many > 1) heapUp(shares[k], from, k - (many - 1) / 2, many, at - TIMES.win.cut - 40);
-        pushPot(shares[k], from, to, seat, at + k * Math.min(TIMES.win.share, 400 / many), lying, taken);
+        pushPot(shares[k], from, to, seat, at + k * Math.min(TIMES.win.share, 400 / many), time() + (Math.min(i, 2) + 1) * TIMES.win.pot - 100, lying, taken);
       });
     });
   }
@@ -1003,43 +1014,93 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     left.forEach((n, k) => { if (n > 0) shares[k].push(...take(from, Math.min(n, sum(from.list)))); });
     return shares;
   }
-  /** Where the i-th chip of a narrow heap stands, from its middle. */
-  function narrow(i, s) {
-    const [k, up] = beside[i % beside.length], j = up + Math.floor(i / beside.length) * TALL[k];
-    return { x: TIGHT[k][0] * DIA * s, y: (CHIP_H / 2 + j * (CHIP_H + 0.002)) * s, z: TIGHT[k][1] * DIA * s };
+  /** The places of a narrow heap, from its middle, one for each chip. Its columns stay as they are, and what stood further out goes on top of them. */
+  function narrow(chips, s, from, up) {
+    const cols = TIGHT.map(() => []), out = [], far = [], order = chips.map((_, i) => i).sort((a, b) => chips[a].rest.y - chips[b].rest.y);
+    for (const i of order) {
+      const c = chips[i].rest, x = (c.x - from.x) / DIA / c.s, z = (c.z - from.z) / DIA / c.s * up, k = TIGHT.findIndex(([a, b]) => Math.hypot(a - x, b - z) < 0.3);
+      (k < 0 ? far : cols[k]).push(i);
+    }
+    for (const i of far) cols.reduce((a, b) => (b.length < a.length ? b : a)).push(i);
+    cols.forEach((col, k) => col.forEach((i, j) => out[i] = { x: TIGHT[k][0] * DIA * s, y: (CHIP_H / 2 + j * (CHIP_H + 0.002)) * s, z: TIGHT[k][1] * DIA * s * up }));
+    return out;
   }
   /** One share of a pot is set beside the others. */
   function heapUp(chips, { at, s }, side, many, when) {
-    const x = at.x + side * Math.min(3.2 * DIA * s, 3.4 / many);
-    chips.forEach((c, i) => { const p = narrow(i, s); go(c, { x: x + p.x, y: p.y, z: at.z + p.z, r: c.r, s }, { at: when, ms: TIMES.win.cut, ease: soft, snd: i ? null : "slide", how: 0.3 }); });
+    const x = at.x + side * Math.min(3.2 * DIA * s, 3.4 / many), to = narrow(chips, s, at, at.up ?? 1);
+    chips.forEach((c, i) => go(c, { x: x + to[i].x, y: to[i].y, z: at.z + to[i].z, r: c.r, s }, { at: when, ms: TIMES.win.cut, ease: soft, snd: i ? null : "slide", how: 0.3 }));
   }
   /** A pot, or one share of it, is pushed over in one piece, stops on free cloth by the winner, and is drawn in to their stack. */
-  function pushPot(chips, from, to, seat, at, lying, taken) {
-    const k = to.s / from.s, xs = chips.map((c) => c.rest.x), zs = chips.map((c) => c.rest.z), mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
-    const stops = [chips.map((c) => ({ x: (c.rest.x - mid.x) * k, y: c.rest.y * k, z: (c.rest.z - mid.z) * k })), chips.map((_, i) => narrow(i, to.s))];
-    const piles = [...stacks.values()].filter((st) => st !== from).flatMap((st) => st.list.map((c) => ({ x: c.rest.x, z: c.rest.z, w: CHIP_R * c.s, h: CHIP_R * c.s })));
+  function pushPot(chips, from, to, seat, at, end, lying, taken) {
+    chips.sort((a, b) => a.rest.y - b.rest.y); // of one colour, the lower chip lies lower in the stack too
+    const k = to.s / from.s, mid = middle(chips);
+    const stops = [chips.map((c) => ({ x: (c.rest.x - mid.x) * k, y: c.rest.y * k, z: (c.rest.z - mid.z) * k })), narrow(chips, to.s, from.at, from.at.up ?? 1)];
+    const piles = [...stacks.values()].filter((st) => st !== from).flatMap((st) => st.list.map((c) => ({ x: c.rest.x, z: c.rest.z, w: CHIP_R * c.s, h: CHIP_R * c.s }))), all = [...lying, ...piles, ...taken];
     let heap = null, spot = null;
-    for (heap of stops) if (spot = freeSpot(heap, seat, to.s, [...lying, ...piles, ...taken])) break;
+    for (const clear of [true, false]) for (heap of stops) if (spot ??= freeSpot(heap, seat, to.s, all, clear ? mid : null)) break;
     if (spot && Math.hypot(spot.x - mid.x, spot.z - mid.z) < 0.7) spot = null; // it lies beside the winner already
-    const draw = at + TIMES.win.push + TIMES.win.stop, mine = seat === L.me, flock = {}, back = {};
+    const push = spot?.path ? Math.max(TIMES.win.push, Math.min(TIMES.win.round, end - at - TIMES.win.draw - TIMES.win.stop)) : TIMES.win.push, draw = at + push + TIMES.win.stop, mine = seat === L.me, flock = {}, back = {}, one = { legs: [] }, two = { legs: [] };
     to.list.push(...chips);
     if (spot) {
       const top = Math.max(...heap.map((h) => h.y)), far = Math.hypot(spot.x - mid.x, spot.z - mid.z);
       taken.push(spot.room);
-      chips.forEach((c, i) => go(c, { x: spot.x + heap[i].x, y: heap[i].y, z: spot.z + heap[i].z, r: c.rest.r, s: to.s }, { at, ms: TIMES.win.push, flock, ease: shoved(heap[i].y / top, far), snd: i ? null : "slide", how: 0.9, end: i ? null : "stack" }));
+      chips.forEach((c, i) => go(c, { x: spot.x + heap[i].x, y: heap[i].y, z: spot.z + heap[i].z, r: c.rest.r, s: to.s }, { at, ms: push, flock, block: one, path: spot.path, ease: shoved(heap[i].y / top, far), snd: i ? null : "slide", how: 0.9, end: i ? null : "stack" }));
     }
-    arrange(to, new Set(chips), draw + TIMES.win.draw - SET);
-    chips.forEach((c, i) => go(c, c.rest, { at: spot ? draw : at, ms: spot ? TIMES.win.draw : draw + TIMES.win.draw - at, ease: spot ? soft : shove, ...way(mine && !spot), flock: back, end: i ? null : "clay" }));
+    const a = spot ?? mid, ms = spot ? TIMES.win.draw : draw + TIMES.win.draw - at, when = spot ? draw : at, lanes = new Map();
+    arrange(to, new Set(chips), when + ms * (spot ? 0.63 : 0.54) - SET); // room is made before the heap closes over it
+    const b = middle(chips);
+    for (const c of chips) { const n = lanes.get(c.v) ?? lanes.set(c.v, []).get(c.v); n.push(c); }
+    const columns = [...lanes.values()].flatMap((n) => Array.from({ length: Math.ceil(n.length / 12) }, (_, i) => n.slice(i * 12, i * 12 + 12)));
+    columns.forEach((n, i) => { const [x, z] = HEAP[i % HEAP.length], q = { x: x * DIA * to.s, z: z * DIA * to.s, x0: a.x, z0: a.z, x1: b.x, z1: b.z }; for (const c of n) c.sort = columns.length > 1 ? q : null; });
+    chips.forEach((c, i) => go(c, c.rest, { at: when, ms, ease: spot ? soft : shove, sort: c.sort, ...way(mine && !spot), flock: back, block: two, end: i ? null : "clay" }));
   }
-  /** The place nearest to a player's bet where a heap stands clear of every card and pile, or nothing. */
-  function freeSpot(heap, seat, s, lying) {
+  const middle = (chips) => { const xs = chips.map((c) => c.rest.x), zs = chips.map((c) => c.rest.z); return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 }; };
+  /** The way round an end of the board from one place to another, as points at equal steps, if a heap this wide passes everything there. */
+  function roundBoard(a, b, w, h, dx, dz, lying) {
+    const n = cards.has("b:4") ? 5 : cards.has("b:3") ? 4 : cards.has("b:0") ? 3 : 0, { x, gap, s } = L.board;
+    for (const side of b.x < a.x ? [-1, 1] : [1, -1]) {
+      const turn = side < 0 ? x - 2 * gap - W / 2 * s - 0.1 - w - dx : x + (n - 3) * gap + W / 2 * s + 0.1 + w - dx;
+      for (const more of [0, 0.15, 0.3, 0.5, 0.8]) {
+        const e = turn + side * more, corners = [[a.x, a.z], [e, a.z], [e, b.z], [b.x, b.z]], line = [];
+        corners.forEach(([x, z], i) => { // each corner is cut round
+          const p = corners[i - 1], q = corners[i + 1];
+          if (!p || !q) return void line.push(x, z);
+          const l = Math.hypot(p[0] - x, p[1] - z) || 1, m = Math.hypot(q[0] - x, q[1] - z) || 1, u = Math.min(0.5, l / 2) / l, v = Math.min(0.5, m / 2) / m;
+          for (let t = 0; t <= 1; t += 0.125) line.push((1 - t) ** 2 * mix(x, p[0], u) + 2 * t * (1 - t) * x + t * t * mix(x, q[0], v), (1 - t) ** 2 * mix(z, p[1], u) + 2 * t * (1 - t) * z + t * t * mix(z, q[1], v));
+        });
+        const path = even(line, 40);
+        let free = true;
+        for (let i = 0; free && i < path.length; i += 2) free = open(path[i] + dx, path[i + 1] + dz, w, h, lying, 0.02);
+        if (free) return path;
+      }
+    }
+    return null;
+  }
+  function even(line, n) {
+    const far = [0], out = [];
+    for (let i = 2; i < line.length; i += 2) far.push(far[far.length - 1] + Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]));
+    for (let k = 0, i = 0; k <= n; k++) { const d = far[far.length - 1] * k / n; while (i < far.length - 2 && far[i + 1] < d) i++; const f = clamp((d - far[i]) / (far[i + 1] - far[i] || 1)); out.push(mix(line[i * 2], line[i * 2 + 2], f), mix(line[i * 2 + 1], line[i * 2 + 3], f)); }
+    return out;
+  }
+  /** A heap here is on the cloth and touches nothing. */
+  const open = (x, z, w, h, lying, by = 0) => (Math.abs((Math.abs(x) + w) / L.A)) ** L.n + ((Math.abs(z) + h) / L.B) ** L.n < 1 && !lying.some((b) => Math.abs(b.x - x) < b.w + w + by && Math.abs(b.z - z) < b.h + h + by);
+  /** The place nearest to a player's bet where a heap stands clear of every card and pile, or nothing. With `start`, only one it can be pushed to without crossing a thing. */
+  function freeSpot(heap, seat, s, lying, start) {
     const r = CHIP_R * s + 0.03, xs = heap.map((h) => h.x), zs = heap.map((h) => h.z), x0 = Math.min(...xs) - r, x1 = Math.max(...xs) + r, z0 = Math.min(...zs) - r, z1 = Math.max(...zs) + r, w = (x1 - x0) / 2, h = (z1 - z0) / 2, dx = (x0 + x1) / 2, dz = (z0 + z1) / 2;
-    let best = null, least = 1.6;
+    const places = [];
     for (let i = -10; i <= 10; i++) for (let j = -10; j <= 10; j++) {
       const x = seat.bet.x + i * 0.12, z = seat.bet.z + j * 0.12, far = Math.hypot(i, j) * 0.12 + Math.hypot(x - seat.stack.x, z - seat.stack.z) * 0.4;
-      if (far < least && (Math.abs((Math.abs(x) + w) / L.A)) ** L.n + ((Math.abs(z) + h) / L.B) ** L.n < 1 && !lying.some((b) => Math.abs(b.x - x - dx) < b.w + w && Math.abs(b.z - z - dz) < b.h + h)) { least = far; best = { x, z, room: { x: x + dx, z: z + dz, w, h } }; }
+      if (far < (start ? 2.1 : 1.6) && open(x + dx, z + dz, w, h, lying)) places.push({ x, z, far, path: null, room: { x: x + dx, z: z + dz, w, h } });
     }
-    return best;
+    places.sort((a, b) => a.far - b.far);
+    if (!start) return places[0] ?? null;
+    for (let i = 0; i < places.length && i < 40; i += i < 6 ? 1 : 3) {
+      const p = places[i];
+      let straight = true;
+      for (let k = 1; straight && k < 20; k++) straight = open(mix(start.x, p.x, k / 20) + dx, mix(start.z, p.z, k / 20) + dz, w, h, lying);
+      if (straight || (p.path = roundBoard(start, p, w, h, dx, dz, lying))) return p;
+    }
+    return null;
   }
   const spread = (n) => { const at = potSpots(n); for (let i = 0; i < n; i++) { const st = stacks.get("pot:" + i); if (st) pile(st.key, "pot", at[i], at[i].s); } };
   /** Where chips for this spot come over the rail, or leave: the nearest way that crosses no cards and no other chips. */
