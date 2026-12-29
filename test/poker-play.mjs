@@ -11,10 +11,10 @@ const bad = [], check = (ok, what) => { if (!ok) bad.push(what); console.log(ok 
   const file = readFileSync("public/poker/index.html"), SET = { smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true };
   const make = (seq, call, o = {}) => ({ id: "fixture1", hostId: "p0", youId: "p0", chat: [], log: [], seats: ["Nia", "Dev"].map((name, i) => ({ id: "p" + i, name, bot: false, online: true, photo: null })),
     game: { hand: 3, phase: "bet", street: "flop", actionSeq: seq, settings: SET, button: "p1", blinds: {}, board: ["KD", "8C", "3S"], pots: [{ amount: 120, ids: ["p0", "p1"] }], toCall: call ?? 0, minTo: 10, turn: { id: call === null ? "p1" : "p0", deadline: Date.now() + 25000 }, lastAct: null, canShow: false, canRebuy: false, results: null, returned: null, proof: null, deadline: null,
-      can: call === null ? null : { check: !call, call: !!call, callAmount: call, min: call ? call * 2 : 10, max: 1000, canRaise: true },
+      can: call === null ? null : { check: !call, call: !!call, callAmount: call, min: call ? Math.min(1000, call * 2) : 10, max: 1000, canRaise: true },
       players: [{ id: "p0", name: "Nia", spot: 0, chips: 1000, bet: 0, total: 60, state: "in", sittingOut: false, bought: 1000, cards: ["KS", "KH"], shown: false, handName: "Three of a kind, Kings", last: null }, { id: "p1", name: "Dev", spot: 1, chips: 900, bet: call ?? 0, total: 60, state: "in", sittingOut: false, bought: 1000, cards: [null, null], shown: false, handName: null, last: call ? "bet" : null }], ...o } });
   const page = await (await k.browser.newContext({ viewport: { width: 375, height: 812 } })).newPage(), logs = watch(page); let sock, sent = [];
-  await page.addInitScript(() => localStorage.setItem("poker.flat", "1"));
+  await page.addInitScript(() => localStorage.setItem("bluff.poker.flat", "1"));
   await page.route(/\/p\/fixture1$/, (r) => r.fulfill({ body: file, contentType: "text/html; charset=utf-8" }));
   await page.routeWebSocket(/\/ws/, (ws) => { sock = ws; ws.onMessage((t) => { const m = JSON.parse(t); if (m.t === "hello") { ws.send(JSON.stringify({ t: "welcome", id: "p0", token: "tok", now: Date.now() })); state(1, 40); } else if (m.t === "act") sent.push(m); }); });
   const state = (seq, call, o) => sock.send(JSON.stringify({ t: "state", now: Date.now(), room: make(seq, call, o) })), wait = (ms) => page.waitForTimeout(ms), got = () => JSON.stringify(sent.splice(0).map(({ t, ...m }) => m));
@@ -31,28 +31,46 @@ const bad = [], check = (ok, what) => { if (!ok) bad.push(what); console.log(ok 
   check(got() === "[]", "a finger that went down before your turn does nothing when it lifts");
   await page.mouse.down(); state(5, 200); await wait(400); await page.mouse.up(); await wait(50);
   check(got() === "[]", "a finger that went down on Call 40 cannot call 200");
-  state(6, 300); await page.waitForFunction(() => document.querySelector("#do-call small")?.textContent === "300"); await page.mouse.click(...home); await wait(50);
+  state(6, 300); await page.waitForFunction(() => document.querySelector("#do-call b")?.textContent === "300"); await page.mouse.click(...home); await wait(50);
   check(got() === "[]", "a tap in the first moment after the price changed does nothing");
   await wait(320); await page.mouse.click(...home); await wait(50); check(got() === '[{"move":"call","hand":3,"seq":6}]', "a moment later the same tap counts");
   state(7, 40); await wait(400);
-  const homes = await Promise.all(["#do-fold", "#do-call", "#do-raise"].map(at));
-  await page.click("#do-raise"); await wait(350);
-  const after = await Promise.all(["#do-fold", "#do-call", "#do-raise"].map(at)); if (JSON.stringify(after) !== JSON.stringify(homes)) console.log(homes, after);
-  check(JSON.stringify(after) === JSON.stringify(homes), "Fold, Call and Raise stay where they are when the raise opens");
-  await page.click("#do-raise"); await wait(100); await page.mouse.dblclick(...homes[2]); await wait(350); check(got() === "[]", "tapping Raise over and over never raises");
-  if (!(await page.locator("#goraise").count())) await page.click("#do-raise"); await wait(350);
-  await page.click("text=Pot >> nth=-1"); check((await page.textContent("#goraise")) === "Raise to 240", `Pot is a raise to 240 (${await page.textContent("#goraise")})`);
-  await page.fill("#typed", "137"); await page.click("#goraise"); await wait(60);
-  check(got() === "[]" && (await page.textContent("#goraise")) === "Raise to 135", "an amount the table does not take is corrected and shown first, not sent"); await wait(320);
-  await page.click("#goraise"); await wait(60); check(got() === '[{"move":"raise","to":135,"hand":3,"seq":7}]', "then it goes out as the total");
-  state(8, 40); await wait(400); await page.click("#do-raise"); await wait(350); await page.click(".size >> nth=2"); await wait(60);
-  const go = await at("#goraise"); await page.mouse.dblclick(...go); await wait(100); check(got() === "[]", "a double tap on All in only asks"); await wait(300);
-  await page.click("#allin"); await wait(60); check(got() === '[{"move":"raise","to":1000,"hand":3,"seq":8}]', "one deliberate yes puts it all in");
-  state(9, 1000); await wait(400); check((await page.textContent("#do-call")).includes("all in"), "a call for everything says so"); await page.click("#do-call"); await wait(60); check(got() === '[{"move":"call","hand":3,"seq":9}]', "and needs no second yes");
+  // ---- raising ----
+  const SPOTS = ["#do-fold", "#do-call", "#do-raise", ".dock", ".row1"], boxes = async () => JSON.stringify(await Promise.all(SPOTS.map((q) => page.locator(q).boundingBox())));
+  const homes = await boxes(), same = async (what) => { const n = await boxes(); check(n === homes, what); if (n !== homes) console.log(homes, n); };
+  const raise = () => page.textContent("#do-raise"), rx = await at("#do-raise"), all = await at("#ask-all");
+  state(70, null); await wait(400); await same("nothing moves or changes size between their turn and yours"); state(71, 40); await wait(400);
+  check((await raise()) === "Raise to80", `Raise says what it will do (${await raise()})`);
+  await page.mouse.dblclick(...rx); await wait(100); check(got() === '[{"move":"raise","to":80,"hand":3,"seq":71}]', "a double tap on Raise to 80 sends one raise to 80");
+  await page.mouse.click(...rx); await wait(60); check(got() === "[]", "and nothing more until the table has answered");
+  state(72, 40); await wait(60); await page.mouse.click(...rx); await wait(60); check(got() === "[]", "a tap on Raise in the first moment of a new decision does nothing"); await wait(320);
+  await page.click(".size:has-text('Pot') >> nth=-1"); await same("nothing moves when an amount is chosen"); check((await raise()) === "Raise to240", `Pot is a raise to 240 (${await raise()})`); check(got() === "[]", "choosing an amount sends nothing");
+  await page.click("#other"); await wait(350); await same("nothing moves when the slider opens");
+  await page.mouse.move(...rx); await page.mouse.down(); state(73, 200); await wait(400); await page.mouse.up(); await wait(50); check(got() === "[]" && (await raise()) === "Raise to400", "a finger that went down on Raise to 240 cannot raise to 400, and the old amount is gone");
+  state(7, 40); await wait(400); await page.click("#other"); await wait(350);
+  await page.fill("#typed", "137"); await page.click("#do-raise"); await wait(60);
+  check(got() === "[]" && (await raise()) === "Raise to135", "an amount the table does not take is corrected and shown first, not sent"); await wait(320);
+  await page.click("#do-raise"); await wait(60); check(got() === '[{"move":"raise","to":135,"hand":3,"seq":7}]', "then it goes out as the total");
+  state(74, 40); await wait(400); await page.click("#other"); await page.fill("#typed", "30"); await page.click("#do-raise"); await wait(60); check(got() === "[]" && (await raise()) === "Raise to80", "too little becomes the smallest raise, and waits for a new tap");
+  await page.fill("#typed", "998"); await page.click("#do-raise"); await wait(400); check(got() === "[]" && (await raise()) === "Raise to995", "nearly everything is never rounded up to everything");
+  await page.click('[aria-label="10 more"]'); await wait(60); check((await raise()) === "Yes, all in1,000", "plus past the end asks for all in, by name"); await page.click('[aria-label="10 less"]'); await wait(60); check((await raise()) === "Raise to990", "and minus takes it back");
+  // ---- all in: two taps, two places ----
+  state(8, 40); await wait(400); await page.mouse.dblclick(...all); await wait(400); await page.mouse.dblclick(...all); await wait(100); check(got() === "[]", "tapping All in over and over only asks");
+  await same("nothing moves when all in asks");
+  const [yes, ask] = await Promise.all(["#do-raise", "#ask-all"].map((q) => page.locator(q).boundingBox())); check(yes.y >= ask.y + ask.height && (await raise()) === "Yes, all in1,000", "the yes is not where the question was");
+  await page.click("text=Go back"); await wait(60); check((await raise()) === "Raise to80", "Go back is one tap"); await wait(320);
+  await page.click("#ask-all"); await wait(20); await page.mouse.click(...rx); await wait(60); check(got() === "[]", "a yes in the first moment, too fast to be read, does not count"); await wait(320);
+  await page.click("#ask-all"); await page.mouse.move(...rx); await page.mouse.down(); state(81, 60); await wait(400); await page.mouse.up(); await wait(60); check(got() === "[]" && (await raise()) === "Raise to120", "a yes held into the next decision is dropped");
+  await page.click("#ask-all"); await wait(350); await page.click("#do-raise"); await wait(60); check(got() === '[{"move":"raise","to":1000,"hand":3,"seq":81}]', "All in, then yes: two taps put it all in");
+  state(82, 700); await wait(400); check(await page.locator("#do-raise").isDisabled(), "when the only raise is all in, Raise rests"); await page.mouse.dblclick(...rx); await wait(60); check(got() === "[]", "and cannot be tapped"); await page.click("#ask-all"); await wait(350); await page.click("#do-raise"); await wait(60); check(got() === '[{"move":"raise","to":1000,"hand":3,"seq":82}]', "it takes the same two taps");
+  state(83, 0); await wait(400); check((await raise()) === "Bet10", `with nothing to call it is a bet (${await raise()})`); await page.click(".size >> nth=0"); check((await raise()) === "Bet60", "half of 120 is 60"); await wait(320); await page.click("#do-raise"); await wait(60); check(got() === '[{"move":"raise","to":60,"hand":3,"seq":83}]', "and goes out as the total");
+  state(84, 40, { street: "preflop", board: [] }); await wait(400); check((await page.textContent(".sizes")).startsWith("2.5x1003x120"), "before the flop the sizes are 2.5 and 3 times the bet");
+  { const box = await (await page.click("#other"), await wait(350), page.locator("#range")).boundingBox(); await page.mouse.move(box.x + 16, box.y + 22); await page.mouse.down(); await page.mouse.move(box.x + box.width / 2, box.y + 22, { steps: 5 }); await page.mouse.up(); const n = Number((await raise()).replace(/\D/g, "")); check(n > 80 && n < 1000 && n % 5 === 0, `the slider gives amounts the table takes (${n})`); await page.mouse.move(box.x + box.width / 2, box.y + 22); await page.mouse.down(); await page.mouse.move(box.x + box.width + 20, box.y + 22, { steps: 5 }); await page.mouse.up(); check((await raise()) === "Yes, all in1,000" && got() === "[]", "the end of the slider is all in, by name, and sends nothing"); }
+  state(9, 1000); await wait(400); check((await page.textContent("#do-call")) === "Call, all in1,000" && await page.locator("#ask-all").count() === 1, "a call for everything says so"); await page.click("#do-call"); await wait(60); check(got() === '[{"move":"call","hand":3,"seq":9}]', "and needs no second yes");
   // early choices
   const dev = (bet) => ({ toCall: bet, players: [{ ...make(1, 0).game.players[0] }, { ...make(1, 0).game.players[1], bet, last: bet ? "bet" : null }] });
   state(10, null, dev(0)); await wait(400); await page.click("#early-fold"); state(11, 0); await wait(120); check(got() === '[{"move":"check","hand":3,"seq":11}]', "Check or fold checks when checking is free");
-  state(12, null, dev(0)); await wait(400); await page.click("#early-fold"); state(13, 60); await wait(120); check(got() === "[]" && (await page.textContent(".tell")).includes("dropped"), "Check or fold is dropped when somebody bets after it was chosen");
+  state(12, null, dev(0)); await wait(400); await page.click("#early-fold"); state(13, 60); await wait(120); check(got() === "[]" && (await page.textContent(".head")).startsWith("The bet went up"), "Check or fold is dropped when somebody bets after it was chosen");
   state(14, null, dev(60)); await wait(400); await page.click("#early-fold"); state(15, 60); await wait(120); check(got() === '[{"move":"fold","hand":3,"seq":15}]', "Check or fold folds to a bet that was already there");
   state(16, null, dev(60)); await wait(400); await page.click("#early-call"); state(17, 60); await wait(120); check(got() === '[{"move":"call","hand":3,"seq":17}]', "Call any calls the price it was chosen at");
   state(18, null, dev(60)); await wait(400); await page.click("#early-call"); state(19, 300); await wait(120); check(got() === "[]", "Call any is dropped when the price goes up");
@@ -61,7 +79,7 @@ const bad = [], check = (ok, what) => { if (!ok) bad.push(what); console.log(ok 
   state(22, 40); await wait(400); await page.keyboard.press("r"); await wait(350); await page.keyboard.press("ArrowUp"); await page.keyboard.press("ArrowUp"); await page.keyboard.press("Enter"); await wait(60); check(got() === '[{"move":"raise","to":100,"hand":3,"seq":22}]', "R, up, up, Enter raises by two big blinds more");
   state(23, 40); await wait(400); await page.keyboard.down("c"); await page.keyboard.down("c"); await page.keyboard.up("c"); await wait(60); check(got() === '[{"move":"call","hand":3,"seq":23}]', "C calls once, held or not");
   state(24, 40); await wait(400); await page.keyboard.press("f"); await wait(60); check(got() === '[{"move":"fold","hand":3,"seq":24}]', "F folds");
-  state(25, 40); await wait(400); await page.keyboard.press("r"); await wait(60); await page.keyboard.press("Escape"); check(!(await page.locator("#goraise").count()), "Escape closes the raise");
+  state(25, 40); await wait(400); await page.keyboard.press("r"); await wait(60); await page.keyboard.press("r"); await page.keyboard.press("r"); await wait(60); check(got() === "[]" && (await page.locator("#range").count()), "R only opens the amount"); await page.keyboard.press("Escape"); check(!(await page.locator("#range").count()), "Escape closes it"); await page.keyboard.press("Enter"); check(got() === "[]", "Enter alone never raises"); await page.keyboard.press("a"); await page.keyboard.press("a"); await page.keyboard.press("Enter"); await wait(60); check(got() === "[]", "A asks for all in, and an Enter too fast to be meant does nothing"); await wait(320); await page.keyboard.press("Enter"); await wait(60); check(got() === '[{"move":"raise","to":1000,"hand":3,"seq":25}]', "A, then Enter: all in from the keyboard"); state(26, 40); await wait(400);
   await page.click("#menu"); for (let i = 0; i < 40; i++) await page.keyboard.press("Tab"); check(await page.evaluate(() => !!document.activeElement.closest(".menu")), "Tab stays inside an open menu"); await page.keyboard.press("c"); check(got() === "[]", "keys do not play while the menu is open"); await page.keyboard.press("Escape"); check(await page.evaluate(() => document.activeElement.id === "menu"), "Escape closes it and goes back to the Menu button");
   sock.close(); await wait(200); check(!logs.length, "no errors in the console " + [...new Set(logs)].join(" | ")); await page.context().close();
 }
@@ -79,12 +97,12 @@ const open = async (name, width, height) => {
 const a = await open("Nia", 1280, 800);
 const itself = async (yes) => { await a.click("#menu"); await a.click("text=Table settings"); await a.click(`[aria-label="Deals by itself"] >> text=${yes}`); await a.waitForTimeout(300); await a.keyboard.press("Escape"); };
 await itself("No"); const b = await open("Dev", 390, 844);
-for (let i = 0; i < 3; i++) { await a.click("#menu"); await a.click("text=Add a bot"); await a.waitForTimeout(150); await a.click(".menu .shut"); }
+for (let i = 0; i < 3; i++) { await a.click("#menu"); await a.click(".menu >> text=Add a bot"); await a.waitForTimeout(150); await a.click(".menu .shut"); }
 const faults = () => {
   const out = [], hit = (x, y) => x.left < y.right - 2 && y.left < x.right - 2 && x.top < y.bottom - 2 && y.top < x.bottom - 2;
   const e = [...document.querySelectorAll(".tag, .pot, .stake, .handname")].filter((x) => getComputedStyle(x).visibility !== "hidden").map((x) => [x.textContent, x.getBoundingClientRect()]);
   e.forEach(([n, x], i) => e.slice(i + 1).forEach(([m, y]) => { if (hit(x, y)) out.push(`overlap: ${n} x ${m}`); }));
-  for (const x of document.querySelectorAll(".moves .btn, .head strong, .result strong, .tell")) if (x.scrollWidth > x.clientWidth + 1 || x.scrollHeight > x.clientHeight + 2) out.push("cut: " + x.textContent);
+  for (const x of document.querySelectorAll(".moves .btn, .fit, .head strong, .result strong, .tell")) if (x.scrollWidth > x.clientWidth + 1 || x.scrollHeight > x.clientHeight + 2) out.push("cut: " + x.textContent);
   return out;
 };
 const look = (p) => p.evaluate(() => ({ head: document.querySelector(".head")?.textContent ?? "", hand: document.querySelector(".rules")?.textContent, result: document.querySelector(".result")?.textContent, on: [...document.querySelectorAll(".dock .btn:not(:disabled), .dock .early")].map((e) => e.id || e.textContent) }));
@@ -92,9 +110,9 @@ async function act(p) {
   const s = await look(p); p.hands.add(s.hand); if (s.result) p.wins.add(s.hand + s.result);
   for (const f of await p.evaluate(faults)) p.odd = (p.odd ?? new Set()).add(f);
   const click = (sel, as) => p.locator(sel).first().click({ timeout: 1200 }).then(() => { p.moves[as] = (p.moves[as] ?? 0) + 1; return true; }, () => false), r = Math.random();
-  if (s.on.includes("goraise")) { if (r < 0.7) await click(`.size:not(:disabled) >> nth=${r < 0.12 ? -1 : 0}`, "size"); await p.waitForTimeout(80); await click("#goraise", "raise"); }
-  else if (s.on.includes("allin")) await click(r < 0.6 ? "#allin" : ".raise .btn", "all in?");
-  else if (s.on.includes("do-raise") && r < 0.22) { await click("#do-raise", "open"); await p.waitForTimeout(300); }
+  if (s.head.startsWith("Put in all")) { await p.waitForTimeout(300); await click(r < 0.6 ? "#do-raise" : "text=Go back", r < 0.6 ? "all in" : "go back"); }
+  else if (s.on.includes("ask-all") && r < 0.05) await click("#ask-all", "all in?");
+  else if (s.on.includes("do-raise") && r < 0.27) { if (r < 0.2) await click(".size:not(:disabled) >> nth=0", "size"); await p.waitForTimeout(300); if (!(await look(p)).head.startsWith("Put in all")) await click("#do-raise", "raise"); }
   else if (s.on.includes("do-call") && r < 0.85) await click("#do-call", "call or check");
   else if (s.on.includes("do-fold")) await click("#do-fold", "fold");
   else if (s.on.includes("early-fold") && r < 0.12) await click(r < 0.05 ? "#early-fold" : "#early-call", "early");

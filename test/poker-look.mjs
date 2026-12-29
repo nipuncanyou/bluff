@@ -30,7 +30,14 @@ const NAMED = ["Three of a kind, Kings", "Flush, Ace high", "Pair of 9s", "Two p
 const shown = (n, live) => (i) => (live.includes(i) ? { cards: HOLE[i], shown: true, handName: NAMED[i] } : { state: "folded", cards: null, last: "fold", handName: null });
 const BEST = ["KS", "KH", "KD", "QH", "8C"];
 const pay = (n, winner, live, more = {}) => room(n, { ...down(n), phase: "pay", pots: [], results: [{ pot: 0, amount: 1860, winners: [{ id: winner, amount: 1860, name: NAMED[Number(winner[1])], best: winner === "p0" ? BEST : ["9S", "9C", "KD", "QH", "8C"] }] }], ...more }, shown(n, live));
-const lay = async (page) => { await page.click("#do-raise"); await page.waitForTimeout(250); };
+const slide = async (page) => { if (await page.locator("#other").count()) await page.click("#other"); await page.waitForTimeout(100); };
+/** The same table a moment later: somebody has just moved. */
+const later = (r, id, move) => { const g = r.game, p = g.players.find((x) => x.id === id); g.actionSeq++; g.lastAct = { id, move, amount: 0, allIn: false }; p.last = move; return r; };
+const LONG = ["Nia", "Maximilian Obrie", "Wilhelmina Marsh", "Mohammed Wasim J", "Christopher Webb", "Bartholomew Finn", "Guillermo Gomez", "Annabel Mommsen"];
+/** Everything at its longest: names of 16 letters, stacks and bets in the hundred thousands, five pots, two bets still in front. */
+const huge = () => { const r = room(8, { street: "turn", board: BOARD.slice(0, 4), toCall: 240000, minTo: 480000, settings: { ...SET, smallBlind: 500, bigBlind: 1000 }, hand: 1284, button: "p1", ...yours({ callAmount: 240000, min: 480000, max: 988000 }) }, (i) => ({ name: LONG[i], chips: 988000 - i * 1005, ...(i === 2 || i === 5 ? { state: "allin", chips: 0 } : i === 3 ? { bet: 240000, last: "bet" } : i === 4 ? { bet: 240000, last: "call" } : i === 6 ? { state: "folded", cards: null, last: "fold" } : {}) })), ids = r.game.players.map((p) => p.id); r.seats.forEach((s, i) => { s.name = LONG[i]; }); r.game.pots = [560000, 150000, 340000, 90000, 198000].map((amount, i) => ({ amount, ids: ids.slice(0, 7 - i) })); return r; };
+/** Your chips cover one raise only: all in. */
+const short = () => room(4, { toCall: 200, minTo: 400, ...yours({ callAmount: 200, min: 260, max: 260 }) }, (i) => (i ? i === 1 ? { bet: 200, last: "bet" } : {} : { chips: 260 }));
 const fresh = (r) => { r.seats = r.seats.slice(1); r.game.players = r.game.players.slice(1); r.hostId = "p1"; return r; };
 const waitRoom = () => room(1, { phase: "wait", hand: 0, board: [], pots: [], turn: null, deadline: null, button: null, blinds: {}, street: null }, () => ({ state: "out", cards: null, handName: null, total: 0 }));
 
@@ -47,9 +54,14 @@ export const SCENES = {
   pre2: [[pre(2)]], pre8: [[pre(8)]],
   turn2: [[facing(2)]], turn6: [[facing(6)]], turn8: [[facing(8)]],
   free6: [[free(6)]],
+  first6: [[facing(6)], null, "new"], firstfree: [[free(6)], null, "new"],
+  huge8: [[huge()]], short4: [[short()]], shortyes: [[short()], (p) => p.click("#ask-all")], callall: [[room(3, { toCall: 1400, ...yours({ callAmount: 1240, min: null, max: null, canRaise: false }) }, (i) => (i === 1 ? { state: "allin", chips: 0, bet: 1400, last: "raise" } : {}))]],
+  moved6: [[room(6, { turn: { id: "p3", deadline: Date.now() + 14000 }, toCall: 40 }, (i) => (i === 1 ? { bet: 40, last: "bet" } : {})), later(room(6, { turn: { id: "p3", deadline: Date.now() + 14000 }, toCall: 40 }, (i) => (i === 1 || i === 2 ? { bet: 40, last: "bet" } : {})), "p2", "call")]],
+  fold2: [[room(6, { turn: { id: "p3", deadline: Date.now() + 14000 }, toCall: 40 }, (i) => (i === 1 || i === 4 ? { state: "folded", cards: null, last: "fold" } : i === 2 ? { bet: 40, last: "bet" } : {}))]],
+  allseat6: [[room(6, { turn: { id: "p0", deadline: Date.now() + 24000 }, toCall: 700, ...yours({ callAmount: 700, min: 1240, max: 1240 }) }, (i) => (i === 4 ? { state: "allin", chips: 0, bet: 700, last: "raise" } : i === 1 || i === 2 ? { state: "folded", cards: null, last: "fold" } : {}))]],
   early8: [[waiting(8)], async (p) => { await p.click("#early-fold"); }],
-  raise6: [[facing(6)], async (p) => { await lay(p); await p.click(".size >> nth=1"); }],
-  allin2: [[facing(2)], async (p) => { await lay(p); await p.click(".size >> nth=2"); await p.waitForTimeout(100); await p.click("#goraise"); }],
+  raise6: [[facing(6)], async (p) => { await p.click(".size >> nth=1"); }], slide6: [[facing(6)], async (p) => { await p.click(".size >> nth=1"); await slide(p); }],
+  allin2: [[facing(2)], (p) => p.click("#ask-all")], allin6: [[facing(6)], (p) => p.click("#ask-all")],
   side4: [[side(4)]], side8: [[side(8)]],
   pots5: [[(() => { const r = side(8), ids = r.game.players.map((p) => p.id); r.game.pots = [5600, 150, 40, 90, 1980].map((amount, i) => ({ amount, ids: ids.slice(0, 7 - i) })); return r; })()]],
   won3: [[pay(6, "p1", [0, 1, 2, 3], { canShow: true, results: [["p2", 1205, 2], ["p1", 12600, 1], ["p3", 1480, 3]].map(([id, amount, k], pot) => ({ pot, amount, winners: [{ id, amount, name: NAMED[k], best: ["9S", "9C", "KD", "QH", "8C"] }] })) })]],
@@ -66,19 +78,19 @@ export const SCENES = {
   blind6: [[room(6, { turn: { id: "p3", deadline: Date.now() + 9000 }, toCall: 40 }, (i) => (i ? {} : { state: "waiting", waiting: "bigBlind", cards: null, handName: null, total: 0 }))]],
   leaving6: [[room(6, { ...yours() }, (i) => (i === 1 || i === 5 ? { removing: true } : {}))], (p) => p.click("#menu")],
   setup: [[facing(6)], async (p) => { await p.click("#menu"); await p.click("text=Table settings"); }],
-  ranks: [[facing(6)], (p) => p.click(".handname")],
+  ranks: [[facing(6)], (p) => p.click("button.handname")],
   fair: [[facing(6), pay(6, "p0", [0, 2, 4])], async (p) => { await p.click("#menu"); await p.click("text=Check the shuffle"); }],
 };
-export const SIZES = [[375, 812], [320, 568], [812, 375], [1440, 900]];
+export const SIZES = [[375, 812], [320, 568], [812, 375], [768, 1024], [1440, 900]];
 
 if (process.argv[1]?.endsWith("poker-look.mjs")) {
   const k = await setup(), file = readFileSync("public/poker/index.html"), csp = (await fetch(k.base + "/blackjack")).headers.get("content-security-policy");
   const jobs = Object.entries(SCENES).flatMap(([name, x]) => SIZES.map((s) => [name, x, s])).filter(([n, , s]) => (only.includes(",") ? only.split(",").includes(n) : `${n}-${s[0]}`.includes(only)));
   let faults = 0; const made = [];
-  async function one([name, [states, then], [width, height]]) {
+  async function one([name, [states, then, isNew], [width, height]]) {
     const ctx = await k.browser.newContext({ viewport: { width, height }, isMobile: width < 1000, hasTouch: width < 1000, deviceScaleFactor: width < 1000 ? 2 : 1 }), page = await ctx.newPage(), bad = watch(page);
     let sock; page.on("response", (r) => { if (r.status() >= 400) bad.push(r.status() + " " + new URL(r.url()).pathname); });
-    await page.addInitScript((flat) => localStorage.setItem("poker.flat", flat ? "1" : "0"), FLAT);
+    await page.addInitScript(([flat, fresh]) => { localStorage.setItem("bluff.poker.flat", flat ? "1" : "0"); if (!fresh) localStorage.setItem("bluff.poker.learned", "check,call"); }, [FLAT, !!isNew]);
     await page.route(/\/(p\/fixture1|poker)$/, (r) => r.fulfill({ body: file, contentType: "text/html; charset=utf-8", headers: csp ? { "content-security-policy": csp } : {} }));
     await page.routeWebSocket(/\/ws/, (ws) => { sock = ws; ws.onMessage((m) => { if (JSON.parse(m).t !== "hello") return; ws.send(JSON.stringify({ t: "welcome", id: "p0", token: "tok", now: Date.now() })); if (states[0]) ws.send(JSON.stringify({ t: "state", now: Date.now(), room: states[0] })); }); });
     await page.goto(k.base + (states.length ? "/p/fixture1" : "/poker"));
@@ -92,26 +104,27 @@ if (process.argv[1]?.endsWith("poker-look.mjs")) {
     const out = await page.evaluate(() => {
       const out = [], hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1, open = document.querySelector(".menu");
       const boxes = [...document.querySelectorAll(".labels > *")].filter((e) => getComputedStyle(e).visibility !== "hidden").map((e) => [e.textContent, e.getBoundingClientRect(), e]);
-      const dock = document.querySelector(".dock:not(.raising)")?.getBoundingClientRect(), bar = document.querySelector(".bar")?.getBoundingClientRect(), b = window.__scene.whereBoard?.();
+      const dock = document.querySelector(".dock")?.getBoundingClientRect(), bar = document.querySelector(".bar")?.getBoundingClientRect(), b = window.__scene.whereBoard?.();
       const board = b?.w && document.querySelector(".labels") ? { left: b.x - b.w / 2, right: b.x + b.w / 2, top: b.y - b.h / 2, bottom: b.y + b.h / 2 } : null;
       if (!open) boxes.forEach(([n, a], i) => { boxes.slice(i + 1).forEach(([m, c]) => { if (hit(a, c)) out.push(`${n} x ${m}`); }); if (dock && hit(a, dock)) out.push(n + " x dock"); if (bar && hit(a, bar)) out.push(n + " x bar"); if (board && hit(a, board)) out.push(n + " x board"); if (a.left < -1 || a.right > innerWidth + 1) out.push(n + " off"); });
-      for (const e of document.querySelectorAll(".btn, .early, .pick, .head strong, .result strong, .result span, .result small, .tell, .size, .opt > span, .opt b, .stake, .pot, .handname, .row1")) if (e.clientWidth && (e.scrollWidth > e.clientWidth + 1 || (!e.matches(".pot, .handname") && e.scrollHeight > e.clientHeight + 2))) out.push("cut " + e.className + ": " + e.textContent);
+      if (!open) for (const p of window.__scene ? document.querySelectorAll(".tag, .handname") : []) for (const id of [...document.querySelectorAll(".tag")].map((e) => e.dataset.at)) { const c = window.__scene.whereCards?.(id), r = p.getBoundingClientRect(); if (c && p.dataset.at !== id && hit(r, { left: c.x - c.w / 2 + 3, right: c.x + c.w / 2 - 3, top: c.y - c.h / 2 + 3, bottom: c.y + c.h / 2 - 3 }) && document.querySelector(`.tag[data-at="${id}"]:not(.off)`)) out.push(`plate of ${p.dataset.at} on the cards of ${id}`); }
+      for (const e of document.querySelectorAll(".btn, .early, .pick, .head strong, .result strong, .result span, .result small, .tell, .size, .opt > span, .opt b, .stake, .pot, .handname, .row1, .fit, .rules, .rules b, .moves .btn")) if (e.clientWidth && (e.scrollWidth > e.clientWidth + 1 || (!e.matches(".pot, .handname") && e.scrollHeight > e.clientHeight + 2))) out.push("cut " + e.className + ": " + e.textContent);
       if (open) for (const e of open.querySelectorAll("*")) { const r = e.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 1 || r.left < -1)) out.push("menu off " + e.className); }
       return [...new Set(out)];
     });
-    const rules = (await page.evaluate(() => { document.querySelectorAll("#flat, #table").forEach((e) => e.remove()); document.querySelectorAll(".mini, .fc").forEach((e) => e.remove()); }), await audit(page)).filter((x) => !/handname.* height|pot height|input. height|type=range/.test(x));
+    const rules = (await page.evaluate(() => { document.querySelectorAll("#flat, #table").forEach((e) => e.remove()); document.querySelectorAll(".mini, .fc").forEach((e) => e.remove()); }), await audit(page)).filter((x) => !/handname.* height|pot height|chip radius|input. height|type=range/.test(x));
     const all = [...out, ...rules, ...new Set(bad)];
     faults += all.length;
     console.log(name.padEnd(8), String(width).padEnd(5), all.join(" | ") || "clean");
     await ctx.close();
   }
-  const lanes = Array.from({ length: FLAT ? 4 : 2 }, async () => { while (jobs.length) { const j = jobs.shift(); await one(j).catch((e) => { faults++; console.log("FAILED", j[0], j[2][0], e.message.split("\n").slice(0, 3).join(" ")); }); } });
+  const lanes = Array.from({ length: 2 }, async () => { while (jobs.length) { const j = jobs.shift(); await one(j).catch((e) => { faults++; console.log("FAILED", j[0], j[2][0], e.message.split("\n").slice(0, 3).join(" ")); }); } });
   await Promise.all(lanes);
   // Sheets: every scene at one size, side by side.
   for (const [w, hh] of SIZES) {
     const list = made.filter((m) => m[1] === w).sort((a, b) => Object.keys(SCENES).indexOf(a[0]) - Object.keys(SCENES).indexOf(b[0]));
     if (!list.length) continue;
-    const show = w > 1000 ? 720 : w > 700 ? 609 : w, cols = Math.min(list.length, w > 700 ? 3 : 6), page = await k.browser.newPage({ viewport: { width: cols * (show + 12) + 12, height: 400 } });
+    const show = w > 1000 ? 720 : w > 800 ? 609 : w > 700 ? 384 : w, cols = Math.min(list.length, w > 800 ? 3 : 6), page = await k.browser.newPage({ viewport: { width: cols * (show + 12) + 12, height: 400 } });
     await page.setContent(`<body style="margin:0;background:#777;display:grid;grid-template-columns:repeat(${cols},${show}px);gap:12px;padding:12px">${list.map((m) => `<img style="width:${show}px;display:block" src="data:image/png;base64,${readFileSync(m[3]).toString("base64")}">`).join("")}</body>`);
     await page.waitForTimeout(200);
     await page.screenshot({ path: `test/shots/sheet-poker-${tag}${only ? "-" + only.replace(/\W/g, "_").slice(0, 24) : ""}-${w}.png`, fullPage: true }); await page.close();
