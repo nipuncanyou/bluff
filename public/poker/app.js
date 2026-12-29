@@ -336,27 +336,28 @@ function result() {
 /** The free place between the shared cards and your own, clear of every plate: {x, y, w, h}, or nothing where there is none. */
 function middle(rows) {
   const lines = rows.length, long = lines < 2 && !rows[0].few && rows[0].who.length > 15 ? 23 : 0;
-  const b = table?.whereBoard?.(), own = S.you && table?.whereCards?.(S.you), css = getComputedStyle(app), pw = parseFloat(css.getPropertyValue("--plate")), ph = parseFloat(css.getPropertyValue("--tall"));
+  const b = table?.whereBoard?.(), own = S.you && table?.whereCards?.(S.you), css = getComputedStyle(app), pw = parseFloat(css.getPropertyValue("--plate")), ph = parseFloat(css.getPropertyValue("--tall")), z = zone();
   if (!b?.w || low() && table.flat) return null;
-  const top = b.y + b.h / 2 + 10, bottom = (own?.w ? own.y - own.h / 2 : zone().b) - 8;
+  const top = b.y + b.h / 2 + 10, bottom = (own?.w ? own.y - own.h / 2 : z.b) - 8;
   let half = Math.min(250, b.x - 8);
   for (const p of game().players) {
     if (p.id === S.you) continue;
     const at = table.where(p.id), c = table.whereCards?.(p.id);
-    for (const r of [at && { x: at.x, y: at.y, w: pw, h: ph }, p.cards && c]) if (r?.w && r.y + r.h / 2 > top && r.y - r.h / 2 < bottom) half = Math.min(half, Math.abs(r.x - b.x) - r.w / 2 - 5);
+    for (const r of [at && { x: Math.max(z.l + pw / 2, Math.min(z.r - pw / 2, at.x)), y: at.y, w: pw, h: ph }, p.cards && c]) if (r?.w && r.y + r.h / 2 > top && r.y - r.h / 2 < bottom) half = Math.min(half, Math.abs(r.x - b.x) - r.w / 2 - 5);
   }
   return half >= 50 && bottom - top >= (half < 115 ? lines < 2 ? 112 + long : 17 + lines * 42 : lines < 2 ? 78 : 22 + lines * 28) ? { x: b.x, y: top, w: Math.round(half * 2), h: bottom - top } : null;
 }
-/** Chosen once for a result: cards that rise or a camera that leans in must not push it about. */
+/** The place for a result is chosen anew only when the table itself is laid out anew: cards that rise must not push it about. */
+const layout = () => { const b = table?.whereBoard?.(), at = game().players.filter((p) => p.id !== S.you).map((p) => table?.where(p.id)); return [innerWidth, innerHeight, S.plain, app.style.getPropertyValue("--plate"), ...[b, ...at].flatMap((p) => (p ? [Math.round(p.x / 6), Math.round(p.y / 6)] : [0]))].join(); };
 function spot(rows) {
-  const k = [rows.length, innerWidth, innerHeight, S.plain].join();
+  const k = rows.length + "," + layout();
   if (S.last.k !== k || !S.last.room) Object.assign(S.last, { k, room: middle(rows) });
   return S.last.room;
 }
 function banner(rows, room) {
   const slender = room && room.w < 230;
   return h("button", { key: "result", type: "button", class: `result n${rows.length}${rows.some((r) => r.mine) ? " good" : ""}${rows.length > 1 ? " many" : ""}${slender ? " slender" : ""}`, "data-kind": room ? "result" : null, "aria-label": `${rows.map((r) => `${r.pot ? r.pot + ": " : ""}${r.who} ${r.sum}${r.with ? ", " + r.with : ""}`).join(". ")}. Close`, onclick: () => { S.last.off = true; render(); }, style: room ? { width: room.w + "px" } : null },
-    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, r.few && (slender || r.who.length > 30) ? r.few : rows.length > 1 ? r.who.replace(/ wins?$/, "") : r.who), h("strong", { class: "fit" }, r.sum), r.with && (rows.length < 2 || (room ? room.w >= 420 || !slender && rows.length < 3 : innerWidth >= 700 && !low())) ? h("small", { class: "with" }, r.with) : null)));
+    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, r.few && (slender || r.who.length > 30) ? r.few : rows.length > 1 ? r.who.replace(/ wins?$/, "") : r.who), h("strong", { class: "fit" }, r.sum), r.with && (rows.length < 2 || (room ? room.w >= 400 : innerWidth >= 700 && !low())) ? h("small", { class: "with" }, r.with) : null)));
 }
 const past = (r) => `${r.who.replace(/ wins?$/, " won")} ${r.sum}`;
 /** The next hand has begun: what the last one came to stays readable where the shared cards will lie, until they come or it is tapped. After that it stands in the menu. */
@@ -682,6 +683,7 @@ function chair(w, h2) {
 /** Plates, bets and the pot stand where the table says. A plate always touches its cards and never moves; when a number would touch something, the number steps aside. */
 function place() {
   if (!table || !game()) return;
+  if (game().phase === "pay" && S.last?.rows && !S.last.off && S.last.hand === game().hand && S.last.k !== S.last.rows.length + "," + layout() && !S.last.soon) { S.last.soon = true; setTimeout(() => { S.last.soon = false; render(); }, 60); }
   const els = [...document.querySelectorAll(".labels > *")], view = zone();
   const size = els.map((el) => [el.offsetWidth, el.offsetHeight]);
   const rect = (x, y, w, h2) => ({ l: x - w / 2, r: x + w / 2, t: y - h2 / 2, b: y + h2 / 2 });
