@@ -35,14 +35,21 @@ export function createFlat(root, { onFrame, sound }) {
     const tall = w < H * 1.15;
     if (!tall) { const most = H * 1.95; if (w > most) { x += (w - most) / 2; w = most; } }
     const u = clamp(0.8, tall ? Math.min(w / 375, H / 480) : Math.min(w / 760, H / 420), 1.7);
-    const tagH = 38, seatCard = Math.round(clamp(28, 38 * u, 64)), board = Math.round(clamp(54, Math.min(tall ? 74 * u : 82 * u, (w - 40) / 5 / 0.72), 132)), mine = Math.round(clamp(72, (tall ? 112 : 96) * u, 156));
-    const bw = clamp(84, w * (tall ? 0.27 : 0.16), 150), block = seatCard + tagH, bet = 22;
+    const css = getComputedStyle(document.documentElement), tagH = parseFloat(css.getPropertyValue("--tall")) || 38;
+    const tight = tall && H < 320; // while the form to sit down takes half of a small phone
+    const seatCard = tight ? 22 : Math.round(clamp(28, 38 * u, 64)), board = tight ? 50 : Math.round(clamp(54, Math.min(tall ? 84 * u : 86 * u, (w - 40) / 5 / 0.72), 132));
+    let mine = Math.round(clamp(72, (tall ? 112 : 96) * u, 156));
+    const bw = parseFloat(css.getPropertyValue("--plate")) || 112, block = seatCard + tagH, bet = tight ? 18 : 22;
     seats = new Map();
-    const low = y + H - mine - 8, mid = x + w / 2;
+    let low = y + H - mine - 34, // under your cards stands the name of your hand
+      mid = x + w / 2;
     // Rows of a tall table: the top seats, the seats above the board, the board, the seats beside your own cards.
     const threeRows = others.length === 6 || others.length === 7, twoRows = others.length >= 3;
-    const boardY = tall ? clamp(y + (twoRows ? 2 : 1) * (block + bet) + board / 2 + 6, y + H * (threeRows ? 0.52 : 0.47), low - 58 - board / 2) : clamp(y + block + bet + board / 2 + 24, y + H * 0.46, low - 46 - board / 2);
-    const rows = [y + 2, boardY - board / 2 - bet - block - 6 - (tall ? clamp(0, (boardY - board / 2 - 2 * (block + bet) - y) / 3, 40) : 0), y + H - block - clamp(4, H * 0.03, 26)];
+    const boardY = tall ? clamp(y + (others.length === 3 ? 1.4 : twoRows ? 2 : 1) * (block + bet) + board / 2 + 6, y + H * (threeRows ? 0.52 : 0.47), y + H - 34 - 60 - 8 - board / 2) : clamp(y + block + bet + board / 2 + 24, y + H * 0.46, low - 46 - board / 2);
+    // On a small screen your cards give way to the shared ones, never the other way round.
+    const over = boardY + board / 2 + 8 - low;
+    if (over > 0) { mine = Math.max(60, mine - over); low = y + H - mine - 34; }
+    const rows = [y + 2, boardY - board / 2 - bet - block - 6 - (tall ? clamp(0, (boardY - board / 2 - 2 * (block + bet) - y) / 3, 40) : 0), y + H - block - (tight ? 0 : 32)];
     if (tall && !twoRows) rows[0] += clamp(0, H * 0.04, 30);
     others.forEach((p, i) => {
       let sx, top, up;
@@ -51,11 +58,12 @@ export function createFlat(root, { onFrame, sound }) {
       const cy = top + seatCard + tagH / 2;
       const side = sx < mid - w * 0.2 ? -1 : sx > mid + w * 0.2 ? 1 : 0;
       const b = tall ? { x: sx, y: up ? top - bet / 2 - 2 : top + block + bet / 2 + 1 }
+        : H < 330 && !side ? { x: sx + seatCard * 0.72 + 36, y: top + seatCard * 0.35 } // a low table has the pot right under the top seat
         : up ? { x: sx, y: top - bet / 2 - 2 } : side && WIDE_BY[others.length][i][1] > 0.3 ? { x: sx - side * (bw / 2 + 44), y: cy } : { x: sx, y: top + block + bet / 2 + 3 };
-      seats.set(p.id, { x: sx, y: cy, edge: side < 0 ? "left" : side > 0 ? "right" : "top", card: seatCard, cardY: top + seatCard / 2, bet: b, side });
+      seats.set(p.id, { x: sx, y: cy, edge: side < 0 ? "left" : side > 0 ? "right" : "top", card: seatCard, cardY: top + seatCard / 2 + 2, tuck: seatCard * 0.3, bet: b, side });
     });
     if (order[0] && order[0].id !== you) seats.set(order[0].id, { x: mid, y: y + H - tagH / 2, edge: "bottom", card: seatCard, cardY: y + H - tagH - seatCard / 2, side: 0, bet: { x: mid, y: y + H - block - 14 } });
-    else if (order[0]) seats.set(order[0].id, { x: mid, y: low - 14, edge: "bottom", card: mine, cardY: low + mine / 2 + 4, me: true, bet: { x: mid, y: low - 40 } });
+    else if (order[0]) seats.set(order[0].id, { x: mid, y: low + mine + 18, edge: "bottom", card: mine, cardY: low + mine / 2, me: true, bet: { x: mid, y: low - 18 } });
     const inset = tall ? 0.1 * w : 0.06 * w;
     G = { board, boardY, mid, tall, mine, oval: { x: x + inset * (tall ? 0.5 : 0.7), y: y + (tall ? 18 : 22), w: w - inset * (tall ? 1 : 1.4), h: H - (tall ? 24 : 34) } };
   }
@@ -78,13 +86,12 @@ export function createFlat(root, { onFrame, sound }) {
       const s = seats.get(p.id);
       if (!s) continue;
       if (p.cards) {
-        const step = s.me ? s.card * 0.62 : s.card * (p.cards[0] ? 0.74 : 0.42), cw = s.card * 0.72, left = s.x - (step + cw) / 2;
+        const step = s.me ? s.card * 0.74 : s.card * (p.cards[0] ? 0.74 : 0.42), cw = s.card * 0.72, left = s.x - (step + cw) / 2, y = s.cardY - s.card / 2 + (p.cards[0] ? 0 : s.tuck ?? 0); // unseen cards are tucked behind the plate, shown ones stand clear of it
         p.cards.forEach((c, i) => {
-          const style = { left: px(left + i * step), top: px(s.cardY - s.card / 2) };
+          const style = { left: px(left + i * step), top: px(y) };
           kids.push(c ? cardFace(c, s.card, "on-table " + (s.me ? "mine " : "") + (p.state === "folded" ? "gone " : "") + (p.shown || s.me ? cls(c) : ""), { key: p.id + i + c, style }) : back(s.card, "on-table", { key: p.id + i, style }));
         });
       }
-      if (view.button === p.id || view.button === p.spot) kids.push(h("i", { key: "button", class: "puck", style: s.me ? { left: px(s.x - s.card * 0.72 - 24), top: px(s.cardY - 12) } : { left: px(s.x + (s.side > 0 ? -1 : 1) * (s.card * 0.66 + 14) - 12), top: px(s.cardY - s.card * 0.32 - 4) } }, "D"));
     }
     patch(root, kids);
   }
