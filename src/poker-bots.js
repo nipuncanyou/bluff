@@ -66,6 +66,7 @@ function quick(seed) {
 
 /** Share of the pot these two cards win on average against `rivals` random hands. */
 export function chance(mine, board, rivals, rng) {
+  if (mine.length === 4) return chance4(mine, board, rivals, rng);
   const known = [...mine, ...board].map(toInt);
   const deck = Array.from({ length: 52 }, (_, i) => i).filter((c) => !known.includes(c));
   const next = quick(rng());
@@ -93,6 +94,28 @@ export function chance(mine, board, rivals, rng) {
   return won / rounds;
 }
 
+/** Omaha: the best of two own cards with three of the board. */
+function strength4(own, board) {
+  let best = 0;
+  for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++)
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 4; j++) for (let k = j + 1; k < 5; k++) best = Math.max(best, strength([own[a], own[b], board[i], board[j], board[k]]));
+  return best;
+}
+function chance4(mine, board, rivals, rng) {
+  const own = mine.map(toInt), shared = board.map(toInt), next = quick(rng()), missing = 5 - shared.length, draw = missing + rivals * 4;
+  const deck = Array.from({ length: 52 }, (_, i) => i).filter((c) => !own.includes(c) && !shared.includes(c));
+  const rounds = Math.max(12, Math.floor(160 / (rivals + 1)));
+  let won = 0;
+  for (let r = 0; r < rounds; r++) {
+    for (let i = 0; i < draw; i++) { const j = i + Math.floor(next() * (deck.length - i)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+    const all = [...shared, ...deck.slice(0, missing)], me = strength4(own, all);
+    let ties = 1;
+    for (let k = missing; k < draw && ties; k += 4) { const other = strength4(deck.slice(k, k + 4), all); if (other > me) ties = 0; else if (other === me) ties++; }
+    if (ties) won += 1 / ties;
+  }
+  return won / rounds;
+}
+
 // ---- Starting hands ----
 
 /** Points for two cards: high cards, pairs, same suit, close together (Chen's count, unrounded). */
@@ -106,8 +129,14 @@ function points(a, b) {
 const ALL_POINTS = [];
 for (let a = 0; a < 52; a++) for (let b = 0; b < a; b++) ALL_POINTS.push(points(a, b));
 
+/** Four cards are worth their three best pairs of cards. */
+const points4 = (c) => { const all = []; for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++) all.push(points(c[a], c[b])); return all.sort((x, y) => y - x).slice(0, 3).reduce((n, x) => n + x, 0); };
+const SOME_4 = [];
+{ const next = quick(0.37); while (SOME_4.length < 1500) { const c = [0, 0, 0, 0].map(() => Math.floor(next() * 52)); if (new Set(c).size === 4) SOME_4.push(points4(c)); } }
+
 /** 0.005 for a pair of aces, 1 for the worst hand: the share of all hands at least this good. */
 export function place(cards) {
+  if (cards.length === 4) { const p = points4(cards.map(toInt)); return Math.max(1, SOME_4.filter((x) => x >= p).length) / SOME_4.length; }
   const p = points(...cards.map(toInt));
   return ALL_POINTS.filter((x) => x >= p).length / ALL_POINTS.length;
 }

@@ -79,8 +79,8 @@ async function newRoom(app, settings) {
   return (await res.json()).id;
 }
 
-const GAME = ["actionSeq", "blinds", "board", "button", "buttonSpot", "can", "canRebuy", "canShow", "canStart", "deadline", "hand", "lastAct", "minTo", "nextSettings", "phase", "players", "pots", "proof", "results", "returned", "settings", "street", "toCall", "turn"];
-const PLAYER = ["bet", "bought", "cards", "chips", "handName", "id", "last", "left", "name", "removing", "shown", "sittingOut", "spot", "state", "total", "waiting"];
+const GAME = ["actionSeq", "blinds", "board", "board2", "bomb", "bonus", "button", "buttonSpot", "can", "canRebuy", "canShow", "canStart", "deadline", "hand", "lastAct", "minTo", "nextSettings", "nit", "phase", "players", "pots", "proof", "results", "returned", "settings", "street", "toCall", "turn", "twice"];
+const PLAYER = ["bet", "bought", "cards", "chips", "handName", "handName2", "id", "last", "left", "name", "removing", "shown", "sittingOut", "spot", "state", "total", "waiting"];
 
 class Client {
   constructor(app, room, token) {

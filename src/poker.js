@@ -8,6 +8,14 @@
 // (with two players the button is the small blind). One exception keeps it fair when people come and go: nobody pays the
 // big blind two hands running, so when that would happen the button moves one player further. Nobody posts extra to join.
 // Somebody who was away while a hand was dealt waits until the big blind comes to them, so going away saves no blinds.
+//
+// Extras the host can turn on, all off to begin with:
+//  - omaha: four cards each, and a hand is exactly two of them with three of the board. Bets have no limit.
+//  - bomb: every so many hands everybody puts in the same and the flop comes at once. The button and the blinds then
+//    stand still for one hand, so a bomb pot never lets anybody skip a blind.
+//  - twice: once everybody is all in, the rest of the board is dealt two times and each pot is shared between the two.
+//  - seven: whoever takes the whole main pot with a 7 and a 2 is paid by everybody who was dealt in, and has to show.
+//  - nit: whoever is the last without enough wins pays all the others. A win is the whole main pot.
 import { rank } from "./poker-hands.js";
 
 export const UNIT = 5; // smallest chip, and every amount is a multiple of it
@@ -15,11 +23,16 @@ export const SPOTS = 8;
 /** Milliseconds. `payTime` and the deal use them the same way the page does. */
 export const TIME = {
   card: 260, land: 2600, gather: 1900, settle: 1000, flop: 3300, turn: 2100, river: 2300, runout: 1500,
-  showdown: 1300, show: 1800, pay: 4800, unseen: 3200, potsShown: 3, between: 1300,
+  showdown: 1300, show: 1800, pay: 4800, unseen: 3200, potsShown: 3, between: 1300, bonus: 4200,
 };
-export const DEFAULTS = Object.freeze({ smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true });
+export const DEFAULTS = Object.freeze({ smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true, game: "holdem", twice: false, bomb: 0, seven: 0, nit: 0 });
 export const DEFAULT_BUY = 1000;
 export const SMALL_BLINDS = Object.freeze([5, 10, 25, 50, 100, 250, 500]);
+export const GAMES = Object.freeze(["holdem", "omaha"]);
+export const BOMBS = Object.freeze([0, 3, 5, 10]); // every so many hands
+export const SEVENS = Object.freeze([0, 1, 2, 5, 10]); // big blinds from each player
+export const NITS = Object.freeze([0, 1, 2, 3]); // wins needed to be safe
+export const BOMB_ANTE = 2, NIT_PAYS = 5; // big blinds
 export const TURN_TIMES = Object.freeze([15, 30, 60, 0]);
 const STREETS = ["preflop", "flop", "turn", "river"];
 
@@ -43,7 +56,7 @@ export function cleanSettings(patch, current = DEFAULTS) {
   const has = (k) => Object.hasOwn(patch, k);
   if (Object.keys(patch).some((k) => !Object.hasOwn(DEFAULTS, k))) return fail("There is no such setting.");
   const s = {};
-  for (const k of Object.keys(DEFAULTS)) s[k] = has(k) ? patch[k] : current[k];
+  for (const k of Object.keys(DEFAULTS)) s[k] = has(k) ? patch[k] : current[k] ?? DEFAULTS[k];
   if (!SMALL_BLINDS.includes(s.smallBlind)) return fail(`The small blind can be ${SMALL_BLINDS.slice(0, -1).join(", ")} or ${SMALL_BLINDS.at(-1)}.`);
   if (has("bigBlind") && s.bigBlind !== s.smallBlind * 2) return fail("The big blind is always twice the small blind.");
   s.bigBlind = s.smallBlind * 2;
@@ -56,6 +69,11 @@ export function cleanSettings(patch, current = DEFAULTS) {
   if (s.maxBuy > most) return fail(`The largest buy-in can be at most ${most}, which is 1,000 big blinds.`);
   if (s.maxBuy < s.minBuy) return fail("The largest buy-in must be at least the smallest buy-in.");
   if (typeof s.rebuy !== "boolean" || typeof s.autoStart !== "boolean") return fail("That setting is either on or off.");
+  if (!GAMES.includes(s.game)) return fail("The game can be Hold'em or Omaha.");
+  if (typeof s.twice !== "boolean") return fail("That setting is either on or off.");
+  if (!BOMBS.includes(s.bomb)) return fail("A bomb pot can come every 3, 5 or 10 hands, or never.");
+  if (!SEVENS.includes(s.seven)) return fail("The 7-2 game can pay 1, 2, 5 or 10 big blinds, or nothing.");
+  if (!NITS.includes(s.nit)) return fail("The nit game can ask for 1, 2 or 3 wins, or be off.");
   if (!TURN_TIMES.includes(s.turnTime)) return fail("The time for a turn can be 15, 30 or 60 seconds, or no limit.");
   return { ok: true, settings: s };
 }
@@ -74,6 +92,7 @@ export function createTable({ settings = {} } = {}) {
     deck: null, proof: null, dealt: 0, board: 0, // hands dealt, and board cards turned so far
     level: 0, raiseBy: 0, // the bet to match on this street, and the size of the last full bet or raise
     turn: null, aggressor: null, lastAct: null, faceUp: false, queue: [], results: null, returned: null,
+    bomb: false, redo: null, twice: null, bonus: null, nit: null, // redo: the button and blinds as they were before a bomb pot; twice: how many board cards both boards share
     bank: { in: 0, out: 0 }, // every chip ever bought and cashed out
     cashed: {}, // id -> {chips, bought, waits} of people who left, so that leaving wipes no loss and sells no chips
   };
@@ -226,10 +245,14 @@ function freshDeck(ctx) {
 
 /** Where the board comes from: after the hands, one card is burned before each street. */
 const boardPlaces = (t) => {
-  const from = t.dealt * 2;
+  const from = t.dealt * holes(t);
   return [from + 1, from + 2, from + 3, from + 5, from + 7];
 };
-const boardCards = (t) => (t.deck ? boardPlaces(t).slice(0, t.board).map((i) => t.deck[i]) : []);
+const holes = (t) => (t.live?.game === "omaha" ? 4 : 2);
+/** The second board begins with what lay there when everybody was all in; the rest comes from below the first one. */
+const placesOn = (t, second) => boardPlaces(t).map((i, k) => (second && k >= t.twice ? i + 8 : i)).slice(0, t.board);
+const boardCards = (t, second = false) => (t.deck ? placesOn(t, second).map((i) => t.deck[i]) : []);
+const runs = (t) => (t.twice == null ? [false] : [false, true]);
 const cardsOf = (t, p) => p.places.map((i) => t.deck[i]);
 
 /** Who is dealt in, and who has the button and the blinds. The button and the small blind pass over whoever is
@@ -250,6 +273,8 @@ function lineUp(t) {
 }
 
 function deal(t, now, { cards, proof }) {
+  if (t.redo) { t.button = t.redo.button; t.lastBig = t.redo.lastBig; t.redo = null; }
+  const before = { button: t.button, lastBig: t.lastBig };
   const { list, button, small, big } = lineUp(t);
   for (const p of t.players) p.waits = !list.includes(p) && (p.waits || p.sittingOut);
   for (const id of Object.keys(t.cashed ?? {})) t.cashed[id].waits = true;
@@ -259,16 +284,25 @@ function deal(t, now, { cards, proof }) {
   t.lastBig = t.big.id;
   t.live = { ...t.settings };
   t.hand++;
+  t.bomb = t.live.bomb > 0 && t.hand % t.live.bomb === 0;
+  if (t.bomb) t.redo = before;
   t.deck = cards;
   t.proof = proof;
   t.dealt = list.length;
   t.phase = "deal";
   t.street = "preflop";
-  after(list, t.button.spot).forEach((p, i) => { p.state = "in"; p.places = [i, i + list.length]; });
-  put(byId(t, t.small.id), t.live.smallBlind);
-  put(byId(t, t.big.id), t.live.bigBlind);
-  t.level = t.raiseBy = t.live.bigBlind; // a short blind changes nothing for the others
-  t.deadline = now + list.length * 2 * TIME.card + TIME.land;
+  after(list, t.button.spot).forEach((p, i) => { p.state = "in"; p.places = Array.from({ length: holes(t) }, (_, k) => i + k * list.length); });
+  if (t.bomb) {
+    for (const p of list) put(p, t.live.bigBlind * BOMB_ANTE);
+    t.level = t.live.bigBlind * BOMB_ANTE;
+  } else {
+    put(byId(t, t.small.id), t.live.smallBlind);
+    put(byId(t, t.big.id), t.live.bigBlind);
+    t.level = t.live.bigBlind; // a short blind changes nothing for the others
+  }
+  t.raiseBy = t.live.bigBlind;
+  enterNit(t, list);
+  t.deadline = now + list.length * holes(t) * TIME.card + TIME.land;
 }
 
 /** Moves chips from the stack to the front, as many as there are. */
@@ -407,7 +441,10 @@ function endStreet(t, now) {
   returnUncalled(t);
   const bets = t.players.some((p) => p.bet);
   gather(t);
-  if (open(t).length <= 1) t.faceUp = true;
+  if (open(t).length <= 1 && !t.faceUp) {
+    t.faceUp = true;
+    if (t.live.twice && t.street !== "river") t.twice = t.board;
+  }
   if (t.street === "river") return startShowdown(t, now);
   t.aggressor = null;
   if (t.faceUp) for (const p of liveOnes(t)) p.shown = true;
@@ -454,7 +491,17 @@ const pots = (t) => splitPots(
   [...t.players.filter((p) => p.state === "folded").map((p) => p.total - p.bet), ...t.dead.map((d) => d.total)],
 );
 
-const handOf = (t, p) => rank([...cardsOf(t, p), ...boardCards(t)]);
+const handOf = (t, p, second = false) => best(t, cardsOf(t, p), boardCards(t, second));
+function best(t, own, board) {
+  if (holes(t) === 2) return rank([...own, ...board]);
+  let top = null;
+  for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++)
+    for (let i = 0; i < board.length - 2; i++) for (let j = i + 1; j < board.length - 1; j++) for (let k = j + 1; k < board.length; k++) {
+      const h = rank([own[a], own[b], board[i], board[j], board[k]]);
+      if (!top || h.score > top.score) top = h;
+    }
+  return top;
+}
 
 function startShowdown(t, now) {
   const list = after(liveOnes(t), t.button.spot);
@@ -490,15 +537,20 @@ function showNext(t, now) {
 
 function payOut(t, now) {
   capLeft(t);
-  const hands = new Map(liveOnes(t).map((p) => [p.id, handOf(t, p)]));
-  t.results = pots(t).map(({ amount, ids }, pot) => {
-    const best = ids.reduce((a, id) => (hands.get(id).score > hands.get(a).score ? id : a));
-    const winners = after(ids.filter((id) => hands.get(id).score === hands.get(best).score).map((id) => byId(t, id)), t.button.spot);
-    const each = Math.floor(amount / UNIT / winners.length) * UNIT;
-    const odd = (amount - each * winners.length) / UNIT; // spare units, one each, from the left of the button
-    return { pot, amount, winners: winners.map((p, i) => ({ id: p.id, amount: each + (i < odd ? UNIT : 0), name: hands.get(p.id).name, best: [...hands.get(p.id).best] })) };
-  });
+  const all = runs(t), dealt = all.map((second) => new Map(liveOnes(t).map((p) => [p.id, handOf(t, p, second)])));
+  t.results = pots(t).flatMap(({ amount, ids }, pot) => {
+    const half = Math.floor(amount / UNIT / 2) * UNIT; // a spare unit goes with the first board
+    return all.map((_, run) => share(t, pot, all.length < 2 ? amount : run ? half : amount - half, ids, dealt[run], all.length < 2 ? null : run));
+  }).filter((r) => r.amount);
   finishPaying(t, now + payTime(t.results.length));
+}
+
+function share(t, pot, amount, ids, hands, run) {
+  const best = ids.reduce((a, id) => (hands.get(id).score > hands.get(a).score ? id : a));
+  const winners = after(ids.filter((id) => hands.get(id).score === hands.get(best).score).map((id) => byId(t, id)), t.button.spot);
+  const each = Math.floor(amount / UNIT / winners.length) * UNIT;
+  const odd = (amount - each * winners.length) / UNIT; // spare units, one each, from the left of the button
+  return { pot, run, amount, winners: winners.map((p, i) => ({ id: p.id, amount: each + (i < odd ? UNIT : 0), name: hands.get(p.id).name, best: [...hands.get(p.id).best] })) };
 }
 
 /** Everyone left is all-in: chips nobody left could match go back, also to someone who bet them and then walked away. */
@@ -524,17 +576,53 @@ function winUnseen(t, now) {
   const [p] = liveOnes(t);
   capLeft(t);
   const amount = sum(t.players, (x) => x.total) + sum(t.dead, (d) => d.total);
-  t.results = [{ pot: 0, amount, winners: [{ id: p.id, amount, name: null, best: [] }] }];
+  t.results = [{ pot: 0, run: null, amount, winners: [{ id: p.id, amount, name: null, best: [] }] }];
   finishPaying(t, now + (bets ? TIME.gather : 0) + TIME.unseen + TIME.between);
 }
 
 function finishPaying(t, deadline) {
   gather(t);
   for (const r of t.results) for (const w of r.winners) byId(t, w.id).chips += w.amount;
+  sideGames(t);
   t.phase = "pay";
   t.step = null;
   t.queue = [];
-  t.deadline = deadline;
+  t.deadline = deadline + (t.bonus?.length ?? 0) * TIME.bonus;
+}
+
+// ---- side games: paid after the pots, straight from one player to another
+
+/** Everybody dealt in plays along. Who comes later joins as long as nobody has won yet, or else in the next round. */
+function enterNit(t, list) {
+  if (!t.live.nit) { t.nit = null; return; }
+  if (!t.nit) t.nit = { need: t.live.nit, each: t.live.bigBlind * NIT_PAYS, wins: {} };
+  if (Object.values(t.nit.wins).every((n) => !n)) for (const p of list) t.nit.wins[p.id] ??= 0;
+}
+
+function sideGames(t) {
+  const main = t.results.filter((r) => r.pot === 0), id = main[0].winners[0].id;
+  const list = [], winner = main.every((r) => r.winners.length === 1 && r.winners[0].id === id) ? byId(t, id) : null;
+  const pay = (from, to, amount) => {
+    const n = Math.min(amount, from.chips);
+    from.chips -= n; to.chips += n;
+    return { from: from.id, to: to.id, amount: n };
+  };
+  if (winner && t.live.seven && holes(t) === 2 && cardsOf(t, winner).map((c) => c.slice(0, -1)).sort().join() === "2,7") {
+    const pays = t.players.filter((p) => p !== winner && p.places && !p.left).map((p) => pay(p, winner, t.live.seven * t.live.bigBlind)).filter((x) => x.amount);
+    if (pays.length) { winner.shown = true; list.push({ kind: "seven", id: winner.id, pays }); }
+  }
+  if (t.nit) {
+    if (winner && Object.hasOwn(t.nit.wins, winner.id)) t.nit.wins[winner.id]++;
+    const here = t.players.filter((p) => !p.left && Object.hasOwn(t.nit.wins, p.id)), behind = here.filter((p) => t.nit.wins[p.id] < t.nit.need);
+    if (here.length < 2 || !behind.length) t.nit = null;
+    else if (behind.length === 1) {
+      const [nit] = behind, others = after(here.filter((p) => p !== nit), nit.spot), units = Math.floor(Math.min(nit.chips, t.nit.each * others.length) / UNIT);
+      const pays = others.map((p, i) => pay(nit, p, (Math.floor(units / others.length) + (i < units % others.length ? 1 : 0)) * UNIT)).filter((x) => x.amount);
+      list.push({ kind: "nit", id: nit.id, pays });
+      t.nit = null;
+    }
+  }
+  t.bonus = list.length ? list : null;
 }
 
 /** Clears the table for the next hand. */
@@ -544,7 +632,7 @@ function clear(t) {
   for (const p of t.players) Object.assign(p, blank());
   Object.assign(t, {
     phase: "wait", step: null, street: null, deadline: null, live: null, dead: [], small: null, big: null, deck: null, proof: null, dealt: 0, board: 0,
-    level: 0, raiseBy: 0, turn: null, aggressor: null, lastAct: null, faceUp: false, queue: [], results: null, returned: null,
+    level: 0, raiseBy: 0, turn: null, aggressor: null, lastAct: null, faceUp: false, queue: [], results: null, returned: null, bomb: false, twice: null, bonus: null,
   });
 }
 
@@ -566,7 +654,7 @@ export function tick(t, ctx) {
       if (t.deadline === null) t.deadline = now + TIME.between;
       else deal(t, now, freshDeck(ctx));
       break;
-    case "deal": giveTurn(t, t.big.spot, now); break;
+    case "deal": if (t.bomb) endStreet(t, now); else giveTurn(t, t.big.spot, now); break;
     case "bet": timeOut(t, now); break;
     case "street": if (t.step === "gather") turnCards(t, now); else afterCards(t, now); break;
     case "showdown": showNext(t, now); break;
@@ -592,10 +680,11 @@ function nextHand(t, ctx) {
 // ---- what one person may see
 
 const NAMES = { J: "Jack", Q: "Queen", K: "King", A: "Ace" };
-/** Two cards are too few for the hand ranker. */
+/** Cards before the flop are too few for the hand ranker. */
 function pairName(cards) {
-  const [a, b] = cards.map((c) => c.slice(0, -1)).sort((x, y) => RANKS.indexOf(y) - RANKS.indexOf(x));
-  if (a === b) return `Pair of ${NAMES[a] ? NAMES[a] + "s" : a + "s"}`;
+  const all = cards.map((c) => c.slice(0, -1)).sort((x, y) => RANKS.indexOf(y) - RANKS.indexOf(x));
+  const pair = all.find((x, i) => x === all[i + 1]), a = pair ?? all[0];
+  if (pair) return `Pair of ${NAMES[a] ? NAMES[a] + "s" : a + "s"}`;
   return `${NAMES[a] ?? a} high`;
 }
 
@@ -614,20 +703,24 @@ export function viewFor(t, viewerId) {
       id: p.id, spot: p.spot, chips: p.chips, bet: p.bet, total: p.total,
       state: p.state ?? (p.sittingOut || !p.chips ? "out" : "waiting"),
       sittingOut: p.sittingOut, left: p.left, bought: p.bought,
-      cards: visible ? cardsOf(t, p) : isLive(p) && !p.mucked ? [null, null] : null,
+      cards: visible ? cardsOf(t, p) : isLive(p) && !p.mucked ? p.places.map(() => null) : null,
       shown: p.shown,
       handName: !name ? null : board.length ? handOf(t, p).name : pairName(cardsOf(t, p)),
+      handName2: name && t.twice != null && board.length > t.twice ? handOf(t, p, true).name : null,
       last: p.last, waiting: isWaiting(t, p) ? "bigBlind" : null,
     };
   });
-  if (t.deck) seen.push(...boardPlaces(t).slice(0, t.board));
+  if (t.deck) for (const second of runs(t)) for (const i of placesOn(t, second)) if (!seen.includes(i)) seen.push(i);
   const now = t.live ?? t.settings;
   const changed = Object.keys(now).some((k) => now[k] !== t.settings[k]);
   const betting = t.phase === "deal" || t.phase === "bet" || t.phase === "street";
   return {
     hand: t.hand, phase: t.phase, street: t.street, actionSeq: t.actionSeq,
     settings: { ...now }, nextSettings: changed ? { ...t.settings } : null,
-    button: here(t.button), buttonSpot: t.button?.spot ?? null, blinds: { small: here(t.small), big: here(t.big) },
+    button: here(t.button), buttonSpot: t.button?.spot ?? null, blinds: t.bomb ? { small: null, big: null } : { small: here(t.small), big: here(t.big) },
+    bomb: !!t.bomb, twice: t.twice ?? null, board2: t.twice == null ? null : boardCards(t, true),
+    bonus: t.bonus && t.bonus.map(({ kind, id, pays }) => ({ kind, id, pays: pays.map(({ from, to, amount }) => ({ from, to, amount })) })),
+    nit: t.nit ? { need: t.nit.need, each: t.nit.each, wins: Object.fromEntries(players.filter((p) => Object.hasOwn(t.nit.wins, p.id)).map((p) => [p.id, t.nit.wins[p.id]])) } : null,
     board, pots: inPlay(t) ? pots(t) : [],
     toCall: betting ? t.level : 0, minTo: betting ? t.level + t.raiseBy : 0,
     turn: t.phase === "bet" ? { id: t.turn.id, deadline: t.deadline } : null,
@@ -637,7 +730,7 @@ export function viewFor(t, viewerId) {
     canShow: canShow(t, me),
     canRebuy: !!me && t.settings.rebuy && !(inPlay(t) && isLive(me)) && me.chips + UNIT <= t.settings.maxBuy,
     canStart: canStart(t) && !t.settings.autoStart,
-    results: t.results && t.results.map((r) => ({ pot: r.pot, amount: r.amount, winners: r.winners.map((w) => ({ id: w.id, amount: w.amount, name: w.name, best: [...w.best] })) })),
+    results: t.results && t.results.map((r) => ({ pot: r.pot, run: r.run ?? null, amount: r.amount, winners: r.winners.map((w) => ({ id: w.id, amount: w.amount, name: w.name, best: [...w.best] })) })),
     returned: t.returned && { ...t.returned },
     proof: t.proof && { root: t.proof.root, seals: [...t.proof.seals], seen: seen.map((place) => ({ place, card: t.deck[place], salt: t.proof.salts[place] })) },
     deadline: t.deadline,

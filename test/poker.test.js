@@ -605,7 +605,7 @@ test("showdown: order, mucking, and choosing to show", () => {
   assert.deepEqual([see(g, "p2").canShow, see(g, "p0").canShow, see(g).canShow], [true, false, false]);
   assert.ok(show(g.t, "p2").ok);
   assert.deepEqual(seeP(g, "p2", "p0").cards, ["QS", "QH"]);
-  assert.deepEqual(see(g).results, [{ pot: 0, amount: 30, winners: [{ id: "p0", amount: 30, name: "Pair of Aces", best: rank(["AS", "AH", "2D", "7D", "9C", "10C", "3H"]).best }] }]);
+  assert.deepEqual(see(g).results, [{ pot: 0, run: null, amount: 30, winners: [{ id: "p0", amount: 30, name: "Pair of Aces", best: rank(["AS", "AH", "2D", "7D", "9C", "10C", "3H"]).best }] }]);
   step(g);
   assert.ok(see(g).players.every((p) => !p.shown));
   // p2 bets the river and is called by p0: p2 shows first, and p0 next.
@@ -815,7 +815,8 @@ test("a seat freed in the middle of a hand can be taken, and the newcomer waits"
 function leaks(t, viewer, open = new Set()) {
   if (!t.deck) return [];
   const n = t.dealt;
-  const allowed = new Set([1, 2, 3, 5, 7].slice(0, t.board).map((i) => n * 2 + i));
+  const allowed = new Set([1, 2, 3, 5, 7].slice(0, t.board).map((i) => n * (t.live.game === "omaha" ? 4 : 2) + i));
+  if (t.twice != null) [1, 2, 3, 5, 7].slice(0, t.board).forEach((i, k) => { if (k >= t.twice) allowed.add(n * (t.live.game === "omaha" ? 4 : 2) + i + 8); });
   for (const p of t.players) if (p.places && (p.shown || (p.id === viewer && !p.left))) p.places.forEach((i) => allowed.add(i));
   const fine = new Set(open);
   for (const i of allowed) fine.add(t.deck[i]).add(t.proof?.salts[i]);
@@ -823,8 +824,8 @@ function leaks(t, viewer, open = new Set()) {
   if (t.proof) assert.deepEqual(view.proof.seals.splice(0), t.proof.seals); // the seals are for everybody
   return (JSON.stringify(view).match(/"(?:(?:\d+|[JQKA])[SHDC]|s(?:alt)?\d+\.?)"/g) ?? []).map((x) => x.slice(1, -1)).filter((x) => !fine.has(x));
 }
-const VIEW = ["hand", "phase", "street", "actionSeq", "settings", "nextSettings", "button", "buttonSpot", "blinds", "board", "pots", "toCall", "minTo", "turn", "lastAct", "players", "can", "canShow", "canRebuy", "canStart", "results", "returned", "proof", "deadline"];
-const PLAYER = ["id", "spot", "chips", "bet", "total", "state", "sittingOut", "left", "bought", "cards", "shown", "handName", "last", "waiting"];
+const VIEW = ["hand", "phase", "street", "actionSeq", "settings", "nextSettings", "button", "buttonSpot", "blinds", "bomb", "twice", "board2", "bonus", "nit", "board", "pots", "toCall", "minTo", "turn", "lastAct", "players", "can", "canShow", "canRebuy", "canStart", "results", "returned", "proof", "deadline"];
+const PLAYER = ["id", "spot", "chips", "bet", "total", "state", "sittingOut", "left", "bought", "cards", "shown", "handName", "handName2", "last", "waiting"];
 
 test("a view has exactly the agreed fields, is a copy, and opens the seals it should", () => {
   const g = begin([1000, 1000, 1000], { cards: newDeck });
@@ -851,19 +852,117 @@ test("the engine uses no clock and no dice of its own", () => {
   assert.doesNotMatch(code, /Date|Math\.random|crypto|setTimeout|process|rooms/);
 });
 
+// ---- extras the host can turn on
+
+test("omaha: four cards, and exactly two of them count", () => {
+  const four = ["AS KS QS JS", "2H 2D 9C 8C"], cards = [0, 1, 2, 3].flatMap((k) => four.map((h) => h.split(" ")[k])), board = "3S 4S 5D 9H 10D".split(" ");
+  const rest = CARDS.filter((c) => !cards.includes(c) && !board.includes(c)), x = () => rest.shift();
+  const order = [...cards, x(), board[0], board[1], board[2], x(), board[3], x(), board[4]];
+  const g = begin([1000, 1000], { settings: { game: "omaha" }, cards: () => ({ cards: [...order, ...rest], proof: null }) });
+  assert.equal(seeP(g, "p0", "p0").cards.length, 4);
+  assert.deepEqual(seeP(g, "p1", "p0").cards, [null, null, null, null]);
+  while (g.t.phase !== "pay") { if (g.t.phase === "bet") { const id = g.t.turn.id; act(g.t, id, { move: choices(g.t, id).check ? "check" : "call" }, ctx(g)); } else step(g); }
+  const name = Object.fromEntries(g.t.players.map((p) => [p.id, see(g, p.id).players.find((q) => q.id === p.id).handName]));
+  const spades = g.t.players.find((p) => p.places.some((i) => g.t.deck[i] === "AS")).id, other = spades === "p0" ? "p1" : "p0";
+  // Four spades in the hand and two on the board: only two of the four count, so it is no flush.
+  assert.match(name[spades], /high$/i); assert.match(name[other], /^Pair of 9s|^Two pair/);
+  assert.equal(g.t.results[0].winners[0].id, other);
+});
+
+test("a bomb pot: everybody pays the same, no blinds, the flop comes at once, and nobody skips a blind", () => {
+  const g = begin([1000, 1000, 1000, 1000], { settings: { bomb: 3 } });
+  const normal = [roles(g)]; nextHand(g); normal.push(roles(g)); nextHand(g);
+  assert.equal(g.t.hand, 3); assert.equal(see(g).bomb, true); assert.deepEqual(see(g).blinds, { small: null, big: null });
+  assert.deepEqual(g.t.players.map((p) => p.total), [20, 20, 20, 20]);
+  const bombed = roles(g); until(g);
+  assert.equal(g.t.street, "flop"); assert.equal(see(g).pots[0].amount, 80); assert.equal(see(g).toCall, 0);
+  nextHand(g); assert.equal(see(g).bomb, false); assert.deepEqual(roles(g), bombed, "the blinds this hand would have asked for come now");
+  nextHand(g); assert.notDeepEqual(roles(g), bombed);
+});
+
+test("a bomb pot that puts everybody all in runs to the end", () => {
+  const g = begin([10, 15, 20], { settings: { bomb: 3 } }); g.t.hand = 2;
+  g.t.phase = "wait"; for (const p of g.t.players) { p.chips += p.total; Object.assign(p, { state: null, places: null, bet: 0, total: 0 }); } g.t.deck = null; g.t.deadline = null;
+  until(g, "pay"); assert.ok(g.t.bomb); conserved(g);
+});
+
+test("run it twice: two boards that share what lay there, and half of the pot on each", () => {
+  const g = begin([1000, 1000], { settings: { twice: true }, cards: deck(["AS AH", "KD KC"], "2S 7D 9C 3H 4D") });
+  moves(g, "p0 call", "p1 check"); until(g);
+  moves(g, `${g.t.turn.id} raise ${1000 - 10}`, `${g.t.turn.id === "p0" ? "p1" : "p0"} call`);
+  until(g, "pay");
+  const v = see(g); assert.equal(v.twice, 3); assert.deepEqual(v.board2.slice(0, 3), v.board.slice(0, 3));
+  assert.equal(new Set([...v.board, ...v.board2]).size, 7, "the two boards share only the flop");
+  assert.deepEqual(v.results.map((r) => [r.pot, r.run, r.amount]), [[0, 0, 1000], [0, 1, 1000]]);
+  for (const [i, b] of [v.board, v.board2].entries()) for (const w of v.results[i].winners) assert.ok(w.best.every((c) => [...b, ...seeP(g, w.id).cards].includes(c)));
+  assert.equal(v.proof.seen.length, 11);
+});
+
+test("run it twice does nothing on the river or without an all in", () => {
+  const g = begin([1000, 1000], { settings: { twice: true } });
+  while (g.t.phase !== "pay") { if (g.t.phase === "bet") { const id = g.t.turn.id, c = choices(g.t, id); act(g.t, id, g.t.street === "river" && c.canRaise ? { move: "raise", to: c.max } : { move: c.check ? "check" : "call" }, ctx(g)); } else step(g); }
+  assert.equal(see(g).board2, null); assert.equal(g.t.results.length, 1);
+});
+
+test("the 7-2 game: winning with it is paid by everybody dealt in, also when all fold, and the cards are shown", () => {
+  const g = begin([1000, 1000, 15], { settings: { seven: 2 }, cards: deck(["KS KH", "QD QC", "7S 2D"]) });
+  const bluffer = g.t.players.find((p) => p.places.some((i) => g.t.deck[i] === "7S"));
+  for (let i = 0; i < 9 && g.t.phase === "bet"; i++) { const id = g.t.turn.id, c = choices(g.t, id); act(g.t, id, id === bluffer.id && c.canRaise ? { move: "raise", to: c.max } : { move: "fold" }, ctx(g)); }
+  if (g.t.phase !== "pay") until(g, "pay");
+  const v = see(g);
+  assert.equal(v.results[0].winners[0].id, bluffer.id); assert.equal(v.bonus.length, 1); assert.equal(v.bonus[0].kind, "seven"); assert.equal(v.bonus[0].id, bluffer.id);
+  for (const x of v.bonus[0].pays) assert.ok(x.to === bluffer.id && x.amount <= 20);
+  assert.deepEqual(seeP(g, bluffer.id).cards.slice().sort(), ["2D", "7S"]); conserved(g);
+  const plainG = begin([1000, 1000], { cards: deck(["7S 2D", "KS KH"]) }); act(plainG.t, plainG.t.turn.id, { move: "fold" }, ctx(plainG)); assert.equal(see(plainG).bonus, null, "off unless the host turns it on");
+});
+
+for (const need of [1, 2, 3]) test(`the nit game to ${need}: the last one without enough wins pays the others`, () => {
+  const g = begin([1000, 1000, 1000], { settings: { nit: need } });
+  const win = (id) => { const hand = g.t.hand; while (g.t.phase !== "pay") { if (g.t.phase !== "bet") { step(g); continue; } const who = g.t.turn.id, c = choices(g.t, who); act(g.t, who, who === id ? (c.check ? { move: "check" } : { move: "call" }) : { move: "fold" }, ctx(g)); } assert.equal(g.t.results[0].winners[0].id, id); assert.equal(g.t.hand, hand); };
+  const next = () => { while (g.t.phase === "pay") step(g); until(g); };
+  for (let i = 0; i < need; i++) { win("p0"); assert.equal(see(g).bonus, null); assert.equal(see(g).nit.wins.p0, i + 1); next(); }
+  for (let i = 0; i < need - 1; i++) { win("p1"); assert.equal(see(g).bonus, null); next(); }
+  win("p1");
+  assert.deepEqual(see(g).bonus, [{ kind: "nit", id: "p2", pays: [{ from: "p2", to: "p0", amount: 50 }, { from: "p2", to: "p1", amount: 50 }] }]);
+  conserved(g); next(); assert.deepEqual(see(g).nit.wins, { p0: 0, p1: 0, p2: 0 }, "a new round begins");
+});
+
+test("the nit game: who comes late waits for the next round, and who leaves is out of it", () => {
+  const g = begin([1000, 1000, 1000], { settings: { nit: 1 } });
+  g.t.nit.need = 9; g.t.nit.wins.p0 = 1; addPlayer(g.t, "late", 5); nextHand(g); nextHand(g); nextHand(g);
+  assert.ok(g.t.players.find((p) => p.id === "late").places && !Object.hasOwn(g.t.nit.wins, "late"));
+  assert.ok(removePlayer(g.t, g.t.players.at(-1).id, ctx(g)).ok); conserved(g); nextHand(g);
+});
+
+test("the extras are checked, and a table saved before they existed still loads", () => {
+  for (const p of [{ game: "razz" }, { twice: 1 }, { bomb: 4 }, { seven: 7 }, { seven: "2" }, { nit: 4 }]) assert.equal(cleanSettings(p).ok, false);
+  const { game, twice, bomb, seven, nit, ...old } = DEFAULTS; assert.deepEqual(cleanSettings({}, old).settings, { ...DEFAULTS });
+});
+
 // ---- random play
 
 const mulberry = (a) => () => { a = (a + 0x6d2b79f5) | 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
 
 /** What each player should get back, layer by layer, written without the engine's pots. */
 function fairShares(t) {
+  if (t.twice != null) { // half of everything on each board
+    const [a, b] = [false, true].map((second) => fairOn(t, second));
+    return new Map([...a].map(([id, n]) => [id, (n + b.get(id)) / 2]));
+  }
+  return fairOn(t, false);
+}
+/** Every way to use exactly `n` of these. */
+const pickN = (list, n) => (n ? list.flatMap((x, i) => pickN(list.slice(i + 1), n - 1).map((rest) => [x, ...rest])) : [[]]);
+const topScore = (own, board) => (own.length === 2 ? rank([...own, ...board]).score : Math.max(...pickN(own, 2).flatMap((a) => pickN(board, 3).map((b) => rank([...a, ...b]).score))));
+function fairOn(t, second) {
   const share = new Map(t.players.map((p) => [p.id, 0]));
   const live = t.players.filter((p) => p.state === "in" || p.state === "allin");
   // With everybody all-in, what a player who gave up had bet beyond them goes back and is in no pot.
   const top = live.every((p) => p.state === "allin") ? Math.max(...live.map((p) => p.total)) : Infinity;
   const put = [...t.players.map((p) => p.total), ...t.dead.map((d) => d.total)].map((n) => Math.min(n, top));
-  const board = t.deck ? [1, 2, 3, 5, 7].slice(0, t.board).map((i) => t.deck[t.dealt * 2 + i]) : [];
-  const score = new Map(live.length > 1 ? live.map((p) => [p.id, rank([...p.places.map((i) => t.deck[i]), ...board]).score]) : live.map((p) => [p.id, 1]));
+  const holes = t.live?.game === "omaha" ? 4 : 2;
+  const board = t.deck ? [1, 2, 3, 5, 7].map((i, k) => (second && k >= t.twice ? i + 8 : i)).slice(0, t.board).map((i) => t.deck[t.dealt * holes + i]) : [];
+  const score = new Map(live.length > 1 ? live.map((p) => [p.id, topScore(p.places.map((i) => t.deck[i]), board)]) : live.map((p) => [p.id, 1]));
   let last = null;
   let from = 0;
   for (const layer of [...new Set(put)].filter((n) => n > 0).sort((a, b) => a - b)) {
@@ -880,7 +979,7 @@ test("random play: chips, cards, turns, secrets and saving hold after every step
   const seed = Number(process.env.POKER_SEED) || 20261229;
   const HANDS = Number(process.env.POKER_HANDS) || 2000;
   console.log(`poker random play: POKER_SEED=${seed} POKER_HANDS=${HANDS}`);
-  const count = { steps: 0, refused: 0, showdown: 0, runout: 0, folded: 0, sidePots: 0, split: 0, leftAllIn: 0, left: 0, shortReopen: 0, closed: 0, timeouts: 0 };
+  const count = { steps: 0, refused: 0, showdown: 0, runout: 0, folded: 0, sidePots: 0, split: 0, twice: 0, bombs: 0, sevens: 0, nits: 0, omaha: 0, leftAllIn: 0, left: 0, shortReopen: 0, closed: 0, timeouts: 0 };
   let hands = 0;
   for (let game = 0; hands < HANDS; game++) {
     const rng = mulberry(seed + game * 7919);
@@ -891,7 +990,8 @@ test("random play: chips, cards, turns, secrets and saving hold after every step
       const smallBlind = pick([5, 5, 5, 10, 25, 100, 500]);
       const bb = smallBlind * 2;
       const minBuy = bb * 10;
-      return { smallBlind, bigBlind: bb, minBuy, maxBuy: units(minBuy, bb * pick([10, 15, 40, 200])), rebuy: rng() < 0.8, turnTime: pick([0, 15, 30, 60]), autoStart: rng() < 0.9 };
+      return { smallBlind, bigBlind: bb, minBuy, maxBuy: units(minBuy, bb * pick([10, 15, 40, 200])), rebuy: rng() < 0.8, turnTime: pick([0, 15, 30, 60]), autoStart: rng() < 0.9,
+        game: pick(["holdem", "holdem", "omaha"]), twice: rng() < 0.5, bomb: pick([0, 0, 3, 5]), seven: pick([0, 2, 10]), nit: pick([0, 1, 2, 3]) };
     };
     let t = createTable({ settings: randomSettings() });
     let now = int(1e6);
@@ -924,7 +1024,8 @@ test("random play: chips, cards, turns, secrets and saving hold after every step
         if (p.state === "in" && t.phase !== "pay") assert.ok(p.chips > 0, where);
       }
       if (t.deck) {
-        const places = [...t.players.flatMap((p) => p.places ?? []), ...[1, 2, 3, 5, 7].map((i) => t.dealt * 2 + i)];
+        const places = [...t.players.flatMap((p) => p.places ?? []), ...[1, 2, 3, 5, 7, 9, 10, 11, 13, 15].map((i) => t.dealt * (t.live.game === "omaha" ? 4 : 2) + i)];
+        assert.ok(Math.max(...places) < 52, where);
         assert.equal(new Set(places.map((i) => t.deck[i])).size, places.length, `a card twice: ${where}`);
       }
       const saved = JSON.parse(JSON.stringify(t));
@@ -968,6 +1069,8 @@ test("random play: chips, cards, turns, secrets and saving hold after every step
       const out = fn();
       if (!paying && t.phase === "pay") {
         if (copy) { fair = copy; count.showdown++; if (t.faceUp) count.runout++; } else count.folded++;
+        if (t.twice != null) count.twice++; if (t.bomb) count.bombs++; if (t.live.game === "omaha") count.omaha++;
+        for (const b of t.bonus ?? []) count[b.kind + "s"]++;
         if (t.results.length > 1) count.sidePots++;
         if (t.results.some((r) => r.winners.length > 1)) count.split++;
       }
