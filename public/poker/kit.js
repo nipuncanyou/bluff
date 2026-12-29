@@ -62,8 +62,8 @@ export async function createKit(renderer, scene, redraw, simple = Math.min(scree
         c.fillStyle = PAPER; c.fillRect(0, 0, w, h);
         c.fillStyle = s === "H" || s === "D" ? RED : INK;
         c.font = font(w * 0.78, 800, r === "10" ? "extra-condensed" : "condensed"); c.textAlign = "left"; c.textBaseline = "alphabetic";
-        const m = c.measureText(r), wide = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-        c.fillText(r, w * 0.09 + m.actualBoundingBoxLeft, w * 0.67, w * 0.62); void wide;
+        const m = c.measureText(r);
+        c.fillText(r, w * 0.09 + m.actualBoundingBoxLeft, w * 0.67, w * 0.62);
         return pip(c, s, w * 0.62, h * 0.735, w * 0.62);
       }
       c.fillStyle = PAPER; c.fillRect(0, 0, w, h);

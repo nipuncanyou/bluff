@@ -706,18 +706,22 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     });
   }
   /** Chips between a player's plate and a spot on the cloth go round that player's cards, not over them. `wide` is how far the outer ones stand from the middle one. */
-  function way(seat, { x, z }, wide = 0) {
-    const at = seat === L.me ? seat.cards : seat.shown, h = seat.home, d = Math.sign(h.x - at.x) || 1, r = CHIP_R * L.bet, side = Math.sign(z - at.z) || 1, deep = H / 2 * at.s;
-    const low = seat.tag === "under" && !L.under && seat !== L.side[1] && seat !== L.side[5], clear = low ? L.me.cards.x * Math.sign(at.x) + halfWide(L.me.cards.s, L.me.fan) : L.board.gap * 2 + W / 2 * L.board.s;
-    let ex = at.x + d * (halfWide(at.s, seat.fan) + wide + r * 0.5 + 0.04);
-    if (seat !== L.me && d * at.x < 0) ex = -d * Math.max(Math.abs(ex), Math.min(clear + wide + 0.14, Math.abs(at.x) - halfWide(at.s, seat.fan) + 0.01)); // between them and the shared cards, or yours
-    if ((x - ex) * d >= 0 || (at.z - z) * (h.z - z) <= 0) return { via: null };
-    if (Math.abs(z - at.z) < deep) return { via: { x: d * Math.max(d * ex, d * x) + d * 0.2, z: h.z } }; // it lies beside them
-    const vz = z + side * ((ex - x) * d > 0.8 ? 0.4 : 0), ez = at.z + side * (deep + wide + r + 0.03);
-    let u = 0.15;
-    for (let k = 0.15; k < 0.92; k += 0.02) if (((1 - k) ** 2 * z + 2 * k * (1 - k) * vz + k * k * h.z - ez) * side > 0) u = k; // by the time it comes level with the cards it is past them
-    const w = 1 - u;
-    return { via: { x: (ex - w * w * x - u * u * h.x) / (2 * w * u), z: vz } };
+  function way(seat, { x, z }, wide = 0, deep = 0) {
+    const h = seat.home, own = seat === L.me ? seat.cards : seat.shown, mx = (x + h.x) / 2, mz = (z + h.z) / 2, lying = [{ x: own.x, z: own.z, w: halfWide(own.s, seat.fan) + 0.02, h: H / 2 * own.s + 0.02 }];
+    for (const c of cards.values()) if (c.g.visible) lying.push({ x: c.rest.x, z: c.rest.z, w: box2(c.rest.r, c.rest.s, W, H) + 0.03, h: box2(c.rest.r, c.rest.s, H, W) + 0.03 });
+    let least = Infinity, via = null, hit = 0;
+    for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) {
+      const vx = mx + i * 0.25, vz = mz + j * 0.25;
+      const long = (Math.hypot(vx - x, vz - z) + Math.hypot(h.x - vx, h.z - vz)) * 0.2; // the shortest one that is clear
+      let cost = long;
+      for (let k = 1; k < 16 && cost < least; k++) {
+        const u = k / 16, a = (1 - u) ** 2, b = 2 * u * (1 - u), px = a * x + b * vx + u * u * h.x, pz = a * z + b * vz + u * u * h.z, left = 1 - 0.6 * u, w = (wide + CHIP_R * L.bet) * left, d = (deep + CHIP_R * L.bet) * left;
+        for (const c of lying) cost += Math.max(0, Math.min(c.w + w - Math.abs(px - c.x), c.h + d - Math.abs(pz - c.z))) * 4;
+      }
+      if (cost < least) { least = cost; hit = cost - long; via = i || j ? { x: vx, z: vz } : null; }
+    }
+    way.hit = hit; // how much of a card it still goes over
+    return { via };
   }
   /** Bets from the far side go to the pot round the end of the board, not over it, wherever there is an end to go round. */
   function aside(at) {
@@ -732,9 +736,10 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   /** Chips pushed under a player's plate, in one piece. */
   function home(chips, seat, opts) {
     if (!chips.length) return 0;
-    const m = middle(chips), s = chips[0].s * 0.4, by = Math.max(...chips.map((c) => Math.abs(c.rest.x - m.x)));
+    const m = middle(chips), s = chips[0].s * 0.4, by = Math.max(...chips.map((c) => Math.abs(c.rest.x - m.x))), dy = Math.max(...chips.map((c) => Math.abs(c.rest.z - m.z)));
+    const about = way(seat, m, by, dy);
     let end = 0;
-    chips.forEach((c, i) => { end = Math.max(end, go(c, { x: seat.home.x + (c.rest.x - m.x) * 0.4, y: c.rest.y * 0.4, z: seat.home.z + (c.rest.z - m.z) * 0.4, r: c.r, s }, { ease: soft, rail: 1, ...way(seat, m, by), snd: i ? null : "slide", how: opts.ms / 1000, ...opts, end: i ? null : "clay", done: kit.dropChip })); });
+    chips.forEach((c, i) => { end = Math.max(end, go(c, { x: seat.home.x + (c.rest.x - m.x) * 0.4, y: c.rest.y * 0.4, z: seat.home.z + (c.rest.z - m.z) * 0.4, r: c.r, s }, { ease: soft, rail: 1, ...about, snd: i ? null : "slide", how: opts.ms / 1000, ...opts, end: i ? null : "clay", done: kit.dropChip })); });
     return end;
   }
   function pile(key, kind, at, s, dir = 1) {
@@ -1057,8 +1062,10 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     const mid = middle(chips), s = from.s, heap = chips.map((c) => ({ x: c.rest.x - mid.x, y: c.rest.y, z: c.rest.z - mid.z }));
     const piles = [...stacks.values()].filter((st) => st !== from).flatMap((st) => st.list.map((c) => ({ x: c.rest.x, z: c.rest.z, w: CHIP_R * c.s, h: CHIP_R * c.s }))), all = [...lying, ...piles, ...taken];
     let spot = freeSpot(heap, seat, s, all, mid), k = 1;
-    for (const less of [1, 0.85, 0.7, 0.55]) if (!spot && (spot = freeSpot(heap, seat, s, all, null, less))) k = less; // over what lies between, and smaller where there is little room
-    if (spot && Math.hypot(spot.x - mid.x, spot.z - mid.z) < 0.7) spot = null; // it lies beside the winner already
+    // Otherwise over what lies between, and smaller where there is little room. The way on from there has to be clear as well.
+    if (!spot || spot.hit > 0.01) for (const less of [1, 0.85, 0.7, 0.55]) { const other = freeSpot(heap, seat, s, all, null, less); if (other && (!spot || other.hit < spot.hit - 0.01)) { spot = other; k = less; } if (spot?.hit <= 0.01) break; }
+    way(seat, mid, Math.max(...heap.map((h) => h.x)), Math.max(...heap.map((h) => h.z)));
+    if (spot && way.hit <= 0.01 && Math.hypot(spot.x - mid.x, spot.z - mid.z) < 0.7) spot = null; // it lies beside the winner already
     const push = spot?.path ? Math.max(TIMES.win.push, Math.min(TIMES.win.round, end - at - TIMES.win.draw - TIMES.win.stop)) : TIMES.win.push, draw = at + push + TIMES.win.stop, flock = {}, one = { legs: [] };
     if (spot) {
       const top = Math.max(...heap.map((h) => h.y)), far = Math.hypot(spot.x - mid.x, spot.z - mid.z);
@@ -1109,12 +1116,13 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       if (far < (start ? 2.1 : 1.6) && open(x + dx, z + dz, w, h, lying)) places.push({ x, z, far, path: null, room: { x: x + dx, z: z + dz, w, h } });
     }
     places.sort((a, b) => a.far - b.far);
-    if (!start) return places[0] ?? null;
+    const clear = (p) => { way(seat, { x: p.x + dx, z: p.z + dz }, w - r, h - r); p.hit = way.hit; return p; };
+    if (!start) { let best = null; for (let i = 0; i < places.length && i < 24; i += 3) { const p = clear(places[i]); if (!best || p.hit < best.hit - 0.01) best = p; if (best.hit <= 0.01) break; } return best; }
     for (let i = 0; i < places.length && i < 40; i += i < 6 ? 1 : 3) {
       const p = places[i];
       let straight = true;
       for (let k = 1; straight && k < 20; k++) straight = open(mix(start.x, p.x, k / 20) + dx, mix(start.z, p.z, k / 20) + dz, w, h, lying);
-      if (straight || (p.path = roundBoard(start, p, w, h, dx, dz, lying))) return p;
+      if (straight || (p.path = roundBoard(start, p, w, h, dx, dz, lying))) return clear(p);
     }
     return null;
   }
