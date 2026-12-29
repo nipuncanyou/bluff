@@ -1,111 +1,231 @@
-// The front page: every game on its own stage, and a way to a friend's table.
+// The front page, a console launcher: one game fills the screen, the strip moves through them, and the button to press never moves.
 import { h, patch } from "../vdom.js";
-import { PIPS } from "../pips.js";
-import { CARDS, TABLE } from "./stills.js";
-import { POKER, BOARD } from "./poker-stills.js";
+import { GAMES } from "./games.js";
 
-/* Every game on the site. A new game is one more entry here, and its stage in style.css under its id.
-   table: where its tables live. page: its own front page. art: what its stage shows. */
-const GAMES = [
-  { id: "bluff", name: "Bluff", page: "/bluff", table: "/r/", players: "2 to 10 players", line: "Put cards face down, say what they are, and call the liars.", art: bluffArt },
-  { id: "blackjack", name: "Blackjack", page: "/blackjack", table: "/b/", players: "1 to 6 players", line: "Beat the dealer with your friends at one table.", art: blackjackArt },
-  { id: "poker", name: "Poker", page: "/poker", table: "/p/", players: "2 to 8 players", line: "Texas Hold'em. Bet, bluff and take the pot.", art: pokerArt },
-];
 const ID = /^[a-hjkmnp-z2-9]{8}$/; // what a table code looks like
-
 const root = document.getElementById("app"), live = document.getElementById("live");
-const S = { creating: null, take: {}, note: null, joining: false, wrong: "" };
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const WIDE = "(min-aspect-ratio: 5/4)"; // the same line as in style.css
+const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const THROW = parseInt(token("--throw")), LAND = parseInt(token("--land")), STOP = token("--stop");
 
-/* Bluff: three cards go down as three Kings. They are turned over, and one is not a King. */
-const suit = (s) => h("svg", { class: "suit", "aria-hidden": "true" }, h("use", { href: `#suit-${s}` }));
-const index = (r, s, foot) => h("span", { class: "index" + (foot ? " foot-index" : "") }, h("b", null, r), suit(s));
-function face(r, s, tag) {
-  const middle = PIPS[r]
-    ? h("span", { class: "pips" }, PIPS[r].map(([x, y]) => h("svg", { class: "suit" + (y > 50 ? " down" : ""), "aria-hidden": "true", style: { left: x + "%", top: y + "%" } }, h("use", { href: `#suit-${s}` }))))
-    : h("img", { class: "court", src: `/cards/${r}${s}.svg`, alt: "", draggable: "false" });
-  return h("span", { class: "card" + (s === "H" || s === "D" ? " red" : "") }, index(r, s), middle, index(r, s, true), tag ? h("b", { class: "tag" }, tag) : null);
-}
-function bluffArt() {
-  const turn = (r, s, at, tag) => h("span", { class: "slot " + (tag ? "fake" : "honest") }, h("span", { class: "turn", style: { "--at": at + "ms" } }, face(r, s, tag), h("i", { class: "back" })));
-  return [
-    h("span", { class: "word" }, "BLUFF"),
-    h("span", { class: "claim" }, "\u201C3 Kings\u201D"),
-    h("span", { class: "trio" }, turn("K", "S", 600), turn("K", "H", 820), turn("7", "D", 1040, "Not a King")),
-  ];
-}
+const hashed = () => GAMES.findIndex((g) => "#" + g.id === location.hash);
+let made = 0; // how many pictures have been laid down
+const S = {
+  at: Math.max(0, hashed()),
+  pile: [],             // the pictures on stage: one at rest, two while one is being thrown
+  busy: "", trouble: "", // creating a table
+  asking: false, looking: false, wrong: "", // joining one
+};
+S.pile.push({ n: 0, i: S.at });
 
-/* Blackjack: the real table, and an Ace and a King dealt onto it from the shoe. */
-function blackjackArt() {
-  const pair = [CARDS[0], CARDS[2]], right = pair[1].x + pair[1].w;
-  const at = (i) => 250 + i * 300;
-  return [
-    h("span", { class: "word" }, "BLACKJACK"),
-    h("span", { class: "pic" }, h("span", { class: "plate", style: { "--ratio": String(TABLE.ratio) } },
-      h("img", { class: "felt", src: TABLE.src, alt: "", draggable: "false" }),
-      CARDS.map((c, i) => h("img", { key: i, class: "dealt", src: c.src, alt: "", draggable: "false", style: {
-        left: c.x + "%", top: c.y + "%", width: c.w + "%", height: c.h + "%",
-        "--dx": c.dx + "%", "--dy": c.dy + "%", "--slide": c.slide + "%", "--at": at(i) + "ms", "--then": at(i + 2) + 120 + "ms" } })),
-      h("span", { class: "pill", style: { left: right + "%", top: pair[0].y + pair[0].h / 2 + "%" } }, h("b", null, "21"), " Blackjack"),
-      h("span", { class: "shout" }, h("strong", null, "Blackjack"), h("span", null, "+" + (TABLE.bet * 1.5).toLocaleString("en-US"))))),
-  ];
-}
+/* ---- What is drawn ---- */
 
-/* Poker: the board is dealt one card at a time, and the last one makes the hand. */
-function pokerArt() {
-  const at = [300, 460, 620, 1250, 2050], end = BOARD[4];
-  return [
-    h("span", { class: "word" }, "POKER"),
-    h("span", { class: "pic" }, h("span", { class: "plate", style: { "--ratio": String(POKER.ratio) } },
-      h("img", { class: "felt", src: POKER.src, alt: "", draggable: "false" }),
-      BOARD.map((c, i) => h("img", { key: i, class: "board" + (i === 4 ? " river" : ""), src: c.src, alt: "", draggable: "false", style: { left: c.x + "%", top: c.y + "%", width: c.w + "%", height: c.h + "%", "--at": at[i] + "ms" } })),
-      h("span", { class: "made", style: { top: end.y + "%" } }, "Royal flush"))),
-  ];
-}
+const picture = (g, part, cls, eager) => h("picture", null,
+  h("source", { media: WIDE, srcset: `/home/${g.art}-wide${part}.webp` }),
+  h("img", { class: cls, src: `/home/${g.art}-tall${part}.webp`, alt: "", draggable: "false", fetchpriority: eager ? "high" : null }));
 
-const again = (g) => () => { S.take[g.id] = (S.take[g.id] || 0) + 1; render(); };
-const stage = (g) => h("section", { key: g.id, class: "stage " + g.id, "aria-labelledby": "name-" + g.id },
-  h("h2", { id: "name-" + g.id, class: "sr" }, g.name),
-  h("button", { type: "button", class: "art", "aria-label": `Play the ${g.name} opening again`, onclick: again(g) },
-    h("span", { key: "take" + (S.take[g.id] || 0), class: "scene" }, g.art())),
-  h("div", { class: "dock" },
-    h("p", { class: "line" }, g.line),
-    h("button", { type: "button", class: "btn solid big", disabled: !!S.creating, onclick: () => create(g) }, S.creating === g.id ? "Creating" : `Create a ${g.name} table`),
-    h("p", { class: "meta" }, h("span", null, g.players), h("a", { href: g.page }, `Go to ${g.name}`)),
-    S.note?.id === g.id ? h("p", { class: "note", role: "alert" }, S.note.text) : null));
+const shot = ({ n, i }) => {
+  const g = GAMES[i], on = i === S.at;
+  return h("article", { key: "shot" + n, class: "shot", "data-n": n, style: { "background-color": g.ground }, inert: !on,
+    ...(on ? { id: "stage-" + g.id, role: "tabpanel", "aria-labelledby": "tab-" + g.id } : {}) },
+    picture(g, "", "plate", !n),
+    h("div", { class: "words" },
+      h("h2", { class: "title" }, g.name),
+      h("p", { class: "facts" }, h("span", null, g.kind), h("span", null, g.players + ". No sign-up, play chips only."))),
+    picture(g, "-last", "last", !n)); // over the words: it lies on top of everything
+};
+
+const tile = (g, i) => {
+  const on = i === S.at;
+  return h("button", { key: g.id, type: "button", class: "tile", role: "tab", id: "tab-" + g.id, "aria-selected": String(on), "aria-controls": on ? "stage-" + g.id : null, tabindex: on ? "0" : "-1",
+    // After a tap or a click the page has the keys again, so Enter creates. Someone moving by keyboard keeps their place.
+    onclick: (e) => { pick(i); if (e.detail) e.currentTarget.blur(); } },
+    h("img", { src: `/home/${g.art}-tile.webp`, alt: "", width: "240", height: "160", draggable: "false" }), h("span", null, g.name));
+};
+
+const choosing = () => [
+  S.trouble ? h("p", { key: "say", class: "say", role: "alert" }, S.trouble) : null,
+  h("div", { key: "strip", class: "strip", role: "tablist", "aria-label": "Games" }, GAMES.map(tile)),
+  h("button", { key: "go", type: "button", class: "press go", disabled: !!S.busy, onclick: create }, S.busy ? "Creating" : "Create table", h("span", { class: "sr" }, ` for ${GAMES[S.at].name}`)),
+  h("button", { key: "ask", type: "button", class: "press", id: "ask", onclick: () => ask(true) }, "Join", h("span", { class: "sr" }, " a friend's table")),
+];
+const joining = () => h("form", { key: "join", class: "join", novalidate: true, onsubmit: join },
+  h("div", { class: "ask" + (S.wrong ? " bad" : "") },
+    h("label", { for: "code", id: "asked", role: S.wrong ? "alert" : null }, S.wrong || "Paste your friend's link or table code"),
+    h("button", { type: "button", onclick: () => ask(false) }, "Back")),
+  h("input", { id: "code", name: "code", type: "text", autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "go", maxlength: "200", placeholder: "Link or code",
+    "aria-invalid": S.wrong ? "true" : null, oninput: () => { if (S.wrong) { S.wrong = ""; render(); } } }),
+  h("button", { type: "submit", class: "press go", disabled: S.looking }, S.looking ? "Looking" : "Join"));
 
 const view = () => [
-  h("header", { key: "top", class: "top" }, h("h1", null, "Card table"), h("p", null, "Card games with friends. Play chips only, no sign-up.")),
-  h("main", { key: "stages", class: "stages" }, GAMES.map(stage)),
-  h("form", { key: "join", class: "join", novalidate: true, onsubmit: join },
-    h("label", { for: "code" }, "Joining a friend? Paste their link or table code."),
-    h("div", { class: "field" },
-      h("input", { id: "code", name: "code", type: "text", autocomplete: "off", autocapitalize: "none", spellcheck: "false", maxlength: "200", placeholder: "Link or code",
-        "aria-invalid": S.wrong ? "true" : null, "aria-describedby": S.wrong ? "wrong" : null, oninput: () => { if (S.wrong) { S.wrong = ""; render(); } } }),
-      h("button", { type: "submit", class: "btn solid", disabled: S.joining }, S.joining ? "Looking" : "Join")),
-    S.wrong ? h("p", { id: "wrong", class: "wrong", role: "alert" }, S.wrong) : null),
+  h("main", { key: "stage", class: "stage", onpointerdown: down, onpointermove: move, onpointerup: up, onpointercancel: up }, S.pile.map(shot)),
+  h("header", { key: "top", class: "top" }, h("h1", null, "Card table"), h("p", null, h("span", { class: "keys", "aria-hidden": "true" }, "\u2190 \u2192 choose, Enter creates"), h("a", { href: GAMES[S.at].page }, `About ${GAMES[S.at].name}`))),
+  h("div", { key: "dock", class: "dock" }, S.asking ? joining() : choosing()),
 ];
-const render = () => patch(root, view());
+function render() { patch(root, [].concat(view())); fit(); }
 
-async function create(g) {
-  if (S.creating) return;
-  S.creating = g.id; S.note = null; render();
+/** Every title fills the same column: the letters get wider or narrower, and only a very long name gets lower. */
+function fit() {
+  for (const el of root.querySelectorAll(".title")) {
+    const room = Math.floor(el.parentNode.clientWidth * 0.985), as = `${room} ${innerHeight} ${document.fonts.status}`;
+    if (el.fitted === as) continue;
+    el.fitted = as;
+    el.style.removeProperty("font-size");
+    const wide = (pc) => { el.style.setProperty("font-stretch", pc + "%"); const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().width / scale; };
+    const scale = el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth || 1 : 1;
+    let lo = 62, hi = 125;
+    if (wide(hi) <= room) continue;
+    const least = wide(lo);
+    if (least > room) { el.style.setProperty("font-size", parseFloat(getComputedStyle(el).fontSize) * room / least + "px"); continue; }
+    for (let k = 0; k < 9; k++) { const mid = (lo + hi) / 2; if (wide(mid) > room) hi = mid; else lo = mid; }
+    wide(lo);
+  }
+}
+
+/* ---- Moving through the games ---- */
+
+const el = (n) => root.querySelector(`.shot[data-n="${n}"]`);
+const around = (i) => (i + GAMES.length) % GAMES.length;
+const reach = () => innerWidth + 24;
+const thrown = (x) => `translateX(${x}px) rotate(${(x / reach() * 5).toFixed(3)}deg)`; // the further out, the more it is turned
+let flying = null; // the throw under way
+
+/** Lays game i on the pile, `x` pixels away from its place. */
+function lay(i, x) {
+  land();
+  S.pile.push({ n: ++made, i }); render();
+  el(made).style.setProperty("transform", thrown(x));
+}
+/** Whatever is under way is where it belongs, now, and only the chosen picture is left. */
+function land() {
+  flying?.cancel(); flying = null;
+  if (S.pile.length > 1) { S.pile = [S.pile.find((p) => p.i === S.at && p.n === Math.max(...S.pile.filter((q) => q.i === S.at).map((q) => q.n)))]; render(); }
+  el(S.pile[0].n).style.removeProperty("transform");
+}
+/** The picture that lies `x` away is thrown home (or back out, to `out`), and stops dead. */
+function send(x, out = 0) {
+  const top = el(S.pile.at(-1).n), left = Math.abs(x - out) / reach();
+  if (calm.matches) return land();
+  if (!out) arrive(top, THROW * 0.5);
+  flying = top.animate([{ transform: thrown(x) }, { transform: thrown(out) }], { duration: Math.max(140, THROW * Math.sqrt(left)), easing: STOP, fill: "forwards" });
+  flying.onfinish = land;
+}
+/** The last card, or the last chips, come onto the table. */
+async function arrive(top, wait) {
+  const last = top.querySelector(".last"), g = GAMES[S.at];
+  if (calm.matches || !last) return;
+  const slide = last.animate([{ transform: g.from }, { transform: "none" }], { duration: LAND, delay: wait, easing: STOP, fill: "backwards" });
+  if (last.complete && last.naturalWidth) return;
+  slide.pause(); // not here yet: it comes when it can be seen
+  await last.decode().catch(() => {});
+  slide.play();
+}
+
+/** Chooses game i. dir: 1 when it comes from the right. x: how far away it already lies under a finger. */
+function choose(i, dir, x) {
+  if (x === undefined) { if (i === S.at) return; lay(i, dir * reach()); x = dir * reach(); }
+  S.at = i; S.trouble = "";
+  history.replaceState(null, "", "#" + GAMES[i].id);
+  render(); show(); send(x);
+  if (S.asking || !document.activeElement?.closest?.(".strip")) live.textContent = `${GAMES[i].name}. ${GAMES[i].kind}. ${GAMES[i].players}.`;
+}
+const pick = (i) => { if (!S.busy) choose(i, i > S.at ? 1 : -1); };
+const go = (dir) => { if (!S.busy) choose(around(S.at + dir), dir); };
+/** Brings the chosen tile, and a part of the next, into the strip. */
+function show(how = calm.matches ? "auto" : "smooth") {
+  const strip = root.querySelector(".strip"), t = strip?.children[S.at];
+  if (t && strip.scrollWidth > strip.clientWidth) strip.scrollTo({ left: t.offsetLeft - strip.offsetLeft - (strip.clientWidth - t.offsetWidth) / 2, behavior: how });
+}
+
+/* A finger pulls the next picture over the table. */
+let hold = null;
+function down(e) { if (e.isPrimary && e.button === 0 && !S.busy && GAMES.length > 1) hold = { id: e.pointerId, x: e.clientX, y: e.clientY, dir: 0, dx: 0, at: e.timeStamp, v: 0 }; }
+function move(e) {
+  if (!hold || e.pointerId !== hold.id) return;
+  const dx = e.clientX - hold.x, dy = e.clientY - hold.y;
+  if (!hold.dir) {
+    if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
+    e.currentTarget.setPointerCapture(hold.id);
+  }
+  const dir = dx < 0 ? 1 : -1; // pulled left, the next one comes from the right
+  if (dir !== hold.dir) { hold.dir = dir; lay(around(S.at + dir), dir * reach()); }
+  const dt = e.timeStamp - hold.at;
+  if (dt > 0) hold.v = (dx - hold.dx) / dt;
+  hold.at = e.timeStamp; hold.dx = dx;
+  // The picture runs ahead of the finger, so a short pull on a phone shows enough of it.
+  hold.lies = dir * Math.max(0, reach() - Math.abs(dx) * 1.6);
+  el(made).style.setProperty("transform", thrown(hold.lies));
+}
+function up(e) {
+  if (!hold || e.pointerId !== hold.id) return;
+  const { dir, dx, v, lies, at } = hold;
+  hold = null;
+  if (!dir) return;
+  addEventListener("click", swallow, { capture: true, once: true }); setTimeout(() => removeEventListener("click", swallow, { capture: true }), 60);
+  const flick = e.timeStamp - at < 90 && v * dir < -0.35;
+  if (e.type === "pointerup" && (Math.abs(dx) > Math.min(110, innerWidth * 0.22) || flick)) choose(S.pile.at(-1).i, dir, lies);
+  else send(lies, dir * reach());
+}
+const swallow = (e) => { e.preventDefault(); e.stopPropagation(); }; // a pull that ends on a link is not a tap on it
+
+/* Keys: arrows move, Enter creates, wherever nothing else has the keys. */
+addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat && e.key === "Enter") return;
+  if (e.key === "Escape" && S.asking) return ask(false);
+  if (e.target.matches?.("input")) return;
+  const tab = e.target.matches?.(".tile"), to = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (to) { e.preventDefault(); go(to); }
+  else if (tab && (e.key === "Home" || e.key === "End")) { e.preventDefault(); pick(e.key === "Home" ? 0 : GAMES.length - 1); }
+  else if (e.key === "Enter" && e.target === document.body && !S.asking) return create();
+  if (tab) document.getElementById("tab-" + GAMES[S.at].id)?.focus({ preventScroll: true });
+});
+
+/* A real gamepad: left and right move, the lower button creates. Asked only while one is connected. */
+let pad = 0, held = new Set();
+function poll() {
+  pad = 0;
+  const all = [...navigator.getGamepads()].filter(Boolean);
+  if (!all.length) return;
+  const now = new Set();
+  for (const p of all) {
+    if (p.buttons[14]?.pressed || p.buttons[4]?.pressed || p.axes[0] < -0.6) now.add("left");
+    if (p.buttons[15]?.pressed || p.buttons[5]?.pressed || p.axes[0] > 0.6) now.add("right");
+    if (p.buttons[0]?.pressed) now.add("go");
+  }
+  const fresh = (k) => now.has(k) && !held.has(k);
+  if (document.hasFocus() && !S.asking) { if (fresh("left")) go(-1); if (fresh("right")) go(1); if (fresh("go")) create(); }
+  held = now;
+  pad = requestAnimationFrame(poll);
+}
+addEventListener("gamepadconnected", () => { pad ||= requestAnimationFrame(poll); });
+
+/* ---- Tables ---- */
+
+async function create() {
+  if (S.busy) return;
+  const g = GAMES[S.at];
+  S.busy = g.id; S.trouble = ""; render();
   try {
     const res = await fetch("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ game: g.id }) });
-    const made = await res.json().catch(() => ({}));
-    if (!res.ok || !ID.test(made.id)) throw new Error(made.error || "");
-    location.href = g.table + made.id;
+    const table = await res.json().catch(() => ({}));
+    if (!res.ok || !ID.test(table.id)) throw new Error(table.error || "");
+    location.href = g.table + table.id;
   } catch (e) {
-    S.creating = null;
-    S.note = { id: g.id, text: e.message && e.message !== "Failed to fetch" ? e.message : "Could not create a table. Try again." };
-    live.textContent = S.note.text;
+    S.busy = "";
+    S.trouble = e.message && !(e instanceof TypeError) ? e.message : "Could not create a table. Try again.";
     render();
   }
 }
-// Coming back with the browser's back button must not leave the buttons switched off.
-addEventListener("pageshow", (e) => { if (e.persisted) { S.creating = null; S.joining = false; render(); } });
 
-/** A table code out of what was typed or pasted: the code itself, or one of this site's own table links.
- *  A link wins over a bare code, so "Come play https://here/r/abcd2345" works. Null for anything else. */
+function ask(on) {
+  S.asking = on; S.wrong = ""; S.trouble = ""; S.looking = false; render();
+  if (on) document.getElementById("code").focus();
+  else { document.getElementById("ask").focus({ preventScroll: true }); show("auto"); }
+}
+
+/** A table code out of what was typed or pasted: the code itself, or one of this site's own table links. 
+ *  A link wins over a bare code, and nothing from another site is taken. */
 export function codeFrom(text, host = location.host) {
   const words = text.trim().split(/\s+/).slice(0, 40);
   const linked = (word) => {
@@ -121,15 +241,16 @@ export function codeFrom(text, host = location.host) {
 
 async function join(e) {
   e.preventDefault();
-  if (S.joining) return;
+  if (S.looking) return;
   const input = document.getElementById("code");
-  const fail = (text) => { S.joining = false; S.wrong = text; render(); input.focus(); };
+  const fail = (text) => { S.looking = false; S.wrong = text; if (S.asking) { render(); input.focus(); } };
   if (!input.value.trim()) return fail("Paste a table link or code first.");
   const id = codeFrom(input.value);
   if (!id) return fail("That is not a table link or code from this site.");
-  S.joining = true; S.wrong = ""; render();
+  S.looking = true; S.wrong = ""; render();
   try {
     const res = await fetch("/api/rooms/" + id);
+    if (!S.asking) return; // went back while it was looking
     if (res.status === 404) return fail("That table is gone, or the code is wrong.");
     const found = res.ok ? await res.json() : null, g = GAMES.find((x) => x.id === found?.game);
     if (!g) return fail("Could not open that table. Try again.");
@@ -137,4 +258,19 @@ async function join(e) {
   } catch { fail("Could not reach the tables. Try again."); }
 }
 
-render();
+/* ---- The page itself ---- */
+
+// Coming back with the browser's back button must not leave the buttons switched off.
+addEventListener("pageshow", (e) => { if (e.persisted) { S.busy = ""; S.looking = false; render(); } });
+addEventListener("hashchange", () => { const i = hashed(); if (i >= 0 && i !== S.at) pick(i); });
+addEventListener("resize", () => { if (hold) return; land(); fit(); show("auto"); });
+// A phone's keyboard lies over the page: the controls rise with it.
+visualViewport?.addEventListener("resize", () => { const up = innerHeight - visualViewport.height; root.querySelector(".dock").style.setProperty("bottom", (S.asking && visualViewport.scale === 1 && up > 80 ? up : 0) + "px"); });
+
+render(); show("auto");
+document.fonts.ready.then(fit);
+const first = el(0), plate = first.querySelector(".plate");
+arrive(first, 0);
+// The other pictures are fetched once the first is there, so that a swipe never shows an empty stage.
+const fetchRest = () => { const kind = matchMedia(WIDE).matches ? "wide" : "tall"; for (const by of [1, -1]) for (const part of ["", "-last"]) new Image().src = `/home/${GAMES[around(S.at + by)].art}-${kind}${part}.webp`; };
+plate.complete ? fetchRest() : plate.addEventListener("load", fetchRest, { once: true });

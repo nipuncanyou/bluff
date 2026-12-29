@@ -1,5 +1,5 @@
 // Every game in the launcher, in the order of the strip. A new game is one more line here and five pictures
-// (test/lobby-b.mjs stills): <art>-tall, <art>-tall-last, <art>-wide, <art>-wide-last and <art>-tile.
+// (test/home-check.mjs stills): <art>-tall, <art>-tall-last, <art>-wide, <art>-wide-last and <art>-tile.
 //   table: where its tables live.   page: its own front page.   kind and players: what a first-timer must know.
 //   ground: the colour under its picture.   from: where the last card, or the last chips, come from.
 export const GAMES = [
