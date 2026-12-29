@@ -324,7 +324,7 @@ function result() {
   }
   const back = out.length === 1 && wentBack(g);
   return h("div", { key: "result", class: "result" + (out.some((r) => r.mine) ? " good" : "") + (out.length > 1 ? " many n" + out.length : out[0].big.length + (g.canShow ? 9 : 0) > 21 ? " long" : "") },
-    h("div", { class: "lines" }, out.map((r, i) => h("p", { key: i }, r.pot ? h("small", null, r.pot) : null, h("strong", null, r.big), r.with && !(out.length > 2 && slim()) ? h("span", null, r.with) : null, back ? h("small", { class: "back" }, back) : null))),
+    h("div", { class: "lines" }, out.map((r, i) => h("p", { key: i }, r.pot ? h("small", null, r.pot) : null, h("strong", { class: "fit" }, r.big), r.with && !(out.length > 2 && innerWidth < 1000) ? h("span", { class: "fit" }, r.with) : null, back ? h("small", { class: "back" }, back) : null))),
     g.canShow ? btn(brief && !low() ? "Show" : "Show my cards", () => send({ t: "show" }), "show", { "aria-label": "Show my cards", "data-do": `${g.hand}.show` }) : null);
 }
 
@@ -431,7 +431,7 @@ function dock() {
     act2("Fold", null, c && !c.check, () => act("fold"), "line", "fold", "F"),
     owes ? act2(cost >= p.chips ? "Call, all in" : "Call", money(Math.min(cost, p.chips)), c?.call, () => act("call"), "solid", "call", "C") : act2("Check", null, c?.check, () => act("check"), "solid", "check", "C"),
     a?.all ? act2("Yes, all in", money(c.max), true, confirmRaise, "hot", "raise", "Enter", "allin")
-      : act2(a && !only(c) ? raiseWord() : g.toCall === 0 && g.phase === "bet" ? "Bet" : "Raise", a && !only(c) ? money(a.to) : null, a && !only(c), confirmRaise, "go", "raise", S.raise?.touched ? "Enter" : "R", "raise" + (S.raise?.fixed ? "." + a.to : "")));
+      : act2(a && !only(c) ? raiseWord() : g.toCall === 0 && g.phase === "bet" ? "Bet" : "Raise", a && !only(c) ? money(a.to) : null, a && !only(c), confirmRaise, "green", "raise", S.raise?.touched ? "Enter" : "R", "raise" + (S.raise?.fixed ? "." + a.to : "")));
 
   if (done) return [done, moves];
   const host = S.room.hostId === S.you;
@@ -604,7 +604,7 @@ function render() {
 const widths = new Map(), WIDTHS = ["100%", "88%", "75%", "62%"];
 document.fonts?.ready.then(() => { widths.clear(); if (S.room) render(); });
 const line = document.createRange();
-function fits(el) { line.selectNodeContents(el); return line.getBoundingClientRect().width <= el.clientWidth + (el.closest(".name, .head") ? -0.2 : 0.6) && el.scrollWidth <= el.clientWidth; }
+function fits(el) { line.selectNodeContents(el); return line.getBoundingClientRect().width <= el.clientWidth + (el.closest(".name, .head, .result:not(.many)") ? -0.2 : 0.6) && el.scrollWidth <= el.clientWidth; }
 function squeeze() {
   const els = [...document.querySelectorAll(".fit")], room = els.map((el) => [el.clientWidth, el.textContent, getComputedStyle(el).fontSize]);
   els.forEach((el, i) => {
@@ -683,7 +683,7 @@ function zone() {
 }
 const sideWidth = () => Math.max(268, Math.min(320, innerWidth * 0.34));
 function dockSpace() {
-  if (S.room && !me() && !S.barred && S.room.seats.length < 8) return innerWidth >= 700 ? 150 : innerHeight < 640 ? 218 : 262;
+  if (S.room && !me() && !S.barred && S.room.seats.length < 8) return innerWidth >= 700 ? 160 : innerHeight < 640 ? 234 : 280;
   return innerWidth >= 700 ? 172 : innerHeight < 640 ? 158 : 178;
 }
 function fit() {

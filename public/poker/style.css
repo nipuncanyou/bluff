@@ -26,7 +26,7 @@ small { font-size: 13px; }
 .btn.flat, .btn.text { min-height: 44px; padding: 0 10px; font-size: 15px; }
 .btn.text { text-decoration: underline; text-underline-offset: 3px; }
 .btn.big { min-height: 60px; font-size: 20px; font-weight: 800; }
-.btn.go { background: var(--felt); }
+.btn.green { background: var(--felt); }
 .btn.sure { background: var(--red); border-color: var(--red); }
 .btn:disabled { background: var(--deep); color: var(--soft); border: 1px solid var(--line); }
 .btn.solid:focus-visible, .btn.hot:focus-visible { outline-color: var(--ink); }
@@ -243,8 +243,8 @@ input:focus-visible { outline-color: var(--ink); }
 }
 /* Wide screens: the story on the left, the three buttons on the right. Choosing an amount takes the story's place, never the table's. */
 @media (min-width: 700px) and (min-height: 480px) {
-  :root { --plate: 164px; --tall: 46px; --face: 44px; }
-  .name { padding: 0 8px; } .name b { font-size: 15px; line-height: 19px; } .tag i.fit { padding: 0 8px; font-size: 18px; line-height: 22px; } .tag i:is(.line-word, .line-did) { font-size: 16px; } .letter { display: grid; font-size: 24px; }
+  :root { --plate: 156px; --tall: 48px; --face: 38px; }
+  .name { padding: 0 6px; } .name b { font-size: 14px; line-height: 19px; } .tag i.fit { padding: 0 6px; font-size: 18px; line-height: 22px; } .tag i:is(.line-word, .line-did) { font-size: 16px; } .letter { display: grid; font-size: 24px; }
   .stake { font-size: 18px; line-height: 24px; padding: 0 8px; } .pot, .btn.pot { font-size: 24px; line-height: 32px; } .btn.handname { font-size: 18px; line-height: 24px; }
   .dock:not(.sitting) { max-width: 1040px; grid-template: "head head" var(--head) "row moves" 48px "exact moves" 48px / minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 16px; }
   .head { grid-area: head; } .head strong, .bank b { font-size: 22px; } .row1 { grid-area: row; height: auto; } .exact { grid-area: exact; } .moves { grid-area: moves; height: auto; }
@@ -272,6 +272,7 @@ input:focus-visible { outline-color: var(--ink); }
   .dock.sitting { grid-template: none; align-content: end; } .sit { padding: 0; } .sit .who { display: block; }
   .home h1 { font-size: 72px; } .homedock { gap: 4px; }
 }
+@media (min-width: 700px) and (max-width: 1000px) and (min-height: 480px) { .result:not(.many):not(.long) strong { font-size: 27px; line-height: 32px; } .btn.show { padding: 0 8px; font-size: 15px; } .btn.big { font-size: 20px; } .moves .btn b { font-size: 26px; } }
 @media (hover: hover) and (pointer: fine) and (min-width: 900px) { .moves .btn[data-key]:not(:disabled)::after { content: attr(data-key); position: absolute; right: 8px; top: 6px; font-size: 13px; line-height: 1; font-weight: 700; } .moves .btn { position: relative; } }
 @media (prefers-reduced-motion: reduce) { .moves .btn:active { transform: none; } }
 

@@ -87,9 +87,11 @@ const bad = [], check = (ok, what) => { if (!ok) bad.push(what); console.log(ok 
 // ---- the real thing ----
 const made = await fetch(base + "/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"game":"poker"}' }), { id } = await made.json();
 if (!made.ok) { console.log("The server has no poker table yet."); await k.done(); process.exit(1); }
+const OTHER = process.argv.find((a) => a.startsWith("--scene="))?.slice(8); // as in poker-look: a table that is still being made
 const open = async (name, width, height) => {
   const ctx = await k.browser.newContext({ viewport: { width, height }, isMobile: width < 1000, hasTouch: width < 1000, deviceScaleFactor: 1 }), p = await ctx.newPage();
   Object.assign(p, { n: name, logs: watch(p), hands: new Set(), wins: new Set(), moves: {}, sizes: 0 });
+  if (OTHER) await p.route(/poker\/(scene|kit)\.js$/, (r) => r.fulfill({ body: readFileSync(`${OTHER}/${r.request().url().split("/").at(-1)}`), contentType: "text/javascript" }));
   await p.goto(`${base}/p/${id}`); await p.waitForFunction(() => window.__scene, null, { timeout: 60000 });
   await p.fill("#name", name); await p.click(".sit .go"); await p.waitForSelector(".head");
   return p;
