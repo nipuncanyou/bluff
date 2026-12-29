@@ -27,11 +27,11 @@ const picture = (g, part, cls, eager) => h("picture", null,
   h("img", { class: cls, src: `/home/${g.art}-tall${part}.webp`, alt: "", draggable: "false", fetchpriority: eager ? "high" : null }));
 
 /* All the games, side by side. A column has the shape of a phone, so it takes the tall picture, and a band the wide one. */
-const few = GAMES.length < 4;
+const few = GAMES.length < 6;
 const half = (g, part, cls) => h("picture", null,
   few ? h("source", { media: WIDE, srcset: `/home/${g.art}-tall${part}.webp` }) : null,
   h("img", { class: cls, src: `/home/${g.art}-wide${part}.webp`, alt: "", draggable: "false" }));
-const wall = (n) => h("article", { key: "shot" + n, class: "shot wall" + (few ? "" : " many") + (S.asking && S.at < 0 ? " asking" : ""), "data-n": n, inert: S.at >= 0 }, h("div", { class: "panels" }, GAMES.map((g, i) =>
+const wall = (n) => h("article", { key: "shot" + n, style: { "--n": String(GAMES.length) }, class: "shot wall" + (few ? "" : " many") + (S.asking && S.at < 0 ? " asking" : ""), "data-n": n, inert: S.at >= 0 }, h("div", { class: "panels" }, GAMES.map((g, i) =>
   h("button", { key: g.id, type: "button", class: "panel", style: { "background-color": g.ground }, "aria-label": `${g.name}. ${g.kind}. ${g.players}.`, onclick: () => pick(i) },
     half(g, "", "plate"), h("span", { class: "label" }, h("b", { class: "title" }, g.name)), half(g, "-last", "last")))));
 

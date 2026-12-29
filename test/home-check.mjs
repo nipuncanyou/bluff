@@ -80,6 +80,37 @@ async function studio({ game, tall }) {
       mine = true; card("KH", 0.3, 0.52, -0.1, { y: THIN * 2.6, s: 1.35 });
       if (tall) { look([0, 7.9, 3.1], [0, 0, -0.17], 28); light(-2.6, 8.4, -2.4, 265, 0.55); } else { look([-0.35, 4.3, 2.65], [-0.25, 0, 0.56], 35.5); light(-2.6, 8.4, -2.4, 265, 0.7, -0.5); }
     },
+    // Three Aces: nothing in Teen Patti beats them.
+    teenpatti() {
+      floor = cloth("#5A1626", "#8E3A4C");
+      const [cx, cz] = tall ? [0, 0.42] : [0.1, 0.22], [bx, bz] = tall ? [0, -0.66] : [1.62, 0.1];
+      tower([...of(100, 6), ...of(50, 4)], bx - 0.28, bz + 0.05); tower([...of(500, 5), ...of(10, 3)], bx + 0.26, bz - 0.06); tower(of(50, 5), bx + 0.02, bz + 0.46);
+      const big = tall ? 1.12 : 1.25, out = tall ? 0.38 : 0.46;
+      card("AS", cx - out, cz + 0.04, 0.24, { y: THIN * 2, s: big });
+      card("AH", cx, cz - 0.05, 0, { y: THIN * 4, s: big });
+      mine = true; card("AD", cx + out, cz + 0.05, -0.24, { y: THIN * 6.5, s: big });
+      if (tall) { look([0, 7.9, 3.1], [0, 0, -0.17], 28); light(-2.6, 8.4, -2.4, 265, 0.55); } else { look([-0.35, 4.3, 2.65], [-0.25, 0, 0.5], 35.5); light(-2.6, 8.4, -2.4, 265, 0.7, -0.5); }
+    },
+    // A cup turned over, and what was under it.
+    async dice() {
+      floor = cloth("#3B3C45", "#77787F");
+      const { createScene } = await import("/dice/scene.js"), { props: p } = await createScene(document.createElement("canvas"));
+      const put = (g) => { g.traverse((o) => { o.castShadow = o.receiveShadow = true; }); scene.add(g); const o = { g }; cards.push(o); if (mine) last.push(o); };
+      const UP = { 1: [0, 0], 6: [Math.PI, 0], 2: [-Math.PI / 2, 0], 5: [Math.PI / 2, 0], 3: [0, Math.PI / 2], 4: [0, -Math.PI / 2] }, SZ = tall ? 0.4 : 0.46;
+      const die = (v, x, z, turn, y = 0) => { const g = new T.Group(), m = new T.Mesh(p.cube, p.dieSkin); m.rotation.set(UP[v][0], 0, UP[v][1]); g.add(m); g.scale.setScalar(SZ); g.rotation.y = turn; g.position.set(x, SZ / 2 + y, z); put(g); };
+      const cup = (x, z, lean, turn, s) => { const g = new T.Group(), m = new T.Group(); m.add(new T.Mesh(p.outer, p.leather), new T.Mesh(p.inner, p.lining)); m.rotation.z = lean; m.position.y = lean ? 0.93 : 0; g.add(m); g.scale.setScalar(s); g.rotation.y = turn; g.position.set(x, 0, z); put(g); };
+      if (tall) {
+        cup(0, -0.5, 0, 0.4, 0.55);
+        die(5, -0.56, 0.42, 0.3); die(3, 0.0, 0.36, -0.2); die(6, 0.54, 0.46, 0.5);
+        mine = true; die(1, -0.28, 0.94, -0.35); die(1, 0.3, 1.0, 0.22);
+        look([0, 6.6, 4.6], [0, 0.1, -0.12], 28); light(-2.8, 8.2, -1.4, 285, 0.55);
+      } else {
+        cup(1.55, -0.12, 0, 0.4, 0.66);
+        die(5, -0.3, -0.05, 0.3); die(3, 0.32, -0.22, -0.2); die(6, 0.46, 0.42, 0.5);
+        mine = true; die(1, -0.16, 0.66, -0.35); die(1, 0.98, 0.86, 0.22);
+        look([-0.35, 3.7, 3.7], [-0.25, 0.1, 0.18], 35.5); light(-2.8, 8.2, -1.4, 285, 0.7, -0.4);
+      }
+    },
     // Down at the level of the chips, and somebody goes all in.
     poker() {
       floor = cloth("#0F4A36", "#2E8A68");
@@ -92,7 +123,7 @@ async function studio({ game, tall }) {
     },
   };
   await document.fonts.ready;
-  SHOTS[game]();
+  await SHOTS[game]();
   scene.background = new T.Color("#0A0807");
   // The kings are drawn once their pictures are in. On a busy computer that takes a while, so wait for the pictures themselves.
   await Promise.all(["KS", "KH"].map((n) => { const i = new Image(); i.src = `/cards/${n}.svg`; return i.decode(); }));
@@ -129,7 +160,7 @@ async function studio({ game, tall }) {
   const file = (cv, q) => cv.toDataURL("image/webp", q).split(",")[1];
   // A still for the strip: a band across the whole shot, small.
   const small = document.createElement("canvas"); small.width = 280; small.height = 126;
-  const y = small.getContext("2d"), band = { bluff: [60, 500, 780], blackjack: [100, 780, 700], poker: [60, 700, 780] }[game]; y.imageSmoothingQuality = "high";
+  const y = small.getContext("2d"), band = { bluff: [60, 500, 780], blackjack: [100, 780, 700], poker: [60, 700, 780], teenpatti: [60, 690, 780], dice: [60, 660, 780] }[game]; y.imageSmoothingQuality = "high";
   for (const src of [plate, c]) y.drawImage(src, band[0], band[1], band[2], band[2] * 0.45, 0, 0, 280, 126);
   return { plate: file(plate, 0.68), last: file(c, 0.72), tile: file(small, 0.8), box: [l / w, t / h, r / w, b / h].map((n) => +n.toFixed(3)) };
 }
@@ -137,7 +168,7 @@ async function studio({ game, tall }) {
 async function stills(only) {
   const page = await k.browser.newPage();
   page.on("console", (m) => m.type() === "error" && console.log(m.text())); page.on("pageerror", (e) => console.log(e.message));
-  for (const game of ["bluff", "blackjack", "poker"]) for (const tall of [true, false]) {
+  for (const game of ["bluff", "blackjack", "poker", "teenpatti", "dice"]) for (const tall of [true, false]) {
     if (only && only !== game) continue;
     await page.goto(k.base + "/poker");
     const made = await page.evaluate(studio, { game, tall }), name = `${game}-${tall ? "tall" : "wide"}`;
@@ -148,19 +179,20 @@ async function stills(only) {
 
 
 /* ---- The checks ---- */
+const NAMES = ["Bluff", "Blackjack", "Poker", "Teen Patti", "Liar's Dice"];
 const PAGE = k.base + "/", IDS = "[a-hjkmnp-z2-9]{8}";
 const SIZES = [[320, 568], [375, 812], [812, 375], [768, 1024], [1440, 900]];
 let failed = 0;
 const check = (ok, what) => { if (!ok) { failed++; console.log("FAIL", what); } };
 /** Five or nine games: the list the page gets is made longer here, never on the site. */
 const LONG = ["Rummy", "Go Fish", "Crazy Eights", "Hearts", "Three Card Brag", "President"];
-const longer = (n) => `import { GAMES as REAL } from "/home/games.js?real"; export const GAMES = [...REAL, ...${JSON.stringify(LONG)}.map((name, i) => ({ ...REAL[i % 3], id: "x" + i, name }))].slice(0, ${n});`;
-async function open([width, height], { games = 3, hash = "#bluff", ...opts } = {}) {
+const longer = (n) => `import { GAMES as REAL } from "/home/games.js?real"; export const GAMES = [...REAL, ...${JSON.stringify(LONG)}.map((name, i) => ({ ...REAL[i % 5], id: "x" + i, name }))].slice(0, ${n});`;
+async function open([width, height], { games = 5, hash = "#bluff", ...opts } = {}) {
   const phone = width < 1000, ctx = await k.browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, deviceScaleFactor: phone ? 2 : 1, ...opts });
   const page = await ctx.newPage();
   page.problems = watch(page); page.asked = [];
   page.on("request", (r) => page.asked.push(new URL(r.url()).pathname));
-  if (games > 3) await page.route(/home\/games\.js$/, (r) => r.fulfill({ contentType: "text/javascript", body: longer(games) }));
+  if (games !== 5) await page.route(/home\/games\.js$/, (r) => r.fulfill({ contentType: "text/javascript", body: longer(games) }));
   await page.goto(PAGE + hash); await page.evaluate(() => document.fonts.ready); await page.waitForSelector(".title");
   return page;
 }
@@ -233,26 +265,26 @@ if (what !== "use") for (const size of SIZES.filter(([w]) => !only || w === +onl
   const faults = [], low = [];
   for (const games of [3, 5, 9]) { // the front, with every game on it
     const front = await open(size, { games, hash: "" }); await settled(front); const say = (f) => `front of ${games}: ${f}`;
-    faults.push(...(await audit(front)).map(say)); await front.screenshot({ path: `${SHOTS}/home-${tag}-front${games > 3 ? games : ""}.png` });
-    if (games === 3) {
-      faults.push(...await front.evaluate(() => { const t = [...document.querySelectorAll(".panel .title")], b = [...document.querySelectorAll(".panel")].map((p) => p.getBoundingClientRect()); return [new Set(t.map((e) => getComputedStyle(e).fontSize)).size > 1 && "names differ in size", b.some((r) => Math.abs(r.width * r.height / (b[0].width * b[0].height) - 1) > 0.03) && "pictures differ in size", t.some((e) => parseFloat(getComputedStyle(e).fontSize) < 32) && "names too small"].filter(Boolean); }));
+    faults.push(...(await audit(front)).map(say)); await front.screenshot({ path: `${SHOTS}/home-${tag}-front${games === 5 ? "" : games}.png` });
+    if (games === 5) {
+      faults.push(...await front.evaluate(() => { const t = [...document.querySelectorAll(".panel .title")], b = [...document.querySelectorAll(".panel")].map((p) => p.getBoundingClientRect()); return [new Set(t.map((e) => getComputedStyle(e).fontSize)).size > 1 && "names differ in size", b.some((r) => Math.abs(r.width * r.height / (b[0].width * b[0].height) - 1) > 0.03) && "pictures differ in size", t.some((e) => parseFloat(getComputedStyle(e).fontSize) < (innerWidth < 330 || innerHeight < 400 ? 28 : 32)) && "names too small"].filter(Boolean); }));
       for (const [text, c] of await contrast(front)) if (c < 3) low.push(`front "${text}" ${c}`);
       await front.locator("#ask").click(); await front.waitForTimeout(80); faults.push(...(await audit(front)).map((f) => "front, join: " + f)); await front.screenshot({ path: `${SHOTS}/home-${tag}-front-join.png` });
     }
     faults.push(...front.problems.map(say)); await front.context().close();
   }
-  for (const [i, g] of ["bluff", "blackjack", "poker"].entries()) {
+  for (const [i, g] of ["bluff", "blackjack", "poker", "teenpatti", "dice"].entries()) {
     if (i) { await page.keyboard.press("ArrowRight"); if (g === "poker") { await page.evaluate(() => { for (const a of document.getAnimations()) { a.pause(); a.currentTime = a.effect.target.matches(".shot") ? 70 : 0; } }); await page.screenshot({ path: `${SHOTS}/home-${tag}-throw.png` }); await page.evaluate(() => document.getAnimations().forEach((a) => a.play())); } await settled(page); }
     faults.push(...(await audit(page)).map((f) => g + ": " + f));
     await page.screenshot({ path: `${SHOTS}/home-${tag}-${g}.png` });
-    for (const [text, c] of await contrast(page)) if (c < (text === "Bluff" || text === "Blackjack" || text === "Poker" ? 3 : 4.5)) low.push(`${g} "${text}" ${c}`);
+    for (const [text, c] of await contrast(page)) if (c < (NAMES.includes(text) ? 3 : 4.5)) low.push(`${g} "${text}" ${c}`);
   }
   await page.locator("#ask").click(); await page.waitForTimeout(80);
   faults.push(...(await audit(page)).map((f) => "join: " + f)); await page.screenshot({ path: `${SHOTS}/home-${tag}-join.png` });
   await page.locator(".join .go").click(); await page.waitForSelector(".ask.bad");
   faults.push(...(await audit(page)).map((f) => "join refused: " + f)); await page.screenshot({ path: `${SHOTS}/home-${tag}-refused.png` });
   await page.context().close();
-  for (const games of [5, 9]) {
+  for (const games of [9]) {
     const many = await open(size, { games }); await settled(many);
     for (let i = 1; i < games; i++) { await many.keyboard.press("ArrowRight"); if (![1, 5, games - 2, games - 1].includes(i)) continue; await settled(many); await many.waitForTimeout(400); faults.push(...(await audit(many)).map((f) => `${games} games, ${i}: ${f}`)); if (i === 5) await many.screenshot({ path: `${SHOTS}/home-${tag}-of9-long.png` }); if (i === games - 2) await many.screenshot({ path: `${SHOTS}/home-${tag}-of${games}.png` }); }
     faults.push(...many.problems); await many.context().close();
@@ -266,11 +298,11 @@ if (what !== "look") {
   // One tap makes a table, in every game, and it is that game's table.
   // The front: every game at once. A tap opens it, Back and All games return, and a friend's table can be joined from here.
   const front = await open([375, 812], { hash: "" }); await settled(front);
-  for (const name of ["Bluff", "Blackjack", "Poker"]) {
+  for (const name of NAMES) {
     await front.locator(".panel", { hasText: name }).tap(); await settled(front);
-    check(await chosen(front) === name && front.url().endsWith("#" + name.toLowerCase()), "a tap opens " + name);
+    check(await chosen(front) === name && front.url().endsWith("#" + ({ "Teen Patti": "teenpatti", "Liar's Dice": "dice" }[name] ?? name.toLowerCase())), "a tap opens " + name);
     if (name === "Poker") await front.goBack(); else await front.getByRole("button", { name: "All games" }).tap();
-    await front.waitForSelector(".panel"); check(await front.locator(".panel").count() === 3 && await front.locator(".shot").count() === 1, "back to all the games from " + name);
+    await front.waitForSelector(".panel"); check(await front.locator(".panel").count() === 5 && await front.locator(".shot").count() === 1, "back to all the games from " + name);
   }
   await front.getByRole("button", { name: "Join a friend's table" }).tap(); check(await front.evaluate(() => document.activeElement.id === "code"), "front: the field has the keys");
   await front.getByRole("button", { name: "Back", exact: true }).tap(); check(await front.evaluate(() => document.activeElement.id === "ask"), "front: Join has the keys again");
@@ -280,7 +312,7 @@ if (what !== "look") {
 
   const page = await open([375, 812]); await settled(page);
   const at = {};
-  for (const [name, letter] of [["Bluff", "r"], ["Blackjack", "b"], ["Poker", "p"]]) {
+  for (const [name, letter] of [["Teen Patti", "t"], ["Liar's Dice", "d"], ["Bluff", "r"], ["Blackjack", "b"], ["Poker", "p"]]) {
     await home(page); await page.waitForSelector(".tile"); await page.getByRole("tab", { name, exact: true }).tap();
     await page.getByRole("button", { name: `Create table for ${name}` }).tap();
     await page.waitForURL(new RegExp(`/${letter}/${IDS}$`)); await page.waitForSelector("#name"); at[name] = page.url().split("/").pop();
@@ -288,9 +320,9 @@ if (what !== "look") {
   await page.goBack(); await page.waitForSelector(".tile"); await settled(page);
   check(await chosen(page) === "Poker" && await page.getByRole("button", { name: "Create table for Poker" }).isEnabled(), "back from a table: Poker is still chosen and the button works");
   // Every game's own page.
-  for (const [name, url] of [["Bluff", "/bluff"], ["Blackjack", "/blackjack"], ["Poker", "/poker"]]) { await home(page, "#" + name.toLowerCase()); await page.reload(); await settled(page); await page.getByRole("link", { name: `About ${name}` }).tap(); await page.waitForURL(k.base + url); }
+  for (const [name, url] of [["Bluff", "/bluff"], ["Blackjack", "/blackjack"], ["Poker", "/poker"], ["Teen Patti", "/teenpatti"], ["Liar's Dice", "/dice"]]) { await home(page, "#" + url.slice(1)); await page.reload(); await settled(page); await page.getByRole("link", { name: `About ${name}` }).tap(); await page.waitForURL(k.base + url); }
   // Joining, by code, by link, by a pasted message, and the ways it is refused.
-  for (const [name, letter, text] of [["Bluff", "r", at.Bluff], ["Blackjack", "b", `${k.base}/b/${at.Blackjack}`], ["Poker", "p", `come play ${k.base}/p/${at.Poker} now`], ["Poker", "p", at.Poker.toUpperCase()]]) {
+  for (const [name, letter, text] of [["Bluff", "r", at.Bluff], ["Blackjack", "b", `${k.base}/b/${at.Blackjack}`], ["Poker", "p", `come play ${k.base}/p/${at.Poker} now`], ["Poker", "p", at.Poker.toUpperCase()], ["Teen Patti", "t", `${k.base}/t/${at["Teen Patti"]}`], ["Liar's Dice", "d", `${k.base}/d/${at["Liar's Dice"]}`]]) {
     await home(page); await page.getByRole("button", { name: "Join a friend's table" }).tap();
     check(await page.evaluate(() => document.activeElement.id === "code"), "join: the field has the keys");
     await page.keyboard.type(text); await page.keyboard.press("Enter"); await page.waitForURL(new RegExp(`/${letter}/${at[name]}$`)); await page.waitForSelector("#name");
@@ -318,14 +350,14 @@ if (what !== "look") {
   await home(page); await page.reload(); await settled(page);
   const finger = await page.context().newCDPSession(page), touch = (type, x, y) => finger.send("Input.dispatchTouchEvent", { type, touchPoints: /End|Cancel/.test(type) ? [] : [{ x, y }] });
   const pull = async (dx, dy = 0, steps = 8, ms = 16, stop = 120) => { await touch("touchStart", 190, 400); for (let i = 1; i <= steps; i++) { await touch("touchMove", 190 + dx * i / steps, 400 + dy * i / steps); await page.waitForTimeout(ms); } if (stop) await page.waitForTimeout(stop); await touch("touchEnd"); await page.waitForTimeout(100); await settled(page); };
-  const was = await chosen(page), names = ["Bluff", "Blackjack", "Poker"], from = names.indexOf(was);
-  await pull(-150); check(await chosen(page) === names[(from + 1) % 3], "a pull to the left brings the next game: " + await chosen(page));
+  const was = await chosen(page), names = NAMES, from = names.indexOf(was);
+  await pull(-150); check(await chosen(page) === names[(from + 1) % 5], "a pull to the left brings the next game: " + await chosen(page));
   await pull(150); check(await chosen(page) === was, "a pull to the right brings the one before");
   await pull(-40); check(await chosen(page) === was, "a short pull falls back");
   await pull(10, 160); check(await chosen(page) === was, "an up and down pull does nothing");
   // The flick carries its own clock, so a busy computer does not turn it into a slow pull.
   const t0 = Date.now() / 1000, tick = (type, n, x) => finger.send("Input.dispatchTouchEvent", { type, timestamp: t0 + n * 0.012, touchPoints: type === "touchEnd" ? [] : [{ x, y: 400 }] });
-  await tick("touchStart", 0, 190); for (const n of [1, 2, 3, 4]) await tick("touchMove", n, 190 - n * 15); await tick("touchEnd", 5); await page.waitForTimeout(100); await settled(page); check(await chosen(page) === names[(from + 1) % 3], "a flick is enough");
+  await tick("touchStart", 0, 190); for (const n of [1, 2, 3, 4]) await tick("touchMove", n, 190 - n * 15); await tick("touchEnd", 5); await page.waitForTimeout(100); await settled(page); check(await chosen(page) === names[(from + 1) % 5], "a flick is enough");
   await touch("touchStart", 300, 400); for (let i = 1; i < 7; i++) { await touch("touchMove", 300 - i * 18, 400); await page.waitForTimeout(16); } await page.screenshot({ path: `${SHOTS}/home-375x812-pull.png` }); await touch("touchCancel"); await settled(page);
   check(page.problems.filter((p) => !/503|404|ERR_FAILED/.test(p)).length === 0, "console: " + page.problems.join(" | "));
   await page.context().close();

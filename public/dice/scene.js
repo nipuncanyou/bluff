@@ -337,6 +337,8 @@ export async function createScene(canvas, { now = Date.now } = {}) {
 
   return {
     flat: false,
+    /** The things themselves, for the picture on the home page (test/home-check.mjs stills). */
+    props: { cube, dieSkin, outer, inner, leather, lining, tall: TALLNESS },
     sync(v, me) {
       const old = view, t = now(), fresh = !old || old.phase !== v.phase || old.phaseAt !== v.phaseAt;
       const near = old && Math.abs(old.phaseAt - v.phaseAt) < 30 && old.phase === v.phase && old.round === v.round; // the same moment, told again: clocks differ by a hair
