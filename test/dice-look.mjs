@@ -35,10 +35,12 @@ export const room = ({ t, at }, you = "p0", now = Date.now()) => {
   return { id: "fixture1", hostId: "p0", youId: you, gameNo: 1, watchers: 1, settings: t.settings, seats, chat: [], log: [],
     game: { ...v, phaseAt: sh(v.phaseAt), endsAt: sh(v.endsAt), onlyBots: false, turn: v.turn && { ...v.turn, at: sh(v.turn.at), deadline: sh(v.turn.deadline) }, reveal: v.reveal && { ...v.reveal, verdictAt: sh(v.reveal.verdictAt), steps: v.reveal.steps.map((s) => ({ ...s, at: sh(s.at) })) }, players: v.players.map((p) => ({ ...p, name: name(p.id) })), winnerName: v.winner && name(v.winner) } };
 };
+/** You have lost a die already, so the exact call is open to you. */
+const fewer = (m) => { const p = m.t.players[0]; p.dice--; p.hand?.pop(); return m; };
 const STATES = {
   lobby1: () => make(1, "lobby", 0), lobby4: () => make(4, "lobby", 0), sit: () => [make(4, "lobby", 0), null],
   shake: () => make(5, "roll", 1250), slam: () => make(4, "roll", 1960), peek: () => make(4, "roll", 2950), first2: () => make(2, "first", 900),
-  turn3: () => make(3, "bid", 900), turn5: () => make(5, "bid", 900, { exact: true }), turn8: () => make(8, "bid", 900, { exact: true }), wait6: () => make(6, "bid", 900, { turn: 3 }),
+  turn3: () => make(3, "bid", 900), turn5: () => fewer(make(5, "bid", 900, { exact: true })), turn8: () => fewer(make(8, "bid", 900, { exact: true })), wait6: () => make(6, "bid", 900, { turn: 3 }),
   liar: () => make(5, "reveal", 700), lift: () => make(5, "reveal", TIMES.call + 480), count2: () => make(2, "reveal", TIMES.call + TIMES.lift + 1500), count5: () => make(5, "reveal", TIMES.call + TIMES.lift + 2600), count8: () => make(8, "reveal", TIMES.call + TIMES.lift + 4200), told5: () => { const m = make(5, "reveal", 0); m.at = viewFor(m.t, "p0").reveal.verdictAt + 1200; return m; }, over: () => make(4, "over", 900),
 };
 const [size, only] = process.argv.slice(2);

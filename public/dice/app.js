@@ -215,9 +215,9 @@ function dock() {
   if (c && S.sent?.key !== key()) {
     if (c.bid && S.pick?.key !== key()) newPick();
     const k = S.pick, held = k ? p.hand.filter((d) => matches(d, k.face, g.settings.ones)).length : 0, b = last();
-    const row = moves(c.liar ? go("Liar", () => act("liar"), "hot", "liar") : null, g.settings.exact && b ? btn("Exact", () => act("exact"), "big line", { key: "exact", id: "do-exact", disabled: !c.exact, "data-do": "exact." + key(), title: c.exact ? null : "You still have all your dice" }) : null,
+    const row = moves(c.liar ? go("Liar", () => act("liar"), "hot", "liar") : null, c.exact ? go("Exact", () => act("exact"), "line", "exact") : null,
       k ? btn(["Bid ", ...bidOf(k)], () => act("bid"), "big solid", { key: "bid", id: "do-bid", "data-do": "bid." + key(), "aria-label": `Bid ${bidText(k)}` }) : null);
-    row.props.class = "moves" + (c.liar && k ? " uneven" + (g.settings.exact && b ? " three" : "") : "");
+    row.props.class = "moves" + (c.liar && k ? " uneven" + (c.exact ? " three" : "") : "");
     if (!k) return wrap("now", head("Your turn", null, true), story(line("There is no higher bid left. You have to call.")), row);
     return wrap("now", head(b ? "Your turn" : "You start", `You hold ${held || "none"} of these`, true),
       h("div", { key: "step", class: "step", role: "group", "aria-label": "How many" }, btn("\u2212", () => more(-1), "", { key: "less", id: "less", "aria-label": "One less", disabled: k.count <= least(b, k.face) }), h("div", { key: "pick", class: "pick" }, bidOf(k)), btn("+", () => more(1), "", { key: "more", id: "more", "aria-label": "One more", disabled: k.count >= g.total })),
@@ -340,12 +340,14 @@ function zone() {
   return { l: 0, t: small ? 44 : 48, r: innerWidth, b: innerHeight - (wide && !small ? 40 + 56 + 56 + 32 : small ? 32 + 46 + 44 + 48 + 22 + (wide ? 0 : 0) : 40 + 56 + 50 + 60 + 36 + safe) };
 }
 const safe = (() => { const el = document.createElement("i"); el.style.setProperty("position", "fixed"); el.style.setProperty("height", "env(safe-area-inset-bottom)"); document.body.append(el); const n = el.offsetHeight; el.remove(); return n; })();
+/** On the front page: between the title and the buttons. */
+function homeZone() { if (low()) return { l: 0, t: 8, r: innerWidth * 0.52, b: innerHeight - 4 }; const t = document.querySelector(".home h1")?.getBoundingClientRect().bottom ?? 200, b = document.querySelector(".homedock")?.getBoundingClientRect().top ?? innerHeight - 260; return { l: 0, t: t - 4, r: innerWidth, b: Math.max(t + 110, b - 18) }; }
 let placed = "";
 function fit() {
   if (!table) return;
   const g = roomId ? game() : HOME;
   if (!g) return;
-  const z = roomId ? zone() : { l: 0, t: Math.min(230, innerHeight * 0.26), r: innerWidth, b: innerHeight - 235 };
+  const z = roomId ? zone() : homeZone();
   L = layout(g.players, roomId ? S.you : "you", z);
   const k = JSON.stringify([innerWidth, innerHeight, z, g.players.map((p) => p.id), S.you, table.flat]);
   if (k !== placed) { placed = k; table.place(innerWidth, innerHeight, L); }

@@ -165,7 +165,7 @@ input:focus-visible { outline-color: var(--red); }
 .note { position: absolute; left: 0; right: 0; top: 48px; z-index: 3; min-height: 48px; padding: 13px 12px; background: var(--white); color: var(--ink); font-weight: 700; text-align: center; }
 
 /* ---- front page ---- */
-.home h1 { position: absolute; left: 0; right: 0; top: max(16px, 3vh); text-align: center; font-size: min(17vw, 150px); line-height: .88; font-weight: 900; font-stretch: 118%; letter-spacing: -.05em; }
+.home h1 { position: absolute; left: 0; right: 0; top: max(16px, 3vh); text-align: center; font-size: min(17vw, 15vh, 150px); line-height: .88; font-weight: 900; font-stretch: 118%; letter-spacing: -.05em; }
 .homedock { position: absolute; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 440px; padding: 0 16px 8px; display: grid; gap: 10px; text-align: center; }
 .homedock p { font-size: 19px; line-height: 1.25; font-weight: 700; }
 .homedock small { font-size: 14px; }
@@ -201,6 +201,6 @@ input:focus-visible { outline-color: var(--red); }
   .faces { gap: 3px; } .face { border-width: 1px; } .face .die { width: 36px; height: 36px; }
   .moves.three { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.75fr) !important; } .moves.three .btn { font-size: 16px; gap: 5px; } .moves.three .btn .die { width: 26px; height: 26px; }
   .sit label { display: block; }
-  .home h1 { font-size: 64px; } .homedock { gap: 4px; } .homedock .btn.big { min-height: 48px; }
+  .home h1 { left: 52%; font-size: 64px; } .homedock { left: 52%; gap: 4px; } .homedock .btn.big { min-height: 48px; }
 }
 @media (prefers-reduced-motion: reduce) { .moves .btn:active { transform: none; } }
