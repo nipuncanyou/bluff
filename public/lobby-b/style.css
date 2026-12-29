@@ -1,0 +1,97 @@
+@font-face { font-family: "Archivo Variable"; src: url("/fonts/archivo-latin-standard-normal.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+
+/* CONSOLE LAUNCHER: the tokens. Everything below is made of these. */
+:root {
+  /* Type: one family, three sizes, one title. The title is as wide as its column whatever the game is called: lobby.js finds the letter width. */
+  --t-small: 14px; --t-text: 17px; --t-button: 20px; --t-title: min(var(--col) / 4.05, 13vh);
+  /* Grid: a 4px step. One margin, one gap, and one column for words. */
+  --step: 4px; --edge: calc(var(--step) * 4); --gap: calc(var(--step) * 2); --col: calc(100vw - var(--edge) * 2);
+  /* Controls: two rows on a phone, one where there is width. Everything in a row is as tall as the row. */
+  --tile: 76px; --press: 60px; --tap: 44px;
+  /* Colour roles: the picture brings the colour. White is what is chosen and what to press, ink is what rests, red is only for what went wrong. */
+  --ink: #14110F; --white: #FFFFFF; --hot: #C4161C; --quiet: #5C5854;
+  /* Motion: things are thrown, land and stop dead. One throw for the picture, one for its last card or chips. Never a fade. (lobby.js) */
+  --throw: 340ms; --land: 300ms; --stop: cubic-bezier(.16, .84, .3, 1);
+}
+@media (min-aspect-ratio: 5/4) { :root { --col: 40vw; --t-title: min(var(--col) / 4.05, 24vh); --press: 76px; } }
+@media (min-aspect-ratio: 5/4) and (min-height: 600px) { :root { --edge: 32px; --tile: 104px; --press: 104px; --t-text: 20px; --t-button: 24px; } }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--ink); overscroll-behavior: none; }
+body { color: var(--white); font: 500 var(--t-text)/1.3 "Archivo Variable", sans-serif; font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+button, input { font: inherit; color: inherit; border: 0; border-radius: 0; appearance: none; }
+button { background: none; cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: default; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--white); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+#app { position: fixed; inset: 0; overflow: hidden; }
+
+/* The stage: one picture on another, like cards on a pile. A picture has a white card edge, which lies outside the screen once it has landed. */
+.stage { position: absolute; inset: 0; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
+.shot { position: absolute; inset: -12px; border: 12px solid var(--white); overflow: hidden; }
+.shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 50%; pointer-events: none; }
+.words { position: absolute; left: calc(var(--edge) + env(safe-area-inset-left)); top: calc(52px + env(safe-area-inset-top)); width: var(--col); }
+.title { height: .78em; font-size: var(--t-title); line-height: .74; font-weight: 900; letter-spacing: -.035em; text-transform: uppercase; white-space: nowrap; text-indent: -.04em; }
+.facts { margin-top: var(--gap); font-weight: 700; line-height: 1.24; }
+.facts span { display: block; width: fit-content; }
+.facts span + span { font-size: var(--t-small); font-weight: 500; line-height: 1.4; }
+
+.top { position: absolute; left: 0; right: 0; top: env(safe-area-inset-top); height: 48px; padding: 0 var(--edge); display: flex; align-items: center; justify-content: space-between; gap: var(--edge); font-size: var(--t-small); font-weight: 700; pointer-events: none; }
+.top h1 { font-size: var(--t-small); font-weight: 900; font-stretch: 125%; text-transform: uppercase; letter-spacing: -.01em; white-space: nowrap; }
+.top p { white-space: nowrap; }
+.top a { display: inline-flex; align-items: center; min-height: var(--tap); pointer-events: auto; }
+.keys { display: none; }
+
+/* The controls: always in the same place, whatever is on stage */
+.dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 calc(var(--edge) + env(safe-area-inset-right)) calc(var(--edge) + env(safe-area-inset-bottom)) calc(var(--edge) + env(safe-area-inset-left)); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--gap); }
+.strip { grid-column: 1 / -1; display: flex; gap: var(--gap); height: var(--tile); margin: 0 calc(var(--edge) * -1); padding: 0 var(--edge); overflow-x: auto; scrollbar-width: none; scroll-padding: 0 var(--edge); touch-action: pan-x; }
+.strip::-webkit-scrollbar { display: none; }
+.tile { flex: 1 0 90px; display: flex; flex-direction: column; background: var(--ink); color: var(--white); font-size: var(--t-small); font-weight: 800; text-align: left; border: 3px solid var(--ink); }
+.tile img { flex: 1; display: block; width: 100%; min-height: 0; object-fit: cover; }
+.tile span { flex: none; padding: 2px 6px 1px; line-height: 20px; white-space: nowrap; }
+.tile[aria-selected=true] { background: var(--white); color: var(--ink); border-color: var(--white); }
+.tile:focus-visible { outline-offset: -8px; outline-color: var(--ink); }
+.press { min-width: 92px; min-height: var(--press); padding: 0 var(--edge); background: var(--ink); color: var(--white); font-size: var(--t-button); font-weight: 800; white-space: nowrap; }
+.press.go { background: var(--white); color: var(--ink); }
+.press:focus-visible { outline-offset: -8px; }
+.press.go:focus-visible { outline-color: var(--ink); }
+.press:active { transform: translateY(var(--step)); }
+.press:disabled { background: var(--ink); color: var(--white); }
+.say { grid-column: 1 / -1; padding: 10px 12px; background: var(--hot); border: 2px solid var(--white); font-weight: 700; }
+
+/* Joining: the same two rows, now a question and its answer */
+.join { display: contents; }
+.ask { grid-column: 1 / -1; min-height: var(--tile); display: flex; align-items: center; justify-content: space-between; gap: var(--gap); padding-left: 12px; background: var(--ink); font-weight: 700; line-height: 1.25; }
+.ask.bad { background: var(--hot); border: 2px solid var(--white); }
+.ask button { flex: none; align-self: stretch; padding: 0 var(--edge); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.ask button:focus-visible { outline-offset: -6px; }
+.join input { width: 100%; min-width: 0; height: var(--press); padding: 0 12px; background: var(--white); color: var(--ink); border: 3px solid var(--ink); font-size: var(--t-button); font-weight: 700; }
+.join input::placeholder { color: var(--quiet); opacity: 1; }
+.join input:focus-visible { outline: 3px solid var(--white); outline-offset: 0; }
+
+@media (min-width: 620px) { /* one row: the games on the left, what to press on the right */
+  .dock { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .strip { grid-column: 1; margin-right: var(--edge); padding-right: 0; scroll-padding-right: 0; }
+  .dock .press { min-height: var(--tile); }
+  .tile { flex: 0 0 132px; }
+  .press.go { min-width: 200px; }
+  .ask { grid-column: 1; }
+  .join { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--gap); }
+  .join input { height: var(--tile); }
+  .join .press.go { min-width: 120px; }
+}
+@media (min-aspect-ratio: 5/4) {
+  .shot img { object-position: 74% 42%; }
+}
+@media (min-aspect-ratio: 5/4) and (min-height: 600px) {
+  .top { height: 72px; }
+  .words { top: 11vh; }
+  .facts { margin-top: calc(var(--step) * 6); }
+  .facts span + span { font-size: 16px; }
+  .tile { flex-basis: 156px; }
+  .tile span { padding: 3px 8px 2px; line-height: 22px; font-size: 16px; }
+  .press.go { min-width: 260px; }
+}
+@media (min-width: 1000px) and (hover: hover) and (pointer: fine) { .keys { display: inline; margin-right: var(--edge); } }

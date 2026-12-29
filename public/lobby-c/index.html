@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Card table</title>
+<meta name="description" content="Card games with friends. Pick a card, send the link, play. Play chips only, no sign-up.">
+<meta name="theme-color" content="#0F5C3E">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/archivo-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="/vdom.js">
+<link rel="modulepreload" href="/pips.js">
+<link rel="modulepreload" href="/lobby-c/games.js">
+<link rel="stylesheet" href="/lobby-c/style.css">
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" width="0" height="0">
+  <symbol id="seat" viewBox="0 0 24 24"><path d="M12 1.500a5.300 5.300 0 0 1 3.300 9.450C19.500 12.300 21.500 16 21.500 22.500h-19c0-6.500 2-10.200 6.200-11.550A5.300 5.300 0 0 1 12 1.500z"/></symbol>
+</svg>
+<header class="top"><p class="site">Card table</p><p class="terms">Play chips only, no sign-up</p></header>
+<main id="table">
+  <div class="pitch">
+    <h1><span class="sr">Pick a card</span>
+      <svg class="arc" viewBox="0 0 1000 262" aria-hidden="true"><defs><path id="curve" d="M10 252A1010 1010 0 0 1 990 252"/></defs><text><textPath href="#curve" startOffset="50%" text-anchor="middle" textLength="940">PICK A CARD</textPath></text></svg></h1>
+    <p class="sub">Every card is a game to play with friends. Tap one to turn it over.</p>
+  </div>
+  <div id="app"></div>
+</main>
+<div id="live" class="sr" aria-live="polite" role="status"></div>
+<noscript>The games need JavaScript to run.</noscript>
+<script type="module" src="/lobby-c/lobby.js"></script>
+</body>
+</html>

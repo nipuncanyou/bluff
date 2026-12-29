@@ -13,6 +13,8 @@ export async function setup() {
   const dataDir = mkdtempSync(path.join(tmpdir(), "bluff-ui-"));
   const server = await startServer({ port: 0, dataDir });
   const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
+  // Cut off by a time limit, a script must not leave its browser behind.
+  for (const s of ["SIGALRM", "SIGTERM", "SIGINT"]) process.once(s, () => { browser.close().catch(() => {}).finally(() => process.exit(142)); setTimeout(() => process.exit(142), 3000).unref(); });
   return {
     browser, base: `http://localhost:${server.port}`,
     async done() { await browser.close(); await server.close(); rmSync(dataDir, { recursive: true, force: true }); },
