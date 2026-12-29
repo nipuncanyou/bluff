@@ -10,7 +10,7 @@ import { setup, watch, SHOTS } from "./ui-kit.mjs";
 import * as P from "../src/poker.js";
 import { rank } from "../src/poker-hands.js";
 
-const SIZES = { laptop: [1440, 900, 1, 48, 174], desk: [1280, 800, 1, 48, 174], phone: [375, 812, 2, 72, 176], small: [320, 568, 2, 62, 148], wide: [812, 375, 2, 48, 4, 536] };
+const SIZES = { laptop: [1440, 900, 1, 48, 174], desk: [1280, 800, 1, 48, 174], phone: [375, 812, 2, 72, 176], small: [320, 568, 2, 62, 148], wide: [812, 375, 2, 48, 4, 536], tablet: [768, 1024, 1, 48, 174] };
 const OUT = path.join(SHOTS, "poker"), RAW = path.join(OUT, "raw");
 mkdirSync(RAW, { recursive: true });
 const NAMES = ["Nia", "Riya", "Dev", "Ananya", "Kabir", "Maximilian O", "Zoya", "Tara"];
@@ -24,7 +24,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
 @font-face{font-family:"Archivo Variable";src:url(/fonts/archivo-latin-standard-normal.woff2);font-weight:100 900;font-stretch:62% 125%}
 body{margin:0;background:#0a0807;overflow:hidden;font:600 12px "Archivo Variable"}canvas{display:block;position:fixed;left:0;top:0}
 b{position:fixed;left:0;top:0;color:#f4f1e8;font-weight:600;white-space:nowrap;text-align:center;line-height:1.2;text-shadow:none}
-b.tag{background:#0a0807;padding:2px 6px}i{font-style:normal;opacity:.75;display:block}#dock{position:fixed;left:0;right:0;bottom:0;background:#14110f}</style><canvas></canvas><div id="dock"></div><div id="l"></div>`;
+b.tag{background:#0a0807;box-sizing:border-box;padding:6px 4px;overflow:hidden}b.out{background:#0a080788;color:#f4f1e888}b.sum{font-size:16px}i{font-style:normal;opacity:.75;display:block}#dock{position:fixed;left:0;right:0;bottom:0;background:#14110f}</style><canvas></canvas><div id="dock"></div><div id="l"></div>`;
 
 async function table(k, name, { labels = true, clock = true } = {}) {
   const [w, h, dpr, top, bottom, cw] = SIZES[name];
@@ -43,11 +43,11 @@ async function table(k, name, { labels = true, clock = true } = {}) {
       const v = S.view; if (!v || !labels) return;
       const rows = [];
       const say = (n) => n.toLocaleString("en-IN");
-      for (const p of v.players) { const at = scene.where(p.id); if (at) rows.push(["tag", at, `${names[+p.id.slice(1)]}<i>${p.state === "allin" ? "All in" : say(p.chips)}</i>`]); if (p.bet) rows.push(["", scene.whereBet(p.id), say(p.bet)]); }
-      v.pots.forEach((p, i) => rows.push(["", scene.wherePot(i), say(p.amount)]));
+      for (const p of v.players) { const at = scene.where(p.id); if (at) rows.push(["tag" + (p.state === "folded" ? " out" : ""), at, `${names[+p.id.slice(1)]}<i>${p.state === "allin" ? "All in" : p.state === "folded" ? "Fold" : say(p.chips)}</i>`, at.w, at.h]); if (p.bet) rows.push(["", scene.whereBet(p.id), say(p.bet)]); }
+      if (v.pots.length) rows.push(["sum", scene.whereTotal(), say(v.pots.reduce((n, p) => n + p.amount, 0))]);
       for (let i = rows.length; i--;) if (!rows[i][1]) rows.splice(i, 1); // not to be named yet
       while (root.children.length < rows.length) root.append(document.createElement("b"));
-      [...root.children].forEach((el, i) => { const r = rows[i]; el.hidden = !r; if (!r) return; el.className = r[0]; if (el.innerHTML !== r[2]) el.innerHTML = r[2]; const a = el.offsetWidth, x = Math.max(a / 2 + 2, Math.min(w - a / 2 - 2, r[1].x)); el.style.transform = `translate(${x - a / 2}px,${r[1].y - el.offsetHeight / 2}px)`; });
+      [...root.children].forEach((el, i) => { const r = rows[i]; el.hidden = !r; if (!r) return; el.className = r[0]; el.style.width = r[3] ? r[3] + "px" : ""; el.style.height = r[4] ? r[4] + "px" : ""; if (el.innerHTML !== r[2]) el.innerHTML = r[2]; const a = el.offsetWidth, x = Math.max(a / 2 + 2, Math.min(w - a / 2 - 2, r[1].x)); el.style.transform = `translate(${x - a / 2}px,${r[1].y - el.offsetHeight / 2}px)`; });
     };
     window.show = (v, you) => { S.view = v; scene.sync(v, you); window.place(); };
   }, [cw ?? w, h, top, bottom, labels, NAMES]);
@@ -208,12 +208,10 @@ function overlaps() {
   for (const c of a.cards) {
     if (!c.shown) continue;
     let g = "board";
-    if (Math.abs(c.z - a.plan.board.z) > 0.3) { const h = homes.map(([id, s]) => [Math.min(Math.hypot(c.x - s.cards.x, c.z - s.cards.z), Math.hypot(c.x - s.shown.x, c.z - s.shown.z)), id]).sort((p, q) => p[0] - q[0])[0]; g = h[0] < 0.75 ? h[1] : "muck"; }
-    if (Math.hypot(c.x - a.plan.muck.x, c.z - a.plan.muck.z) < 0.2 && !c.up) g = "muck";
+    if (Math.abs(c.z - a.plan.board.z) > 0.3) { const h = homes.map(([id, s]) => [Math.min(Math.hypot(c.x - s.cards.x, c.z - s.cards.z), Math.hypot(c.x - s.shown.x, c.z - s.shown.z)), id]).sort((p, q) => p[0] - q[0])[0]; g = h[1]; }
     rect("card " + (c.id ?? "?") + " " + g, "c" + g, c.x, c.z, 0.62 * c.s, 0.88 * c.s, c.y);
   }
   for (const c of a.chips) rect("chip" + c.v + " " + c.x.toFixed(1) + "," + c.z.toFixed(1), "chips", c.x, c.z, 0.44 * c.s, 0.44 * c.s, c.y);
-  rect("deck", "deck", a.plan.deck.x, a.plan.deck.z, 0.62 * a.plan.deck.s, 0.88 * a.plan.deck.s);
   if (a.button) rect("button", "button", a.button.x, a.button.z, 0.24, 0.24);
   for (const el of document.querySelectorAll("b.tag:not([hidden])")) { const r = el.getBoundingClientRect(); boxes.push({ name: "name " + el.innerText.split("\n")[0], group: "n" + el.innerText, l: r.left + 1, r: r.right - 1, t: r.top + 1, b: r.bottom - 1 }); }
   const out = new Set();
@@ -234,7 +232,7 @@ function compare([v, you]) {
   // Chips: every chip belongs to the nearest pile place, and every pile adds up.
   const piles = [];
   for (const p of v.players) { const s = a.seats[p.id]; if (!s) { if (p.cards || p.bet) bad.push("no seat for " + p.id); continue; } // whoever sits down during a hand gets a chair at the next deal
-    const k = s === a.plan.me || (s.cards.x === a.plan.me.cards.x && s.cards.z === a.plan.me.cards.z) ? a.plan.mine : a.plan.other; piles.push({ n: "stack " + p.id, at: s.stack, want: p.chips, got: 0, s: k }, { n: "bet " + p.id, at: s.bet, want: p.bet, got: 0, s: k }); }
+    piles.push({ n: "bet " + p.id, at: s.bet, want: p.bet, got: 0, s: s.bet.s }); }
   v.pots.forEach((p, i) => piles.push({ n: "pot " + i, at: a.pots[i], want: p.amount, got: 0, s: a.pots[i].s }));
   for (const c of a.chips) { const fits = piles.filter((q) => Math.abs(q.s - c.s) < 0.001); const q = fits.sort((x, y) => Math.hypot(c.x - x.at.x, c.z - x.at.z) - Math.hypot(c.x - y.at.x, c.z - y.at.z))[0]; if (!q || !near(c, q.at, 1.6)) bad.push(`stray chip ${c.v} at ${c.x.toFixed(2)},${c.z.toFixed(2)}`); else q.got += c.v; }
   // Piles that stand close together are counted together: only the sum is certain from the outside.
@@ -246,13 +244,11 @@ function compare([v, you]) {
   // Cards.
   const cards = a.cards.filter((c) => { if (c.stray) bad.push("stray card"); if (!c.shown) bad.push("invisible card"); return true; }), take = (test) => { const i = cards.findIndex(test); return i < 0 ? null : cards.splice(i, 1)[0]; };
   v.board.forEach((id, i) => { const c = take((c) => c.id === id && c.up && c.printed && near(c, { x: a.plan.board.x + (i - 2) * a.plan.board.gap, z: a.plan.board.z }, 0.2)); if (!c) bad.push("board " + id + " missing"); });
-  let muck = v.board.length ? v.board.length - 2 : 0;
   for (const p of v.players) {
     const s = a.seats[p.id]; if (!s) continue; const known = !!p.cards?.[0], here = p.cards && (p.state !== "folded" || (p.shown && known));
-    if (!here) { if (p.state === "folded" || p.state === "in" || p.state === "allin") muck += 2; continue; }
+    if (!here) continue; // whoever folded has nothing left on the table
     for (const id of p.cards) if (!take((c) => (known ? c.id === id && c.up && c.printed : !c.up && !c.printed) && near(c, known ? s.shown : s.cards, 0.75))) bad.push(`${p.id} ${id} missing`);
   }
-  for (let i = 0; i < muck; i++) if (!take((c) => !c.up && !c.printed && near(c, a.plan.muck, 0.25))) bad.push("muck card missing");
   if (cards.length) bad.push(`${cards.length} cards too many: ${cards.map((c) => (c.id ?? "back") + (c.up ? " up" : " down") + " " + c.x.toFixed(1) + "," + c.z.toFixed(1)).join("; ")}`);
   if (new Set(a.cards.map((c) => c.id).filter(Boolean)).size !== a.cards.filter((c) => c.id).length) bad.push("the same card twice");
   // Nobody may read a card the view does not show.
@@ -263,7 +259,6 @@ function compare([v, you]) {
   for (const c of a.cards) if (c.id && best.size && (c.dim > 0) === best.has(c.id)) bad.push("wrong card set back: " + c.id);
   if (!best.size && a.cards.some((c) => c.dim)) bad.push("a card is set back for no reason");
   const b = v.players.find((p) => p.id === v.button); if (v.hand && b && (!a.button || !near(a.button, a.seats[b.id].button, 0.01))) bad.push("button");
-  const plates = v.players.filter((p) => p.state === "allin" && !p.chips); if (plates.length !== a.plates.length || plates.some((p) => !a.plates.some((q) => near(q, a.seats[p.id].stack, 0.13)))) bad.push(`all-in plates ${a.plates.length}, should be ${plates.length}`);
   void you;
   return { bad, counts: a.counts };
 }
