@@ -397,7 +397,7 @@ function labels() {
   if (before) list.push(before);
   if (g.bomb && !g.board.length && g.phase !== "pay") list.push(h("p", { key: "bomb", class: "lasthand bomb", "data-kind": "last" }, h("strong", null, "Bomb pot"), h("small", null, `Everybody puts in ${money(big() * 2)}`)));
   // An empty chair asks for somebody to sit in it. One is enough.
-  if (me() && g.players.length < 5 && S.room.seats.length < 8 && !(table?.flat && low())) list.push(btn(S.copied ? "Link copied" : "Invite", invite, "empty", { key: "empty", "data-kind": "empty", "aria-label": "Empty seat. Invite a friend" }));
+  if (me() && !g.board2 && g.players.length < 5 && S.room.seats.length < 8 && !(table?.flat && low())) list.push(btn(S.copied ? "Link copied" : "Invite", invite, "empty", { key: "empty", "data-kind": "empty", "aria-label": "Empty seat. Invite a friend" }));
   return list;
 }
 
@@ -465,7 +465,7 @@ function spot(rows) {
 function banner(rows, room) {
   const slender = room && room.w < 230;
   return h("button", { key: "result", type: "button", class: `result n${rows.length}${rows.some((r) => r.mine) ? " good" : ""}${rows.length > 1 ? " many" : ""}${slender ? " slender" : ""}`, "data-kind": room ? "result" : null, "aria-label": `${rows.map((r) => `${r.pot ? r.pot + ": " : ""}${r.who} ${r.sum}${r.with ? ", " + r.with : ""}`).join(". ")}. Close`, onclick: () => { S.last.off = true; render(); }, style: room ? { width: room.w + "px" } : null },
-    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, r.few && (slender || r.who.length > (!room && low() ? 22 : 30)) ? r.few : rows.length > 1 ? r.who.replace(/ wins?$/, "") : r.who), h("strong", { class: "fit" }, r.sum), r.with && (rows.length < 2 || (room ? room.w >= 400 : innerWidth >= 700 && !low())) ? h("small", { class: "with" }, r.with) : null)));
+    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, r.few && (slender || r.who.length > (!room && low() ? 22 : 30)) ? r.few : rows.length > 1 ? ({ "First board": "Board 1: ", "Second board": "Board 2: " }[r.pot] ?? "") + r.who.replace(/ wins?$/, "") : r.who), h("strong", { class: "fit" }, r.sum), r.with && (rows.length < 2 || (room ? room.w >= 400 : innerWidth >= 700 && !low())) ? h("small", { class: "with" }, r.with) : null)));
 }
 const past = (r) => `${r.who.replace(/ wins?$/, " won")} ${r.sum}`;
 /** The next hand has begun: what the last one came to stays readable where the shared cards will lie, until they come or it is tapped. After that it stands in the menu. */
