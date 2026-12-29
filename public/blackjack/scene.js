@@ -80,7 +80,9 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     const j = { at: performance.now() + (quick ? 0 : wait), ms: quick ? 0 : ms, run, done };
     jobs.add(j);
     poke();
-    return () => jobs.delete(j);
+    const stop = () => jobs.delete(j);
+    stop.end = () => { if (jobs.delete(j)) { j.run(1); j.done?.(); } }; // straight to its last moment
+    return stop;
   }
   const soon = (wait, fn) => job(0, wait, () => {}, fn);
   let instant = false;
@@ -212,10 +214,12 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   }
   const put = (c, p) => set(c, p.x, p.y, p.z, p.turn, p.flip, p.s);
   function drop(c) { c.stop?.(); scene.remove(c.g); for (const m of c.g.children) m.material.dispose(); }
+  /** A card is where it was going. What was due when it landed happens now, also when a later move took over on the way. */
+  function arrive(c, to) { const due = c.due; c.stop = null; c.due = null; put(c, to); c.bend(0); due?.(); }
   const clamp = (t) => Math.min(1, Math.max(0, t));
   /** The height a card needs so its edge clears the felt while it is turned over. */
   const clear = (flip, s) => Math.abs(Math.sin(flip)) * W / 2 * s;
-  function moveCard(c, to, { ms = 480, wait = 0, lift = 0.7, curl = 0.5, spin = 0, ease = out, done } = {}) {
+  function moveCard(c, to, { ms = 480, wait = 0, lift = 0.7, curl = 0.5, spin = 0, ease = out } = {}) {
     c.stop?.();
     let from = null;
     const target = { turn: 0, flip: 0, s: 1, ...to };
@@ -225,12 +229,13 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       const u = ease(t), arc = Math.sin(Math.PI * t), flip = mix(from.flip, target.flip, both(clamp((t - 0.18) / 0.7))), s = mix(from.s, target.s, u);
       set(c, mix(from.x, target.x, u), mix(from.y, target.y, u) + arc * lift + clear(flip, s), mix(from.z, target.z, u), mix(from.turn + spin, target.turn, u), flip, s);
       c.bend(arc * curl);
-    }, () => { c.stop = null; put(c, target); c.bend(0); done?.(); });
+    }, () => arrive(c, target));
   }
   /** A card is drawn out from under the lip of the shoe face down, slid across the felt and turned over where it lands. */
   const DEAL = 540;
   function dealCard(c, to, { wait = 0, over: chips = null, done } = {}) {
     c.stop?.();
+    c.due = done;
     const target = { turn: 0, flip: 0, s: 1, ...to }, a = mouth.in, b = mouth.out, yaw = shoe.rotation.y + Math.PI / 2, s0 = shoe.scale.x;
     c.to = target;
     set(c, a.x, a.y, a.z, yaw, Math.PI, s0);
@@ -241,7 +246,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       const near = chips ? Math.max(0, 1 - ((x - chips.x) ** 2 + (z - chips.z) ** 2) / 0.9) : 0;
       set(c, x, mix(mix(a.y, b.y, pull), target.y, go) + Math.max(clear(flip, s), near * near * (1 - go ** 6) * 0.75 * s) + Math.sin(Math.PI * go) * 0.05, z, mix(yaw, target.turn, go), flip, s);
       c.bend(target.flip ? 0 : Math.sin(Math.PI * over) * 0.4);
-    }, () => { c.stop = null; put(c, target); c.bend(0); done?.(); });
+    }, () => arrive(c, target));
   }
 
   // ---- chips ----
@@ -584,7 +589,15 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   }
   const dealerStep = (n) => Math.min(0.72, (L.tall ? 1.3 : 2.6) / Math.max(1, n - 1)) * L.dealer.s;
   const same = (a, b) => a && Math.abs(a.x - b.x) + Math.abs(a.z - b.z) + Math.abs(a.s - b.s) + Math.abs(a.flip - b.flip) < 0.001;
-  const land = (key) => { landed.add(key); sound("card"); onChange(); };
+  const land = (key) => { landed.add(key); if (!catching) sound("card"); onChange(); };
+  /** After a stall many updates come at once. What the earlier ones began is finished on the spot, so only the newest is played. */
+  let catching = false, turnedAt = -1e9;
+  function catchUp() {
+    catching = true;
+    for (const c of cards.values()) { c.g.visible = true; c.stop?.end(); }
+    for (const st of stacks.values()) for (const c of [...st.list]) { c.m.visible = true; c.stop?.end(); }
+    catching = false;
+  }
   const points = (ids) => { let n = 0, ace = false; for (const id of ids) { if (!id) continue; const r = id.slice(0, -2); ace ||= r === "A"; n += r === "A" ? 1 : Math.min(10, Number(r) || 10); } return ace && n <= 11 ? n + 10 : n; };
   /** A blackjack: the two cards are lifted, squared together and pressed down on the cloth, then let go. */
   function snap(ids, mine) {
@@ -619,25 +632,27 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     c.stop?.();
     const from = { ...c.pos };
     c.to = to;
+    c.due = done;
     c.stop = job(1500, 120, (t) => {
       const peel = t < 0.5 ? both(t / 0.5) : 1, over = both(clamp((t - 0.64) / 0.36));
       const flip = mix(Math.PI - 0.42 * peel, to.flip, over), u = both(clamp((t - 0.6) / 0.4));
       set(c, mix(from.x, to.x, u), mix(from.y, to.y, u) + clear(flip, to.s) + Math.sin(Math.PI * over) * 0.05, mix(from.z, to.z, u), 0, flip, to.s);
       c.bend(peel * 0.55 * (1 - over) + Math.sin(Math.PI * over) * 0.3);
-    }, () => { c.stop = null; put(c, to); c.bend(0); done?.(); });
+    }, () => arrive(c, to));
   }
   /** A card the dealer draws: slid out face down, held, then turned. hard = it lands with a knock (the dealer is over). */
   function dealerDraw(c, to, { wait = 0, hold = 130, hard = false, done } = {}) {
     c.stop?.();
     const a = mouth.in, b = mouth.out, yaw = shoe.rotation.y + Math.PI / 2, s0 = shoe.scale.x, IN = 400, TURN = 300, ms = IN + hold + TURN;
     c.to = to;
+    c.due = done;
     set(c, a.x, a.y, a.z, yaw, Math.PI, s0);
     c.stop = job(ms, wait, (t) => {
       const now = t * ms, pull = out(clamp(now / 150)), go = slide(clamp((now - 60) / (IN - 60))), over = clamp((now - IN - hold) / TURN), e = hard ? over * over : both(over);
       const flip = mix(Math.PI, to.flip, e), s = mix(s0, to.s, go);
       set(c, mix(mix(a.x, b.x, pull), to.x, go), mix(mix(a.y, b.y, pull), to.y, go) + clear(flip, s) + Math.sin(Math.PI * over) * (hard ? 0.16 : 0.03), mix(mix(a.z, b.z, pull), to.z, go), mix(yaw, 0, go), flip, s);
       c.bend(Math.sin(Math.PI * over) * (hard ? 0.5 : 0.3));
-    }, () => { c.stop = null; put(c, to); c.bend(0); done?.(); if (hard) { sound("slam"); knock(1); } });
+    }, () => { arrive(c, to); if (hard && !catching) { sound("slam"); knock(1); } });
   }
 
   // ---- piles of chips on the cloth ----
@@ -746,6 +761,11 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     if (!L) { last = { view, you, draft }; return; }
     const first = !last || phase === null;
     const was = phase, lastRound = last?.view.round;
+    if (!first && (view.phase !== phase || view.round !== lastRound || view.dealer.length !== last.view.dealer.length)) {
+      const now = performance.now();
+      if (now - turnedAt < 90) catchUp(); // a table never takes two steps this fast by itself
+      turnedAt = now;
+    }
     last = { view, you, draft };
     phase = view.phase;
     if (first) instant = true;
@@ -779,7 +799,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       hole.id = shown;
       hole.top.material.map = face(shown);
       const to = want.find((x) => x.key === shown).to;
-      if (instant || calm.matches) moveCard(hole, to, { ms: 600, done: () => { landed.add(shown); onChange(); } });
+      if (instant || calm.matches) { hole.due = () => { landed.add(shown); onChange(); }; moveCard(hole, to, { ms: 600 }); }
       else { turnHole(hole, to, () => { landed.add(shown); sound("flip"); onChange(); }); soon(120, () => sound("swish")); }
     }
 
@@ -797,7 +817,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       cards.set(key, made);
       made.g.visible = false;
       const wait = fresh ? n++ * 230 : n++ * 260;
-      soon(wait, () => { made.g.visible = true; sound("deal"); });
+      soon(wait, () => { if (!made.g.visible) { made.g.visible = true; sound("deal"); } });
       if (hand === "dealer" && i > 1 && id && !instant && !calm.matches) {
         // The dealer's own draws: a hold before the turn, longer when the hand could still go over.
         const before = points(view.dealer.slice(0, i)), after = points(view.dealer.slice(0, i + 1));
