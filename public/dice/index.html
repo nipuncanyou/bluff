@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Liar's Dice</title>
+<meta name="description" content="Play Liar's Dice with friends. Open a link, type a name, sit down.">
+<meta property="og:title" content="Come play Liar's Dice">
+<meta property="og:description" content="Five dice each, one cup, and somebody is lying. Tap to take a seat. No sign-up.">
+<meta name="theme-color" content="#0B0908">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/archivo-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/dice/style.css">
+</head>
+<body>
+<canvas id="table" aria-hidden="true" hidden></canvas>
+<div id="flat" aria-hidden="true" hidden></div>
+<svg class="sprite" aria-hidden="true" width="0" height="0">
+  <symbol id="d1" viewBox="0 0 60 60"><path fill="var(--die)" d="M0 0h60v60H0z"/><circle fill="var(--pip)" cx="30" cy="30" r="10"/></symbol>
+  <symbol id="d2" viewBox="0 0 60 60"><path fill="var(--die)" d="M0 0h60v60H0z"/><g fill="var(--pip)"><circle cx="16" cy="16" r="6.500"/><circle cx="44" cy="44" r="6.500"/></g></symbol>
+  <symbol id="d3" viewBox="0 0 60 60"><path fill="var(--die)" d="M0 0h60v60H0z"/><g fill="var(--pip)"><circle cx="15" cy="15" r="6.500"/><circle cx="30" cy="30" r="6.500"/><circle cx="45" cy="45" r="6.500"/></g></symbol>
+  <symbol id="d4" viewBox="0 0 60 60"><path fill="var(--die)" d="M0 0h60v60H0z"/><g fill="var(--pip)"><circle cx="16" cy="16" r="6.500"/><circle cx="44" cy="16" r="6.500"/><circle cx="16" cy="44" r="6.500"/><circle cx="44" cy="44" r="6.500"/></g></symbol>
+  <symbol id="d5" viewBox="0 0 60 60"><path fill="var(--die)" d="M0 0h60v60H0z"/><g fill="var(--pip)"><circle cx="15" cy="15" r="6.500"/><circle cx="45" cy="15" r="6.500"/><circle cx="30" cy="30" r="6.500"/><circle cx="15" cy="45" r="6.500"/><circle cx="45" cy="45" r="6.500"/></g></symbol>
+  <symbol id="d6" viewBox="0 0 60 60"><path fill="var(--die)" d="M0 0h60v60H0z"/><g fill="var(--pip)"><circle cx="16" cy="13" r="6.500"/><circle cx="16" cy="30" r="6.500"/><circle cx="16" cy="47" r="6.500"/><circle cx="44" cy="13" r="6.500"/><circle cx="44" cy="30" r="6.500"/><circle cx="44" cy="47" r="6.500"/></g></symbol>
+</svg>
+<div id="app"></div>
+<div id="live" class="sr" aria-live="polite" role="status"></div>
+<noscript>Liar's Dice needs JavaScript to run.</noscript>
+<script type="module" src="/dice/app.js"></script>
+</body>
+</html>
