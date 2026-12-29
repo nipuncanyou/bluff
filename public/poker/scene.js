@@ -6,11 +6,14 @@
 //
 // For the page:
 //   resize(w, h, top, bottom)  all optional; top and bottom are the pixels the bars take
-//   where(id)      -> {x, y, edge, cards}  middle of a name label; edge is "left", "right", "top" or "bottom", the
-//                     side of the screen it sits by; cards is the box {x, y, w, h} (left, top) of that player's cards
-//   whereBet(id), wherePot(i) -> {x, y}    middle of the amount under those chips
-//   whereBoard(), whereCards(id) -> {x, y, w, h}   middle and size of the board, or of one hand
+//   where(id)      -> {x, y, w, h, edge, cards}  middle and size of the place kept free for a player's plate, which
+//                     covers no card, chip or neighbour; edge is "left", "right", "top" or "bottom", the side of the
+//                     screen it sits by; cards is the box {x, y, w, h} (left, top) of that player's cards, against the plate
+//   wherePlate(id) -> the same without the cards. Chips and folded cards go under the plate: it must be drawn over the table
+//   whereBet(id)   -> {x, y}  middle of the number beside or under a bet
+//   whereTotal()   -> {x, y}  middle of the one number for everything in the middle; wherePot(i) for a single pot
 //                     null while no chips lie there yet, so that no amount is named before it is there
+//   whereBoard(), whereCards(id) -> {x, y, w, h}   middle and size of the board, or of one hand
 //   landed(card)   -> that card is lying face up, or all is at rest. landed() with nothing: every card has come to rest
 //   finish()       puts everything where it belongs at once      dispose()  takes the table down
 import * as T from "../blackjack/three.js";
@@ -32,7 +35,7 @@ const shove = (t) => (t < 0.3 ? t * t / 0.3 : 1 - (1 - t) ** 2 / 0.7);
 export const TIMES = {
   deal: { gap: 170, pitch: 430, look: 110, turn: 560, lift: 0.3 },
   bet: { push: 560, raked: 520, returned: 620 },
-  allIn: { push: 720, plateWait: 780, plate: 520 },
+  allIn: { push: 720 },
   fold: { turn: 300, slide: 620 },
   flop: { after: 180, slide: 360, wait: 20, tense: 300, turn: 360, spread: 440 },
   turn: { slide: 370, beat: 140, turn: 420, tense: 420, tenseTurn: 640 },
@@ -806,7 +809,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   };
   const buttonAt = (view) => view.players.find((p) => p.id === view.button)?.spot ?? view.buttonSpot ?? -1;
   const known = (p) => !!p.cards?.[0];
-  /** Which cards lie at a player's seat. Folded hands are in the muck, unless their owner turned them up. */
+  /** Which cards lie at a player's seat. Folded hands are gone, unless their owner turned them up. */
   const holds = (p) => !!p.cards && (p.state !== "folded" || (p.shown && known(p)));
 
   /** Every card the view puts on the table: name, face if it may be seen, and place. */
