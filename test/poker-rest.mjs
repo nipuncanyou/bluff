@@ -58,7 +58,7 @@ function lab() {
         const w = window.scene.where(q.id); if (!w) continue;
         now3.set(q.id, w); const o = tags.get(q.id);
         if (o && !leap && !fresh && Math.hypot(w.x - o.x, w.y - o.y) > 14 + dt * 1100) say(`name ${q.id} jumps ${Math.hypot(w.x - o.x, w.y - o.y).toFixed(0)} px`);
-        if (q.bet && window.scene.whereBet(q.id) && !p.chips.some((c) => c.pile === "bet:" + q.id && c.y > 0 && (!c.on || c.ends - now < 700))) say(`the bet of ${q.id} is named before it is there`);
+        if (q.bet && window.scene.whereBet(q.id) && !p.chips.some((c) => c.pile === "bet:" + q.id && c.y > 0 && c.lands - now < 700)) say(`the bet of ${q.id} is named before it is there`);
       }
       tags = now3; fresh = false;
     }

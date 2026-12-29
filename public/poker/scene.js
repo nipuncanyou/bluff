@@ -1294,7 +1294,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   /** Every piece there is, also those on their way out, each with its own number. For the tests. */
   let count = 0;
   function pieces() {
-    const all = new Set(), name = (o) => (o.n ??= ++count), way = (o) => ({ n: name(o), x: o.x, y: o.y, z: o.z, s: o.s, legs: o.legs.length, on: !!o.legs[0]?.on, off: o.legs[0]?.rail ? 1 : 0, ends: endOf(o) });
+    const all = new Set(), name = (o) => (o.n ??= ++count), way = (o) => ({ n: name(o), x: o.x, y: o.y, z: o.z, s: o.s, legs: o.legs.length, lands: o.legs[0]?.on ? o.legs[0].at + o.legs[0].ms : 0, off: o.legs[0]?.rail ? 1 : 0, ends: endOf(o) });
     const pileOf = new Map(); for (const st of stacks.values()) for (const c of st.list) { all.add(c); pileOf.set(c, st.key); }
     for (const o of moving) if (o.v) all.add(o);
     const chips = [...all].map((c) => ({ ...way(c), v: c.v, foot: c.foot >= 0, pile: pileOf.get(c) ?? null })), key = new Map([...cards].map(([k, c]) => [c, k])), held = new Set(cards.values());
