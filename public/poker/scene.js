@@ -257,7 +257,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     }
   }
   /** Nothing drops faster than a hand sets it down, or is snatched up. */
-  function fall(g, now, was, y) { const ms = now > g.seen ? now - g.seen : 999; g.seen = now; return Math.max(was - ms * 0.013, Math.min(was + ms * 0.025, y)); }
+  function fall(g, now, was, y) { const ms = now > g.seen ? now - g.seen : 999; g.seen = now; return Math.max(was - ms * 0.013, Math.min(was + ms * 0.014, y)); }
   /** Where it is on its path now. Returns false once there is no path left. Makes nothing. */
   function step(o, now) {
     if (o.legs.length) {
@@ -606,10 +606,11 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   let last = null, seats = new Map();
 
   // Chairs are given out between hands. Whoever leaves during one leaves an empty chair; whoever comes gets one at the next deal.
+  // Somebody with cards but no chair means another game altogether.
   let chairs = { hand: null, you: null, list: [] };
   function seatsOf(view, you) {
     const here = (list) => list.some((p) => p.id === you);
-    if (chairs.hand !== view.hand || chairs.you !== you || view.phase === "wait" || (here(view.players) && !here(chairs.list))) chairs = { hand: view.hand, you, list: view.players.map(({ id, spot }) => ({ id, spot })).sort((a, b) => a.spot - b.spot) };
+    if (chairs.hand !== view.hand || chairs.you !== you || view.phase === "wait" || (here(view.players) && !here(chairs.list)) || view.players.some((p) => p.cards && !chairs.list.some((q) => q.id === p.id))) chairs = { hand: view.hand, you, list: view.players.map(({ id, spot }) => ({ id, spot })).sort((a, b) => a.spot - b.spot) };
     const all = chairs.list, i = all.findIndex((p) => p.id === you), map = new Map();
     if (i >= 0) map.set(you, L.me);
     const rest = i >= 0 ? [...all.slice(i + 1), ...all.slice(0, i)] : all;
@@ -721,14 +722,15 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     const was = still; still = true; arrange(st); still = was;
   }
   /** A player changes the chips of a stack: the old ones go over the rail, the others come back. */
-  function exchange(st) {
+  function exchange(st, lies = st.at) { // where the old ones lie: its owner may be about to move along
     const seat = seats.get(st.key.slice(6)), n = sum(st.list), list = [];
-    if (!seat || still) return recolour(st);
-    leaveTable(st.list, st.at, time());
+    if (!seat) return; // its owner is leaving
+    if (still) return recolour(st);
+    leaveTable(st.list, lies, time());
     st.list = [];
     const from = outside(st.at), least = 13;
     mint(rich(n, least), from.x, -1.6, from.z, st.s, list);
-    carry(list, st, { at: time() + 260, ms: 760, ease: soft, rail: -1 });
+    carry(list, st, { at: Math.max(time() + 260, lies === st.at ? 0 : shift + 160), ms: 760, ease: soft, rail: -1 });
   }
   /** When a player's cards have come to rest: chips wait for that before they are taken away. */
   function cleared(id) { let end = time(); for (const k of [0, 1]) { const c = cards.get(`p:${id}:${k}`); if (c) end = Math.max(end, endOf(c)); } return end; }
@@ -744,7 +746,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     const p = L.pot, w = p.wide;
     if (n <= 1) return [{ x: p.x, z: p.z, s: p.s }];
     const slim = L.kind === "tall", low = slim || L.kind === "squat", strip = L.kind === "strip"; // on a phone they are small, and their second row stands behind the first
-    const s = p.s * (n === 2 ? (slim ? 0.74 : 0.84) : n === 3 ? (low ? 0.51 : 0.72) : low ? 0.43 : 0.52), gap = n === 2 ? w * (slim ? 1.34 : 1.5) : n === 3 ? w * (low ? 0.94 : 1.36) : Math.min(w, w * (low ? 3.07 : 4.2) / n);
+    const full = p.s * (n === 2 ? (slim ? 0.74 : 0.84) : n === 3 ? (low ? 0.51 : 0.72) : low ? 0.43 : 0.52), gap = n === 2 ? w * (slim ? 1.34 : 1.5) : n === 3 ? w * (low ? 0.94 : 1.36) : Math.min(w, w * (low ? 3.07 : 4.2) / n), s = n > 3 ? Math.min(full, gap / 1.6) : full; // however many there are, they never stand in each other
     return Array.from({ length: n }, (_, i) => ({ x: strip ? p.x - 0.26 + i * gap : p.x + (i - (n - 1) / 2) * gap, z: p.z, s, tight: true, up: low ? -1 : 1 }));
   };
   const buttonAt = (view) => view.players.find((p) => p.id === view.button)?.spot ?? view.buttonSpot ?? -1;
@@ -824,9 +826,9 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     moved.clear();
     if (!jump) for (const [id, seat] of seats) if (sat.has(id) && sat.get(id) !== seat) moved.add(id);
     if (moved.size) {
-      shift = time() + (cards.size ? TIMES.next.flip + TIMES.next.gather + TIMES.next.far * 3 : 0);
+      shift = time() + (cards.size ? TIMES.next.flip + TIMES.next.gather + TIMES.next.far * 5 : 0);
       // Chips still on their way come first, then the gathering, then the chairs. What waits to be paid is sent off now.
-      for (const o of moving) { const g = o.legs[0]; if (g) shift = Math.max(shift, endOf(o) - (o.v && !g.on ? Math.max(0, g.at - time()) : 0) + (o.v && cards.size ? 750 : 0)); }
+      for (const o of moving) { const g = o.legs[0]; if (g) shift = Math.max(shift, endOf(o) - (o.v && !g.on ? Math.max(0, g.at - time()) : 0) + (o.v && cards.size ? 900 : 0)); }
       glideEnd = shift + TIMES.next.along + 160;
       for (const id of moved) gliding.set(id, sat.get(id));
     }
@@ -857,6 +859,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   }
   function moveChips(view, prev, now, fresh, jump, payday) {
     const want = new Map(), pots = view.pots.map((p) => p.amount), spots = potSpots(pots.length), before = new Map(prev?.players.map((p) => [p.id, p]));
+    const lay = new Map([...stacks.values()].map((st) => [st, st.at]));
     for (const p of view.players) {
       const seat = seats.get(p.id);
       if (!seat) continue;
@@ -873,7 +876,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       const own = [...stacks.values()].filter((st) => st.kind === "stack" && st.list.length && !st.list.some((c) => c.legs.length)).sort((a, b) => b.list.length - a.list.length);
       let all = 0;
       for (const st of own) all += st.list.length;
-      for (const st of own) if (st.list.length < 8 || st.list.length > 34 || (all > MOST && st.list.length > 14)) { all -= st.list.length; exchange(st); all += st.list.length; }
+      for (const st of own) if (st.list.length < 8 || st.list.length > 34 || (all > MOST && st.list.length > 14)) { all -= st.list.length; exchange(st, lay.get(st) && Math.hypot(lay.get(st).x - st.at.x, lay.get(st).z - st.at.z) > 0.01 ? lay.get(st) : st.at); all += st.list.length; }
     }
     // What was still waiting to be paid when the next hand began goes now.
     const cleaned = fresh || (prev && view.board.length < prev.board.length);
@@ -946,6 +949,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     }
     for (const [st] of want) { arrange(st); if (!st.list.length) stacks.delete(st.key); }
     if (view.phase !== "pay" && !fresh) for (const o of moving) if (o.v) settled = Math.max(settled, Math.min(now + LAG, endOf(o)));
+    if (view.phase !== "pay" && !fresh) settled = Math.max(settled, muck - 150);
     return settled;
   }
 
@@ -1090,7 +1094,10 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
           go(c, { x: L.deck.x, y: floor + height + high * 0.013, z: L.deck.z, r: 0.06, flip: FACE_DOWN, tip: 0, s: L.deck.s, dim: 0 }, { at: start, ms, lift: 0.02, rise: height + high * 0.013, team, ease: soft, snd: i ? null : "swish", done: back1 });
         });
       });
+      const late = shift ? first + flip + ms - shift - 100 : 0; // the chairs move once the pack is whole
+      if (late > 0) { for (const o of moving) if (o.v) for (const g of o.legs) if (g.at >= shift) g.at += late; shift += late; glideEnd += late; }
     }
+    if (fresh) for (const c of moving) if (c.g && c.out) t0 = Math.max(t0, endOf(c) + TIMES.next.deal - TIMES.next.gather); // some may be on their way since the last hand
     if (shift) t0 = Math.max(t0, shift + 700);
     // The blinds are posted once the last hand is out of the way.
     if (fresh) for (const st of stacks.values()) if (st.kind === "bet") for (const c of st.list) if (c.legs.length && !c.legs[0].on) { const g = c.legs[c.legs.length - 1], d = t0 - TIMES.next.posted - g.at; if (d > 0) g.at += d; else t0 -= d; }
@@ -1103,7 +1110,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       cards.delete(k);
       if (i % 2 === 0) { // both cards of a hand go together, once both have arrived
         team = [];
-        begin = Math.max(now, i ? begin + 240 : 0, Math.min(now + LAG, lastFold - TIMES.fold.slide + 240), Math.min(betBy, now + LAG), endOf(c), loose[i + 1] ? endOf(loose[i + 1][1]) : 0);
+        begin = Math.max(now, i ? begin + 300 : 0, Math.min(now + LAG, lastFold - TIMES.fold.slide + 300), Math.min(betBy, now + LAG), endOf(c), loose[i + 1] ? endOf(loose[i + 1][1]) : 0);
         if (begin > now + LAG + 1) { begin = now; c.legs.length = 0; if (loose[i + 1]) loose[i + 1][1].legs.length = 0; }
       }
       if (i % 2 === 0) whole = spare.length > 1; // a hand is never torn apart

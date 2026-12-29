@@ -10,7 +10,7 @@ import { setup, watch, SHOTS } from "./ui-kit.mjs";
 import * as P from "../src/poker.js";
 import { rank } from "../src/poker-hands.js";
 
-const SIZES = { laptop: [1440, 900, 1, 48, 174], phone: [375, 812, 2, 72, 176], small: [320, 568, 2, 62, 148], wide: [812, 375, 2, 48, 4, 536] };
+const SIZES = { laptop: [1440, 900, 1, 48, 174], desk: [1280, 800, 1, 48, 174], phone: [375, 812, 2, 72, 176], small: [320, 568, 2, 62, 148], wide: [812, 375, 2, 48, 4, 536] };
 const OUT = path.join(SHOTS, "poker"), RAW = path.join(OUT, "raw");
 mkdirSync(RAW, { recursive: true });
 const NAMES = ["Nia", "Riya", "Dev", "Ananya", "Kabir", "Maximilian O", "Zoya", "Tara"];
@@ -45,6 +45,7 @@ async function table(k, name, { labels = true, clock = true } = {}) {
       const say = (n) => n.toLocaleString("en-IN");
       for (const p of v.players) { const at = scene.where(p.id); if (at) rows.push(["tag", at, `${names[+p.id.slice(1)]}<i>${p.state === "allin" ? "All in" : say(p.chips)}</i>`]); if (p.bet) rows.push(["", scene.whereBet(p.id), say(p.bet)]); }
       v.pots.forEach((p, i) => rows.push(["", scene.wherePot(i), say(p.amount)]));
+      for (let i = rows.length; i--;) if (!rows[i][1]) rows.splice(i, 1); // not to be named yet
       while (root.children.length < rows.length) root.append(document.createElement("b"));
       [...root.children].forEach((el, i) => { const r = rows[i]; el.hidden = !r; if (!r) return; el.className = r[0]; if (el.innerHTML !== r[2]) el.innerHTML = r[2]; const a = el.offsetWidth, x = Math.max(a / 2 + 2, Math.min(w - a / 2 - 2, r[1].x)); el.style.transform = `translate(${x - a / 2}px,${r[1].y - el.offsetHeight / 2}px)`; });
     };
@@ -149,6 +150,27 @@ async function contact(k, name, sheets, wide) {
   await sheet.context().close();
 }
 
+/** What went wrong once: someone leaves in the middle of a hand, messages are held up and come all at once, chips are bought while the pot is paid. */
+async function faults(k, name) {
+  const T = await table(k, name), sheets = [];
+  const shoot = async (part, frames, step) => { const shots = []; for (let i = 0; i < frames; i++) { await T.run(step); const f = `${name}-${part}-${i}.jpg`; await T.page.screenshot({ path: path.join(RAW, f), type: "jpeg", quality: 86 }); shots.push([f, (i + 1) * step]); } sheets.push([part, shots]); };
+  const G = game(6, { deck: dealt(6, 0, { 0: ["AS", "AH"], 3: ["QD", "QC"] }, ["KS", "7H", "2D", "9S", "3D"]) }), see = () => T.show(G.view());
+  G.tick(); G.tick(); await see(); await T.run(4000); G.tick(); await see();
+  G.act("raise", 60); await see(); await T.run(900); G.act("call"); await see(); await T.run(200);
+  P.removePlayer(G.t, "p5", G.ctx()); await see(); await shoot("leave", 12, 100);
+  while (G.t.phase === "bet") { G.act("call"); await see(); await T.run(120); }
+  await shoot("leave-street", 12, 130);
+  // Everything from the flop to the end of the hand in one breath.
+  const held = []; while (G.t.phase !== "pay") { if (G.t.phase === "bet") G.act(P.choices(G.t, G.t.turn.id).check ? "check" : "call"); else G.tick(); held.push(G.view()); }
+  for (const v of held) await T.show(v);
+  await shoot("flood", 12, 200);
+  P.rebuy(G.t, "p0", 500); await see(); await shoot("rebuy", 12, 130);
+  G.tick(); await see(); await shoot("after-leave", 24, 130);
+  await contact(k, name, sheets, T.w > T.h);
+  console.log("faults", name, held.length, "held up,", [...new Set(T.bad)].join(" | ") || "clean");
+  await T.close();
+}
+
 // ---- stills: does everything have room? ----
 async function still(k, onlySize) {
   for (const name of Object.keys(SIZES)) {
@@ -211,7 +233,8 @@ function compare([v, you]) {
   if (a.moving) bad.push(`${a.moving} still moving`);
   // Chips: every chip belongs to the nearest pile place, and every pile adds up.
   const piles = [];
-  for (const p of v.players) { const s = a.seats[p.id]; if (!s) { bad.push("no seat for " + p.id); continue; } const k = s === a.plan.me || (s.cards.x === a.plan.me.cards.x && s.cards.z === a.plan.me.cards.z) ? a.plan.mine : a.plan.other; piles.push({ n: "stack " + p.id, at: s.stack, want: p.chips, got: 0, s: k }, { n: "bet " + p.id, at: s.bet, want: p.bet, got: 0, s: k }); }
+  for (const p of v.players) { const s = a.seats[p.id]; if (!s) { if (p.cards || p.bet) bad.push("no seat for " + p.id); continue; } // whoever sits down during a hand gets a chair at the next deal
+    const k = s === a.plan.me || (s.cards.x === a.plan.me.cards.x && s.cards.z === a.plan.me.cards.z) ? a.plan.mine : a.plan.other; piles.push({ n: "stack " + p.id, at: s.stack, want: p.chips, got: 0, s: k }, { n: "bet " + p.id, at: s.bet, want: p.bet, got: 0, s: k }); }
   v.pots.forEach((p, i) => piles.push({ n: "pot " + i, at: a.pots[i], want: p.amount, got: 0, s: a.pots[i].s }));
   for (const c of a.chips) { const fits = piles.filter((q) => Math.abs(q.s - c.s) < 0.001); const q = fits.sort((x, y) => Math.hypot(c.x - x.at.x, c.z - x.at.z) - Math.hypot(c.x - y.at.x, c.z - y.at.z))[0]; if (!q || !near(c, q.at, 1.6)) bad.push(`stray chip ${c.v} at ${c.x.toFixed(2)},${c.z.toFixed(2)}`); else q.got += c.v; }
   // Piles that stand close together are counted together: only the sum is certain from the outside.
@@ -225,7 +248,7 @@ function compare([v, you]) {
   v.board.forEach((id, i) => { const c = take((c) => c.id === id && c.up && c.printed && near(c, { x: a.plan.board.x + (i - 2) * a.plan.board.gap, z: a.plan.board.z }, 0.2)); if (!c) bad.push("board " + id + " missing"); });
   let muck = v.board.length ? v.board.length - 2 : 0;
   for (const p of v.players) {
-    const s = a.seats[p.id], known = !!p.cards?.[0], here = p.cards && (p.state !== "folded" || (p.shown && known));
+    const s = a.seats[p.id]; if (!s) continue; const known = !!p.cards?.[0], here = p.cards && (p.state !== "folded" || (p.shown && known));
     if (!here) { if (p.state === "folded" || p.state === "in" || p.state === "allin") muck += 2; continue; }
     for (const id of p.cards) if (!take((c) => (known ? c.id === id && c.up && c.printed : !c.up && !c.printed) && near(c, known ? s.shown : s.cards, 0.75))) bad.push(`${p.id} ${id} missing`);
   }
@@ -313,6 +336,7 @@ const [mode = "film", a, b] = process.argv.slice(2), k = await setup();
 let wrong = 0;
 try {
   if (mode === "film") await film(k, a ?? "laptop", b);
+  if (mode === "faults") await faults(k, a ?? "desk");
   if (mode === "still") await still(k, a);
   if (mode === "check") wrong = await check(k, Number(a ?? 40), Number(b ?? 1));
   if (mode === "perf") await perf(k);

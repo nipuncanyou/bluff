@@ -51,6 +51,9 @@ export const SCENES = {
   raise6: [[facing(6)], async (p) => { await lay(p); await p.click(".size >> nth=1"); }],
   allin2: [[facing(2)], async (p) => { await lay(p); await p.click(".size >> nth=2"); await p.waitForTimeout(100); await p.click("#goraise"); }],
   side4: [[side(4)]], side8: [[side(8)]],
+  pots5: [[(() => { const r = side(8), ids = r.game.players.map((p) => p.id); r.game.pots = [5600, 150, 40, 90, 1980].map((amount, i) => ({ amount, ids: ids.slice(0, 7 - i) })); return r; })()]],
+  won3: [[pay(6, "p1", [0, 1, 2, 3], { canShow: true, results: [["p2", 1205, 2], ["p1", 12600, 1], ["p3", 1480, 3]].map(([id, amount, k], pot) => ({ pot, amount, winners: [{ id, amount, name: NAMED[k], best: ["9S", "9C", "KD", "QH", "8C"] }] })) })]],
+  notice: [[side(4), { t: "error", message: "That hand hit a problem and was called off. Every bet went back." }]],
   pots: [[side(4)], async (p) => { await p.click(".btn.pot >> nth=0"); }],
   show8: [[room(8, down(8), shown(8, [0, 2, 4, 6, 7]))]],
   won6: [[pay(6, "p0", [0, 2, 4])]], won2: [[pay(2, "p1", [0, 1])]],
@@ -82,7 +85,7 @@ if (process.argv[1]?.endsWith("poker-look.mjs")) {
     await page.waitForFunction(() => window.__scene, null, { timeout: 30000 });
     const rest = () => page.waitForFunction(() => { const s = window.__scene; return s && (typeof s.idle === "function" ? s.idle() : s.idle !== false); }, null, { timeout: 20000 });
     await page.waitForTimeout(500); await rest();
-    for (const r of states.slice(1)) { sock.send(JSON.stringify({ t: "state", now: Date.now(), room: r })); await page.waitForTimeout(300); await rest(); }
+    for (const r of states.slice(1)) { sock.send(JSON.stringify(r.t ? r : { t: "state", now: Date.now(), room: r })); await page.waitForTimeout(300); await rest(); }
     await then?.(page); await page.waitForTimeout(350);
     const path = `test/shots/poker-${tag}-${name}-${width}.png`;
     await page.screenshot({ path }); made.push([name, width, height, path]);
