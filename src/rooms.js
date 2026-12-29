@@ -602,7 +602,7 @@ export class Room {
       }
       case "react": {
         if (!me) return "Sit down first.";
-        if (!Number.isInteger(msg.k) || msg.k < 0 || msg.k >= REACTIONS) return "That message is not valid.";
+        if (!Number.isInteger(msg.k) || msg.k < 0 || msg.k >= (this.reactions ?? REACTIONS)) return "That message is not valid.";
         this.sendAll({ t: "react", id: me.id, k: msg.k });
         return;
       }

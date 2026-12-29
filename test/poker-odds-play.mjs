@@ -8,7 +8,7 @@ const open = async (name, width, height) => {
   await p.goto(`${base}/p/${id}`); await p.waitForFunction(() => window.__scene, null, { timeout: 60000 }); await p.fill("#name", name); await p.click(".sit .go"); await p.waitForSelector(".head"); return p;
 };
 const a = await open("Nia", 1280, 800), b = await open("Dev", 390, 844);
-const read = (p) => p.evaluate(() => { const own = document.querySelector(".handname strong")?.textContent, other = document.querySelector(".tag i:is(.line-odds, .line-ahead)")?.textContent; return own && other ? [own, other] : null; });
+const read = (p) => p.evaluate(() => { const own = document.querySelector(".handname strong span")?.textContent, other = document.querySelector(".tag .line-odds span")?.textContent; return own && other ? [own, other] : null; });
 let shots = 0, over = false;
 while (Date.now() - t0 < 100000 && !over) {
   for (const p of [a, b]) {

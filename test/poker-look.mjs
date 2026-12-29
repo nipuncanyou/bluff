@@ -31,6 +31,9 @@ const NAMED = ["Three of a kind, Kings", "Flush, Ace high", "Pair of 9s", "Two p
 const shown = (n, live) => (i) => (live.includes(i) ? { cards: HOLE[i], shown: true, handName: NAMED[i] } : { state: "folded", cards: null, last: "fold", handName: null });
 const BEST = ["KS", "KH", "KD", "QH", "8C"];
 const pay = (n, winner, live, more = {}) => room(n, { ...down(n), phase: "pay", pots: [], results: [{ pot: 0, amount: 1860, winners: [{ id: winner, amount: 1860, name: NAMED[Number(winner[1])], best: winner === "p0" ? BEST : ["9S", "9C", "KD", "QH", "8C"] }] }], ...more }, shown(n, live));
+/** Everybody all in with one card to come. `low`: who is far behind, so that they win and the other has a bad beat. */
+const ALLIN = (ahead = "p0") => room(3, { phase: "street", street: "turn", board: ahead === "p0" ? BOARD.slice(0, 4) : ["2H", "8H", "3H", "QH"], turn: null, deadline: null, pots: [{ amount: 1840, ids: ["p0", "p1"] }] }, (i) => (i < 2 ? { cards: HOLE[i], shown: true, handName: NAMED[i], state: "allin", chips: 0 } : { state: "folded", cards: null, last: "fold" }));
+const side72 = (n, kind, id, more = {}) => { const others = NAMES.slice(0, n).map((_, i) => "p" + i).filter((x) => x !== id); return pay(n, kind === "seven" ? id : "p1", [0, 1], { deadline: Date.now() + 5300, bonus: [{ kind, id, pays: others.map((o) => (kind === "seven" ? { from: o, to: id, amount: 20 } : { from: id, to: o, amount: 50 })) }], ...more }); };
 const slide = async (page) => { if (await page.locator("#other").count()) await page.click("#other"); await page.waitForTimeout(100); };
 /** The same table a moment later: somebody has just moved. */
 const later = (r, id, move) => { const g = r.game, p = g.players.find((x) => x.id === id); g.actionSeq++; g.lastAct = { id, move, amount: 0, allIn: false }; p.last = move; return r; };
@@ -53,6 +56,11 @@ export const SCENES = {
   chance3: [[room(3, { phase: "street", street: "turn", board: BOARD.slice(0, 4), turn: null, deadline: null, pots: [{ amount: 1840, ids: ["p0", "p1"] }] }, (i) => (i < 2 ? { cards: HOLE[i], shown: true, handName: NAMED[i], state: "allin", chips: 0 } : { state: "folded", cards: null, last: "fold" }))]],
   chance8: [[room(8, { phase: "street", street: "preflop", board: [], turn: null, deadline: null, pots: [{ amount: 8000, ids: NAMES.map((_, i) => "p" + i) }] }, (i) => ({ cards: HOLE[i], shown: true, handName: i ? "Ace high" : "Pair of Kings", state: "allin", chips: 0 }))]],
   chancesplit: [[room(4, { phase: "street", street: "preflop", board: [], turn: null, deadline: null, pots: [{ amount: 4000, ids: ["p0", "p1"] }] }, (i) => (i < 2 ? { cards: [["AS", "KD"], ["AH", "KC"]][i], shown: true, handName: "Ace high", state: "allin", chips: 0 } : { state: "folded", cards: null, last: "fold" }))]],
+  xbeat3: [[ALLIN(), pay(3, "p1", [0, 1])]], xbeatwin: [[ALLIN("p1"), pay(3, "p0", [0, 1])]],
+  xseven6: [[side72(6, "seven", "p1", { nit: { need: 3, each: 50, wins: { p0: 1, p1: 3, p2: 0, p3: 2, p4: 0, p5: 1 } } })]], xnit6: [[side72(6, "nit", "p2")]], xnitme: [[side72(3, "nit", "p0")]],
+  xpips8: [[(() => { const r = facing(8); r.game.nit = { need: 3, each: 50, wins: Object.fromEntries(r.game.players.map((p, i) => [p.id, i % 4])) }; return r; })()]],
+  xbomb6: [[room(6, { phase: "deal", street: "preflop", bomb: true, blinds: {}, board: [], pots: [], turn: null, toCall: 20 }, () => ({ bet: 20, total: 20, handName: null }))]],
+  xsetup: [[facing(6)], async (p) => { await p.click("#menu"); await p.click("text=Table settings"); await p.evaluate(() => { const m = document.querySelector(".menu"); m.scrollTop = m.scrollHeight; }); }],
   runout: [[room(3, { phase: "showdown", street: "turn", board: BOARD.slice(0, 4), turn: null, deadline: null, pots: [{ amount: 1840, ids: ["p0", "p1"] }], returned: { id: "p2", amount: 320 } }, (i) => (i < 2 ? { cards: HOLE[i], shown: true, handName: NAMED[i], state: i ? "allin" : "in" } : { state: "folded", cards: null, last: "fold" }))]],
   back6: [[pay(6, "p1", [0, 1], { returned: { id: "p5", amount: 320 } })]],
   pre2: [[pre(2)]], pre8: [[pre(8)]],
@@ -107,7 +115,7 @@ if (process.argv[1]?.endsWith("poker-look.mjs")) {
     const rest = () => page.waitForFunction(() => { const s = window.__scene; return s && (typeof s.idle === "function" ? s.idle() : s.idle !== false); }, null, { timeout: 90000 });
     await page.waitForTimeout(500); await rest();
     for (const r of states.slice(1)) { sock.send(JSON.stringify(r.t ? r : { t: "state", now: Date.now(), room: r })); await page.waitForTimeout(300); await rest(); }
-    await then?.(page); await page.waitForTimeout(350);
+    await then?.(page); await page.waitForTimeout(name.startsWith("xbeat") || name.startsWith("chance") ? 1500 : 350);
     const path = `test/shots/poker-${tag}-${name}-${width}.png`;
     const plain = await page.evaluate(() => !!window.__scene.flat);
     await page.screenshot({ path, timeout: 120000 }); made.push([name, width, height, path]);
@@ -119,6 +127,7 @@ if (process.argv[1]?.endsWith("poker-look.mjs")) {
       if (!open) boxes.forEach(([n, a, e], i) => { boxes.slice(i + 1).forEach(([m, c]) => { if (hit(a, c)) out.push(`${n} x ${m}`); }); if (dock && hit(a, dock)) out.push(n + " x dock"); if (bar && hit(a, bar)) out.push(n + " x bar"); if (board && hit(a, board) && !e.matches(".lasthand") /* only while there are no shared cards: poker-play checks that */) out.push(n + " x board"); if (a.left < -1 || a.right > innerWidth + 1) out.push(n + " off"); });
       if (!open) for (const p of window.__scene ? document.querySelectorAll(".tag, .handname") : []) for (const id of [...document.querySelectorAll(".tag")].map((e) => e.dataset.at)) { const c = window.__scene.whereCards?.(id), r = p.getBoundingClientRect(); if (c && p.dataset.at !== id && hit(r, { left: c.x - c.w / 2 + 3, right: c.x + c.w / 2 - 3, top: c.y - c.h / 2 + 3, bottom: c.y + c.h / 2 - 3 }) && document.querySelector(`.tag[data-at="${id}"]:not(.off)`)) out.push(`plate of ${p.dataset.at} on the cards of ${id}`); }
       for (const e of document.querySelectorAll(".btn, .early, .pick, .head strong, .result strong, .result span, .result small, .result b, .lasthand span, .lasthand small, .tell, .size, .opt > span, .opt b, .stake, .pot, .handname, .row1, .fit, .rules, .rules b, .moves .btn")) if (e.clientWidth && (e.scrollWidth > e.clientWidth + 1 || (!e.matches(".pot, .handname") && e.scrollHeight > e.clientHeight + 2))) out.push("cut " + e.className + ": " + e.textContent);
+      if (open) for (const e of open.querySelectorAll(".opt")) for (const kid of e.children) { const r = kid.getBoundingClientRect(), o = e.getBoundingClientRect(); if (r.top < o.top - 1 || r.bottom > o.bottom + 1) out.push("spills out of its row: " + kid.textContent); }
       if (open) for (const e of open.querySelectorAll("*")) { const r = e.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 1 || r.left < -1)) out.push("menu off " + e.className); }
       return [...new Set(out)];
     });

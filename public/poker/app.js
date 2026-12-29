@@ -9,8 +9,9 @@ import { percent } from "./odds.js";
 const $ = (id) => document.getElementById(id);
 const canvas = $("table"), flatRoot = $("flat"), app = $("app"), live = $("live");
 const roomId = /^\/p\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
-const WORDS = ["Liar", "Trust me", "No way", "Too easy", "Hurry up", "Ouch"];
-const OLD = { smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true };
+const WORDS = ["Liar", "Trust me", "No way", "Too easy", "Hurry up", "Ouch", "Bad beat", "So lucky", "Rigged"];
+const BEAT_WORDS = [6, 7, 8]; // said with one tap after a bad beat
+const OLD = { smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true, game: "holdem", twice: false, bomb: 0, seven: 0, nit: 0 };
 const UNIT = 5;
 const S = {
   room: null, you: null, conn: "", gone: null, barred: false, skew: 0, note: "", confirm: null, copied: false, creating: false,
@@ -257,40 +258,97 @@ function handName() {
   const g = game(), p = me(), text = p?.handName;
   if (!text || !p.cards?.[0] || !inHand(p)) return "";
   if (named.hand !== g.hand) named = { hand: g.hand, text: "" };
-  if (settled() && g.phase !== "deal") named.text = text;
+  if (settled() && g.phase !== "deal") named.text = p.handName2 && p.handName2 !== text ? `${handText(text, true)}, ${handText(p.handName2, true)}` : text;
   return named.text;
 }
 
 // ---- how often each open hand wins, once everybody is all in ----
-let counter = null, chance = { hand: 0, key: "", asked: "", list: new Map() };
+let counter = null, chance = { hand: 0, key: "", asked: "", list: new Map(), peak: new Map() };
 function count(job) {
-  const got = ({ key, list }) => { if (key !== chance.asked) return; chance.key = key; chance.list = new Map(job.ids.map((id, i) => [id, list[i]])); render(); };
-  const here = () => import("./odds.js").then((m) => got({ key: job.key, list: m.odds(job.hands, job.board) }));
+  const got = ({ key, list }) => { if (key !== chance.asked) return; chance.key = key; chance.list = new Map(job.ids.map((id, i) => [id, list[i]])); for (const [id, c] of chance.list) chance.peak.set(id, Math.max(chance.peak.get(id) ?? 0, c.win + c.tie / 2)); render(); };
+  const here = () => import("./odds.js").then((m) => got({ key: job.key, list: m.odds(job.hands, job.board, job) }));
   try {
     counter ??= new Worker("/poker/odds-worker.js", { type: "module" });
     counter.onmessage = ({ data }) => got(data);
     counter.onerror = () => { counter = { postMessage: here }; here(); }; // an old browser counts on the page
-    counter.postMessage({ key: job.key, hands: job.hands, board: job.board });
+    counter.postMessage({ key: job.key, hands: job.hands, board: job.board, omaha: job.omaha, board2: job.board2 });
   } catch { counter = { postMessage: here }; here(); }
 }
 /** Asked for again whenever another card lies open. Until the answer is there, the last one stands. */
 function noteChance() {
   const g = game();
-  if (!g || chance.hand !== g.hand) chance = { hand: g?.hand ?? 0, key: "", asked: "", list: new Map() };
+  if (!g || chance.hand !== g.hand) chance = { hand: g?.hand ?? 0, key: "", asked: "", list: new Map(), peak: new Map() };
   if (!g || g.phase === "pay" || g.phase === "wait") { chance.list = new Map(); chance.asked = ""; return; }
   const live = g.players.filter((p) => p.state === "in" || p.state === "allin");
   if (live.length < 2 || live.some((p) => !p.shown || !p.cards?.[0]) || !turned(live.flatMap((p) => p.cards))) return;
-  const up = g.board.filter((c) => turned([c])).length, board = g.board.slice(0, up < 3 ? 0 : up), key = [g.hand, ...live.map((p) => p.id + p.cards.join("")), ...board].join();
+  const up = g.board.filter((c) => turned([c])).length, board = g.board.slice(0, up < 3 ? 0 : up);
+  const up2 = g.board2?.filter((c) => turned([c])).length, board2 = g.board2 ? g.board2.slice(0, up2 < 3 ? 0 : up2) : null, key = [g.hand, ...live.map((p) => p.id + p.cards.join("")), ...board, "", ...board2 ?? []].join();
   if (key === chance.asked) return;
   chance.asked = key;
-  count({ key, ids: live.map((p) => p.id), hands: live.map((p) => p.cards), board });
+  count({ key, ids: live.map((p) => p.id), hands: live.map((p) => p.cards), board, omaha: g.settings.game === "omaha", board2 });
 }
-/** "68%", with the chance of a split beside it when that is worth knowing. */
+/** "68%", or "Split 96%" when sharing the pot is the likely end. */
 function chanceOf(id) {
   const c = chance.list.get(id);
   if (!c) return null;
   const top = Math.max(...[...chance.list.values()].map((x) => x.win));
-  return { text: c.tie >= 0.995 ? "Split" : percent(c.win) + (c.tie >= 0.05 ? `, split ${percent(c.tie)}` : ""), ahead: c.win === top && c.win > 0 };
+  return { text: chanceText(c), ahead: c.win === top && c.win > 0 };
+}
+const chanceText = ({ win, tie }) => (tie >= 0.995 ? "Split" : tie > win && tie >= 0.5 ? `Split ${percent(tie)}` : percent(win));
+/** A bar as long as the chance, with the number on it. Two layers of the same letters keep it readable where the bar ends. */
+const meter = (id, tag = "i", cls = "") => { const c = chanceOf(id); return h(tag, { key: "odds", class: `meter ${c.ahead ? "ahead " : ""}${cls}`, "data-odds": id }, h("span", null, c.text), h("span", { class: "over", "aria-hidden": "true" }, c.text)); };
+// The numbers roll and the bars slide to their new place, once for each card.
+const rolling = new Map(), ROLL = 1100, still = matchMedia("(prefers-reduced-motion: reduce)");
+let rollFrame = 0;
+function roll() {
+  cancelAnimationFrame(rollFrame); rollFrame = 0;
+  const t = performance.now(), mixed = (a, b, u) => a + (b - a) * u;
+  let busy = false;
+  for (const id of rolling.keys()) if (!chance.list.has(id)) rolling.delete(id);
+  for (const [id, c] of chance.list) {
+    let r = rolling.get(id);
+    if (!r) rolling.set(id, r = { from: { win: 0, tie: 0 }, to: c, at: t });
+    else if (r.to.win !== c.win || r.to.tie !== c.tie) { r.from = r.now; r.to = c; r.at = t; }
+    const u = still.matches ? 1 : Math.min(1, (t - r.at) / ROLL), e = 1 - (1 - u) ** 3;
+    r.now = u < 1 ? { win: mixed(r.from.win, c.win, e), tie: mixed(r.from.tie, c.tie, e) } : c;
+    if (u < 1) busy = true;
+    for (const el of document.querySelectorAll(`[data-odds="${CSS.escape(id)}"]`)) {
+      el.style.setProperty("--w", `${(1 - r.now.win - r.now.tie / 2) * 100}%`);
+      const text = u < 1 ? percent(r.now.win) : chanceText(c);
+      for (const span of el.children) if (span.textContent !== text) span.firstChild.data = text;
+    }
+  }
+  if (busy) rollFrame = requestAnimationFrame(roll);
+}
+/** Somebody was far ahead with everybody all in, and still lost: {id, was}. */
+function badBeat(g = game()) {
+  if (g.phase !== "pay" || !allOpen() || chance.hand !== g.hand) return null;
+  const won = new Set((g.results ?? []).flatMap((r) => r.winners.map((w) => w.id)));
+  const [id, was] = [...chance.peak].filter(([id, x]) => x >= 0.75 && !won.has(id) && player(id)).sort((a, b) => b[1] - a[1])[0] ?? [];
+  return id ? { id, was: percent(was) } : null;
+}
+
+// ---- the 7-2 game and the nit game, paid one after the other once the pots are out ----
+const SIDE = 4200, REST = 1300;
+let sideTimer = 0;
+/** Which of them is being paid right now, or -1. */
+function sideAt(g = game()) {
+  if (g.phase !== "pay" || !g.bonus || !g.deadline) return -1;
+  const left = g.deadline - REST - now(), i = g.bonus.length - Math.ceil(left / SIDE);
+  clearTimeout(sideTimer);
+  if (i < g.bonus.length - 1) sideTimer = setTimeout(render, left - (g.bonus.length - 1 - i) * SIDE + 20);
+  return Math.max(-1, Math.min(g.bonus.length - 1, i));
+}
+/** The table already knows the end of it; a plate counts only what has been pushed across so far. */
+function chipsOf(p) {
+  const g = game();
+  if (g.phase !== "pay" || !g.bonus) return p.chips;
+  return g.bonus.slice(sideAt(g) + 1).reduce((n, b) => n + b.pays.reduce((m, x) => m + (x.from === p.id ? x.amount : x.to === p.id ? -x.amount : 0), 0), p.chips);
+}
+function sideRow(b) {
+  const sum = b.pays.reduce((n, x) => n + x.amount, 0), mine = b.id === S.you, each = b.pays[0]?.amount ?? 0, even = b.pays.every((x) => x.amount === each);
+  if (b.kind === "seven") return { mine, who: mine ? "You won with 7-2" : `${nameOf(b.id)} won with 7-2`, sum: `+${money(sum)}`, with: even && b.pays.length > 1 ? `${money(each)} from everybody` : "Paid by the others", pot: null, side: true };
+  return { mine: !mine && b.pays.some((x) => x.to === S.you), who: mine ? "You are the nit" : `${nameOf(b.id)} is the nit`, sum: `-${money(sum)}`, with: !b.pays.length ? "No chips left to pay" : even && b.pays.length > 1 ? `${money(each)} to everybody` : "Paid to the others", pot: null, side: true };
 }
 
 const MOVES = { check: "Check", call: "Call", bet: "Bet", raise: "Raise" };
@@ -308,20 +366,25 @@ function plate(p, up) {
   const g = game(), s = seat(p.id), turn = g.turn?.id === p.id, on = inHand(p) && g.phase !== "wait", talk = S.says.get(p.id)?.text, did = S.did.get(p.id)?.word, name = p.name ?? s?.name ?? "";
   const shows = on && p.shown && p.handName && (g.phase === "showdown" || g.phase === "pay") && turned([...g.board, ...(p.cards ?? [])]) ? handText(p.handName, true) : null;
   const folded = p.state === "folded" && g.phase !== "wait", gone = s && !s.online && (turn || !on);
-  const odds = chanceOf(p.id);
-  const [line, look] = up ? [`+${money(up)}`, "gain"] : odds ? [odds.text, odds.ahead ? "ahead" : "odds"] : talk ? [talk, "word"] : shows ? [shows, "word"] : folded ? ["Fold", "fold"] : p.state === "allin" ? ["All in", "all"] : p.sittingOut ? ["Sitting out", "word"] : gone ? ["Away", "word"]
-    : p.state === "waiting" && g.phase !== "wait" ? ["Next hand", "word"] : p.chips === 0 && !on ? ["No chips", "word"] : did ? [did, "did"] : [stack(p.chips), "chips"];
+  const odds = chanceOf(p.id), side = sideAt(g) >= 0 && g.bonus[sideAt(g)].pays.reduce((n, x) => n + (x.to === p.id ? x.amount : x.from === p.id ? -x.amount : 0), 0), beat = badBeat(g);
+  const [line, look] = side ? [(side > 0 ? "+" : "-") + money(Math.abs(side)), side > 0 ? "gain" : "loss"] : up ? [`+${money(up)}`, "gain"] : odds ? ["", "odds"] : beat?.id === p.id ? [`Was ${beat.was}`, "beat"] : talk ? [talk, "word"] : shows ? [shows, "word"] : folded ? ["Fold", "fold"] : p.state === "allin" ? ["All in", "all"] : p.sittingOut ? ["Sitting out", "word"] : gone ? ["Away", "word"]
+    : p.state === "waiting" && g.phase !== "wait" ? ["Next hand", "word"] : p.chips === 0 && !on ? ["No chips", "word"] : did ? [did, "did"] : [stack(chipsOf(p)), "chips"];
   return h("div", { key: "n" + p.id, class: "tag" + (up ? " won" : turn ? " now" : !on && g.phase !== "wait" || p.sittingOut ? " off" : ""), "data-at": p.id, "data-kind": "tag" },
     s?.photo ? h("img", { key: s.photo, class: "face", src: `/photo/${S.room.id}/${s.photo}`, alt: "" }) : h("span", { key: "initial", class: "face letter", "aria-hidden": "true" }, [...name][0]?.toUpperCase() ?? ""),
-    h("span", { key: "text", class: "text" }, h("span", { class: "name" }, h("b", { class: "fit" }, s?.photo && slim() ? name.split(" ")[0] : name), table?.flat && g.button === p.id && g.phase !== "wait" ? h("em", { class: "d", title: "Dealer" }, "D") : null), h("i", { class: "fit line-" + look }, line)),
+    h("span", { key: "text", class: "text" }, h("span", { class: "name" }, h("b", { class: "fit" }, (s?.photo || g.nit) && slim() ? name.split(" ")[0] : name), table?.flat && g.button === p.id && g.phase !== "wait" ? h("em", { class: "d", title: "Dealer" }, "D") : null, winsOf(p.id)), look === "odds" ? meter(p.id, "i", "fit line-odds") : h("i", { key: look === "beat" || look === "loss" ? look : "line", class: "fit line-" + look }, line)),
     turn ? h("span", { key: "sr", class: "sr" }, "to act") : null, turn ? clock(g.turn.deadline, turnMs()) : null);
+}
+/** The nit game: one small square for each win needed, filled once it is there. */
+function winsOf(id) {
+  const n = game().nit, got = n?.wins[id];
+  return got == null ? null : h("em", { key: "wins", class: "wins" + (got >= n.need ? " safe" : ""), title: got >= n.need ? "Safe in the nit game" : `Nit game: ${got} of ${n.need} wins` }, Array.from({ length: n.need }, (_, i) => h("i", { key: i, class: i < got ? "on" : null })));
 }
 function labels() {
   const g = game(), list = [], paying = g.phase === "pay", won = new Map();
   if (paying && allOpen()) for (const r of g.results ?? []) for (const w of r.winners) won.set(w.id, (won.get(w.id) ?? 0) + w.amount);
   for (const p of g.players) {
     if (p.id !== S.you) list.push(plate(p, won.get(p.id)));
-    else if (handName()) list.push(btn([chanceOf(p.id) ? h("strong", { key: "odds", class: chanceOf(p.id).ahead ? "ahead" : null }, chanceOf(p.id).text) : null, h("b", { key: "name" }, handName())], () => open("ranks"), "handname" + (won.get(p.id) ? " won" : chanceOf(p.id) ? " withodds" : ""), { key: "hand", "data-at": p.id, "data-kind": "hand", "aria-label": `Your best hand: ${handName()}.${chanceOf(p.id) ? ` Chance to win: ${chanceOf(p.id).text}.` : ""} Show what beats what.` }));
+    else if (handName()) list.push(btn([chanceOf(p.id) ? meter(p.id, "strong") : null, h("b", { key: "name" }, handName())], () => open("ranks"), "handname" + (won.get(p.id) ? " won" : chanceOf(p.id) ? " withodds" : ""), { key: "hand", "data-at": p.id, "data-kind": "hand", "aria-label": `Your best hand: ${handName()}.${chanceOf(p.id) ? ` Chance to win: ${chanceOf(p.id).text}.` : ""} Show what beats what.` }));
     if (p.bet) list.push(h("div", { key: "b" + p.id, class: "stake", "data-at": p.id, "data-kind": "bet" }, table?.flat ? h("svg", { class: "chip", "aria-hidden": "true" }, h("use", { href: "#chip" })) : null, h("b", null, money(p.bet))));
   }
   // One pot, with every bet in it. When somebody is all in for less, a tap lists who can win which part.
@@ -332,6 +395,7 @@ function labels() {
   const rows = result(), room = rows && !S.last.off && spot(rows), before = lastHand();
   if (room) list.push(banner(rows, room));
   if (before) list.push(before);
+  if (g.bomb && !g.board.length && g.phase !== "pay") list.push(h("p", { key: "bomb", class: "lasthand bomb", "data-kind": "last" }, h("strong", null, "Bomb pot"), h("small", null, `Everybody puts in ${money(big() * 2)}`)));
   // An empty chair asks for somebody to sit in it. One is enough.
   if (me() && g.players.length < 5 && S.room.seats.length < 8 && !(table?.flat && low())) list.push(btn(S.copied ? "Link copied" : "Invite", invite, "empty", { key: "empty", "data-kind": "empty", "aria-label": "Empty seat. Invite a friend" }));
   return list;
@@ -345,27 +409,36 @@ const wentBack = (g) => (g.returned && (g.phase !== "pay" || g.results?.some((r)
 function won4() {
   const g = game();
   if (g.phase !== "pay" || !g.results?.length || !allOpen()) return null;
+  const side = sideAt(g);
+  if (side >= 0) return [sideRow(g.bonus[side])];
   const by = g.results.map((r) => ({ ...r, who: r.winners.map((w) => w.id).join() })), same = by.every((r) => r.who === by[0].who);
+  if (!same && by.some((r) => r.run != null) && by.length > 2) { // two boards and side pots: what each player gets is all that matters
+    const sums = new Map();
+    for (const r of by) for (const w of r.winners) sums.set(w.id, (sums.get(w.id) ?? 0) + w.amount);
+    return [...sums].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, n]) => ({ mine: id === S.you, who: id === S.you ? "You win" : `${nameOf(id)} wins`, few: null, sum: money(n), with: "", pot: null }));
+  }
   const list = same ? [{ ...by[0], amount: by.reduce((n, r) => n + r.amount, 0) }] : by;
   return list.slice(0, 3).map((r, i) => {
     const mine = r.winners.some((w) => w.id === S.you), many = r.winners.length > 1, share = (same ? by : [r]).reduce((n, x) => n + (x.winners.find((w) => w.id === S.you)?.amount ?? 0), 0);
     const who = many ? (mine ? "You split it" : `${people(r.winners.map((w) => w.id))} split`) : mine ? "You win" : `${nameOf(r.winners[0].id)} wins`;
-    const pot = list.length < 2 ? null : r.pot === 0 || i === 0 && r.pot == null ? "Main pot" : list.length > 2 ? `Side pot ${r.pot ?? i}` : "Side pot";
-    return { mine, who, few: many && !mine ? `${r.winners.length} players split` : null, sum: money(many && mine ? share : r.amount), with: r.winners[0].name ?? (g.players.filter(inHand).length < 2 ? "All others folded" : ""), pot };
+    const pot = list.length < 2 ? null : r.run != null ? (r.run ? "Second board" : "First board") : r.pot === 0 || i === 0 && r.pot == null ? "Main pot" : list.length > 2 ? `Side pot ${r.pot ?? i}` : "Side pot";
+    return { mine, who, few: many && !mine ? `${r.winners.length} players split` : null, sum: money(many && mine ? share : r.amount), with: same && by.length > 1 && by[0].run != null ? "Both boards" : r.winners[0].name ?? (g.players.filter(inHand).length < 2 ? "All others folded" : ""), pot };
   });
 }
 /** Said once, in the middle of the table; the next hand never waits for it. */
 function result() {
   const g = game(), rows = won4();
   if (!rows) return null;
-  const key = `${g.hand}.${g.results.length}`;
+  const key = `${g.hand}.${g.results.length}.${sideAt(g)}`, beat = badBeat(g);
   if (told !== key) {
     told = key;
     sound.play(rows.some((r) => r.mine) ? "win" : me()?.total ? "lose" : "pop");
-    live.textContent = rows.map((r) => `${r.pot ? r.pot + ": " : ""}${r.who} ${r.sum}${r.with ? ", " + r.with : ""}`).concat(wentBack(g) || []).join(". ");
-    S.last = { hand: g.hand, off: false };
+    if (beat && !rows[0].side) sound.play("slam");
+    live.textContent = (beat && !rows[0].side ? `Bad beat. ${beat.id === S.you ? "You were" : nameOf(beat.id) + " was"} ${beat.was} to win. ` : "") + rows.map((r) => `${r.pot ? r.pot + ": " : ""}${r.who} ${r.sum}${r.with ? ", " + r.with : ""}`).concat(wentBack(g) || []).join(". ");
+    S.last = { hand: g.hand, off: false, main: S.last?.hand === g.hand ? S.last.main : null };
   }
   S.last.rows = rows;
+  if (!rows[0].side) S.last.main = rows;
   return rows;
 }
 /** The free place between the shared cards and your own, clear of every plate: {x, y, w, h}, or nothing where there is none. */
@@ -399,7 +472,7 @@ const past = (r) => `${r.who.replace(/ wins?$/, " won")} ${r.sum}`;
 function lastHand() {
   const g = game(), l = S.last;
   if (!l || l.off || g.phase === "pay" || g.board.length || g.hand > l.hand + 1) return null;
-  const r = l.rows[0], how = l.rows.length > 1 ? `main pot of ${l.rows.length}` : r.with;
+  const list = l.main ?? l.rows, r = list[0], how = list.length > 1 ? (/board/.test(r.pot) ? "first of two boards" : `main pot of ${list.length}`) : r.with;
   return h("button", { key: "lasthand", type: "button", class: "lasthand", "data-kind": "last", "aria-label": `Last hand: ${past(r)}${how ? ", " + how : ""}. Close`, onclick: () => { l.off = true; render(); } }, h("small", null, "Last hand"), h("span", null, past(r)), how ? h("small", null, how) : null);
 }
 
@@ -494,7 +567,7 @@ function dock() {
   if (can() && S.raise?.key !== moment()) S.raise = freshRaise();
   const c = can(), key = moment(), locked = S.sent?.key === key, done = result(), own = S.says.get(S.you)?.text, turn = g.turn?.id, cost = c?.callAmount || price();
   const mine = () => h("span", { class: "bank" }, own ? h("em", null, own) : null, table?.flat && g.button === S.you && g.phase !== "wait" ? h("i", { class: "d", title: "You are the dealer" }, "D") : null,
-    p.state === "allin" ? h("b", { class: "all" }, "All in") : [h("b", null, stack(p.chips)), S.bb || low() ? null : " chips"]);
+    p.state === "allin" ? h("b", { class: "all" }, "All in") : [h("b", null, stack(chipsOf(p))), S.bb || low() ? null : " chips"]);
   const head = (text, hot, total = turnMs(), right = mine()) => h("div", { key: "head", class: "head" + (hot ? " mine" : "") }, h("strong", { class: "fit" }, text), right, turn ? clock(g.turn.deadline, total) : null);
   const row = (...kids) => h("div", { key: "row", class: "row1" }, kids);
   const text = (t, cls = "") => h("p", { key: "t", class: "tell " + cls }, t);
@@ -509,6 +582,12 @@ function dock() {
       : act2(a && !only(c) ? raiseWord() : g.toCall === 0 && g.phase === "bet" ? "Bet" : "Raise", a && !only(c) ? money(a.to) : null, a && !only(c), confirmRaise, "green", "raise", S.raise?.touched ? "Enter" : "R", "raise" + (S.raise?.fixed ? "." + a.to : "")));
 
   if (done) {
+    const beat = badBeat(g);
+    if (beat && !done[0].side) { // everybody gets to say something about it
+      const say2 = h("div", { key: "beat", class: "sizes beats", role: "group", "aria-label": "Say something" }, BEAT_WORDS.map((k) => btn(WORDS[k], () => send({ t: "react", k }), "size", { key: k, "data-do": `${g.hand}.react.${k}` })));
+      const top = h("div", { key: "beathead", class: "head beat" }, h("strong", { class: "fit" }, beat.id === S.you ? `Bad beat. You were ${beat.was}` : `Bad beat. ${nameOf(beat.id)} was ${beat.was}`));
+      return !S.last.off && !spot(done) ? [banner(done, null), h("div", { key: "moves", class: "moves" }, say2.kids)] : [top, h("div", { key: "row", class: "row1" }, say2), moves];
+    }
     if (!S.last.off && !spot(done)) return [banner(done, null), g.canShow ? wide("Show my cards", () => send({ t: "show" }), "line", "show") : moves];
     return [head("Hand over"), row(g.canShow ? btn("Show my cards", () => send({ t: "show" }), "line show", { key: "show", "data-do": `${g.hand}.show` }) : wentBack(g) ? text(wentBack(g) + ".") : null), moves];
   }
@@ -543,7 +622,7 @@ function dock() {
   const waitFor = turn && turn !== S.you ? `${nameOf(turn)}'s turn` : { deal: "Dealing", street: "Dealing", showdown: "Showing hands" }[g.phase] ?? (locked ? { fold: "Folding", check: "Checking", call: "Calling", raise: "Raising" }[S.sent.move] : "One moment");
   if (p.state === "waiting" || p.state === "out") return [head(waitFor), row(text(p.waiting ? BLIND : "You are in from the next hand.")), moves];
   if (p.state === "folded") return [head(waitFor), row(text(wentBack(g) ? `You folded. ${wentBack(g)}.` : "You folded. Next hand soon.")), moves];
-  if (p.state === "allin") return [head(waitFor), row(text(wentBack(g) ? wentBack(g) + "." : `You are all in with ${money(p.total)}.`)), moves];
+  if (p.state === "allin") return [head(g.board2 ? "Two boards, half the pot each" : waitFor), row(text(wentBack(g) ? wentBack(g) + "." : `You are all in with ${money(p.total)}.`)), moves];
   if (g.phase === "bet" && !locked && (price() > 0 || !p.last || /blind/i.test(p.last))) {
     const pick = (kind, label, sub) => h("button", { key: kind, id: "early-" + kind, type: "button", class: "early" + (S.early?.kind === kind ? " on" : ""), "aria-pressed": String(S.early?.kind === kind), "data-do": `early.${kind}.${g.hand}.${g.street}.${price()}`, onclick: () => early(kind) }, h("i", { class: "box" }), h("span", null, label), sub ? h("small", null, sub) : null);
     return [head(waitFor), h("div", { key: "row", class: "row1 earlies", role: "group", "aria-label": "Choose before your turn" }, pick("fold", "Check or fold"), pick("call", "Call any")), moves];
@@ -580,7 +659,7 @@ function menu() {
 
 function setup() {
   const host = S.room.hostId === S.you, r = rules();
-  const row = (label, control) => h("div", { class: "opt", key: label }, h("span", null, label), control);
+  const row = (label, control, more) => h("div", { class: "opt", key: label }, h("span", null, label), control, more ? h("small", null, more) : null), bb = (n) => (n ? money(n * r.smallBlind * 2) : "Off");
   const val = (v) => h("b", { class: "val" }, v), yes = (v) => (v ? "Yes" : "No"), time = (v) => (v ? `${v}s` : "None");
   const step = (k, label, ladder, text = money) => {
     const list = [...new Set([...ladder, r[k]])].sort((a, b) => a - b), i = list.indexOf(r[k]);
@@ -594,6 +673,12 @@ function setup() {
     row("Buying in again", host ? picks([true, false], r.rebuy, (v) => tune("rebuy", v), yes, "Buying in again") : val(yes(r.rebuy))),
     row("Deals by itself", host ? picks([true, false], r.autoStart, (v) => tune("autoStart", v), yes, "Deals by itself") : val(r.autoStart ? "Yes" : "No, the host deals")),
     row("Turn time", host ? picks([15, 30, 60, 0], r.turnTime, (v) => tune("turnTime", v), time, "Turn time") : val(r.turnTime ? `${r.turnTime} seconds` : "No limit")),
+    h("h3", null, "Game"),
+    row("Cards", host ? picks(["holdem", "omaha"], r.game, (v) => tune("game", v), (v) => (v === "omaha" ? "Omaha" : "Hold'em"), "Cards") : val(r.game === "omaha" ? "Omaha" : "Hold'em"), r.game === "omaha" ? "Four cards each. Your hand uses exactly two of them." : "Two cards each."),
+    row("Run it twice", host ? picks([true, false], r.twice, (v) => tune("twice", v), yes, "Run it twice") : val(yes(r.twice)), "All in: two boards, half the pot on each."),
+    row("Bomb pot", host ? step("bomb", "Bomb pot", [0, 3, 5, 10], (v) => (v ? `Every ${v}` : "Off")) : val(r.bomb ? `Every ${r.bomb} hands` : "Off"), `Everybody puts in ${bb(2)} and the flop comes at once.`),
+    row("7-2 game", host ? step("seven", "7-2 game", [0, 1, 2, 5, 10], bb) : val(bb(r.seven)), r.game === "omaha" ? "Only in Hold'em." : "Win with a 7 and a 2, and everybody pays you this."),
+    row("Nit game", host ? step("nit", "Nit game", [0, 1, 2, 3], (v) => (v ? `${v} win${v > 1 ? "s" : ""}` : "Off")) : val(r.nit ? `${r.nit} win${r.nit > 1 ? "s" : ""}` : "Off"), `The last one without enough wins pays everybody ${bb(5)}.`),
     h("p", null, `${host ? "Changes start with the next hand." : "Only the host can change these."} When the time runs out, you check if it is free and fold if it is not.`));
 }
 
@@ -605,7 +690,7 @@ const HANDS = [
 function ranks() {
   const mine = me()?.handName?.toLowerCase() ?? "", at = mine ? HANDS.findIndex(([n]) => mine.startsWith(n.toLowerCase()) || (n === "Pair" && /^(one )?pair/.test(mine)) || (n === "High card" && /^(\w+ high$|high card)/.test(mine))) : -1;
   return aside("ranks", "What beats what", true,
-    h("p", null, "You get two cards of your own. Up to five more are shared in the middle. Your best five of those seven are your hand, and the best hand takes the pot."),
+    h("p", null, game()?.settings.game === "omaha" ? "You get four cards of your own. Five more are shared in the middle. Your hand is exactly two of yours with three of the middle, and the best hand takes the pot." : "You get two cards of your own. Up to five more are shared in the middle. Your best five of those seven are your hand, and the best hand takes the pot."),
     h("p", null, "Best at the top."),
     h("ol", { class: "ranks" }, HANDS.map(([n, d, cards, k], i) => h("li", { key: n, class: i === at ? "you" : null }, h("span", { class: "mini", "aria-hidden": "true" }, cards.split(" ").map((c, j) => cardFace(c, 34, j < k ? "" : "rest", { key: c }))), h("span", { class: "txt" }, h("b", null, n, null), h("small", null, i === at ? h("em", null, "You have this now") : d))))));
 }
@@ -636,15 +721,20 @@ function chips() {
   return aside("chips", "Add chips", true, h("p", null, `You have ${money(p.chips)}. This table allows up to ${money(rules().maxBuy)}.`), list.length > 1 ? picks(list, S.buy, (v) => { S.buy = v; render(); }, money, "Chips to add") : null, btn(`Add ${money(S.buy)}`, () => { if (send({ t: "rebuy", amount: S.buy })) shut(); }, "solid big"));
 }
 
+/** What is special about this table, or else only the number of the hand. */
+function about(g) {
+  const w = g.nit?.wins[S.you], list = [g.settings.game === "omaha" ? "Omaha" : null, g.bomb ? "Bomb pot" : null, w == null ? null : w >= g.nit.need ? "Nit game: safe" : `Nit game: ${w} of ${g.nit.need}`].filter(Boolean);
+  return list.length ? list.join(", ") : `Hand ${money(g.hand)}`;
+}
 const note = () => (S.note ? h("p", { key: "note", class: "note", role: "alert" }, S.note) : null);
 const PANELS = { setup, ranks, fair, pots, chips };
 function view() {
-  if (!roomId) return [h("main", { key: "home", class: "home" }, h("h1", null, "POKER"), h("div", { class: "homedock" }, h("p", null, "Texas Hold'em with your friends, at one table."), btn(S.creating ? "Creating" : "Create a table", create, "solid big", { disabled: S.creating }), h("small", null, "2 to 8 players. Play chips, no sign-up."), h("a", { href: "/", class: "all" }, "All games"))), note()];
+  if (!roomId) return [h("main", { key: "home", class: "home" }, h("h1", null, "POKER"), h("div", { class: "homedock" }, h("p", null, "Hold'em or Omaha with your friends, at one table."), btn(S.creating ? "Creating" : "Create a table", create, "solid big", { disabled: S.creating }), h("small", null, "2 to 8 players. Play chips, no sign-up."), h("a", { href: "/", class: "all" }, "All games"))), note()];
   if (S.gone) return [h("main", { key: "gone", class: "gone" }, h("h1", null, "This table is gone"), h("p", null, "Tables close after a day without players."), btn("Create a table", create, "solid big")), note()];
   if (!S.room) return [h("main", { key: "wait", class: "gone" }, h("p", null, S.conn === "lost" ? "Cannot reach the table. Trying again." : "Opening the table"))];
   const g = game(), modal = S.menu || S.panel;
   return [
-    h("header", { key: "bar", class: "bar", inert: !!modal }, h("span", { class: "mark" }, "POKER"), h("p", { class: "rules" }, h("b", { "aria-label": `Small blind ${money(g.settings.smallBlind)}, big blind ${money(g.settings.bigBlind)}` }, `Blinds ${money(g.settings.smallBlind)} / ${money(g.settings.bigBlind)}`), g.hand ? h("span", null, `Hand ${money(g.hand)}`) : null),
+    h("header", { key: "bar", class: "bar", inert: !!modal }, h("span", { class: "mark" }, "POKER"), h("p", { class: "rules" }, h("b", { "aria-label": `Small blind ${money(g.settings.smallBlind)}, big blind ${money(g.settings.bigBlind)}` }, `Blinds ${money(g.settings.smallBlind)} / ${money(g.settings.bigBlind)}`), g.hand ? h("span", null, about(g)) : null),
       h("div", { class: "tools" }, btn(navigator.share ? "Invite" : S.copied ? "Copied" : "Copy link", invite, "flat"), btn("Menu", () => { S.panel = null; S.menu = true; render(); focusPanel(); }, "flat", { id: "menu", "aria-haspopup": "dialog" }))),
     h("div", { key: "labels", class: "labels", inert: !!modal }, labels()),
     h("section", { key: "dock", class: "dock" + (me() ? can() && !S.sent && !S.barred ? " now" : "" : " sitting"), inert: !!modal, "aria-label": "Your move" }, dock()),
@@ -676,7 +766,7 @@ function render() {
   const back = document.activeElement?.id;
   if (S.room) noteChance();
   patch(app, view().filter(Boolean));
-  plateSize(); squeeze(); syncRaise(); mark(); place();
+  roll(); plateSize(); squeeze(); syncRaise(); mark(); place();
   if (back && document.activeElement === document.body) $(back)?.focus({ preventScroll: true });
 }
 

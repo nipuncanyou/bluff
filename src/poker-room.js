@@ -32,6 +32,7 @@ const cardText = (c) => `${c.slice(0, -1)} of ${SUITS[c.at(-1)]}`;
 const live = (p, phase) => phase !== "pay" && (p.state === "in" || p.state === "allin");
 
 export class PokerRoom extends Room {
+  reactions = 9; // the words live in public/poker/app.js
   static kind = "poker";
   maxSeats = SPOTS;
 
