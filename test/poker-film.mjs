@@ -10,7 +10,7 @@ import { setup, watch, SHOTS } from "./ui-kit.mjs";
 import * as P from "../src/poker.js";
 import { rank } from "../src/poker-hands.js";
 
-const SIZES = { laptop: [1440, 900, 1, 48, 174], phone: [375, 812, 2, 72, 176], small: [320, 568, 2, 62, 148], wide: [812, 375, 2, 48, 4, 536] };
+const SIZES = { laptop: [1440, 900, 1, 48, 174], desk: [1280, 800, 1, 48, 174], phone: [375, 812, 2, 72, 176], small: [320, 568, 2, 62, 148], wide: [812, 375, 2, 48, 4, 536] };
 const OUT = path.join(SHOTS, "poker"), RAW = path.join(OUT, "raw");
 mkdirSync(RAW, { recursive: true });
 const NAMES = ["Nia", "Riya", "Dev", "Ananya", "Kabir", "Maximilian O", "Zoya", "Tara"];
@@ -148,6 +148,27 @@ async function contact(k, name, sheets, wide) {
     rmSync(file);
   }
   await sheet.context().close();
+}
+
+/** What went wrong once: someone leaves in the middle of a hand, messages are held up and come all at once, chips are bought while the pot is paid. */
+async function faults(k, name) {
+  const T = await table(k, name), sheets = [];
+  const shoot = async (part, frames, step) => { const shots = []; for (let i = 0; i < frames; i++) { await T.run(step); const f = `${name}-${part}-${i}.jpg`; await T.page.screenshot({ path: path.join(RAW, f), type: "jpeg", quality: 86 }); shots.push([f, (i + 1) * step]); } sheets.push([part, shots]); };
+  const G = game(6, { deck: dealt(6, 0, { 0: ["AS", "AH"], 3: ["QD", "QC"] }, ["KS", "7H", "2D", "9S", "3D"]) }), see = () => T.show(G.view());
+  G.tick(); G.tick(); await see(); await T.run(4000); G.tick(); await see();
+  G.act("raise", 60); await see(); await T.run(900); G.act("call"); await see(); await T.run(200);
+  P.removePlayer(G.t, "p5", G.ctx()); await see(); await shoot("leave", 12, 100);
+  while (G.t.phase === "bet") { G.act("call"); await see(); await T.run(120); }
+  await shoot("leave-street", 12, 130);
+  // Everything from the flop to the end of the hand in one breath.
+  const held = []; while (G.t.phase !== "pay") { if (G.t.phase === "bet") G.act(P.choices(G.t, G.t.turn.id).check ? "check" : "call"); else G.tick(); held.push(G.view()); }
+  for (const v of held) await T.show(v);
+  await shoot("flood", 12, 200);
+  P.rebuy(G.t, "p0", 500); await see(); await shoot("rebuy", 12, 130);
+  G.tick(); await see(); await shoot("after-leave", 24, 130);
+  await contact(k, name, sheets, T.w > T.h);
+  console.log("faults", name, held.length, "held up,", [...new Set(T.bad)].join(" | ") || "clean");
+  await T.close();
 }
 
 // ---- stills: does everything have room? ----
@@ -315,6 +336,7 @@ const [mode = "film", a, b] = process.argv.slice(2), k = await setup();
 let wrong = 0;
 try {
   if (mode === "film") await film(k, a ?? "laptop", b);
+  if (mode === "faults") await faults(k, a ?? "desk");
   if (mode === "still") await still(k, a);
   if (mode === "check") wrong = await check(k, Number(a ?? 40), Number(b ?? 1));
   if (mode === "perf") await perf(k);

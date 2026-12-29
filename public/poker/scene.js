@@ -598,10 +598,11 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   let last = null, seats = new Map();
 
   // Chairs are given out between hands. Whoever leaves during one leaves an empty chair; whoever comes gets one at the next deal.
+  // Somebody with cards but no chair means another game altogether.
   let chairs = { hand: null, you: null, list: [] };
   function seatsOf(view, you) {
     const here = (list) => list.some((p) => p.id === you);
-    if (chairs.hand !== view.hand || chairs.you !== you || view.phase === "wait" || (here(view.players) && !here(chairs.list))) chairs = { hand: view.hand, you, list: view.players.map(({ id, spot }) => ({ id, spot })).sort((a, b) => a.spot - b.spot) };
+    if (chairs.hand !== view.hand || chairs.you !== you || view.phase === "wait" || (here(view.players) && !here(chairs.list)) || view.players.some((p) => p.cards && !chairs.list.some((q) => q.id === p.id))) chairs = { hand: view.hand, you, list: view.players.map(({ id, spot }) => ({ id, spot })).sort((a, b) => a.spot - b.spot) };
     const all = chairs.list, i = all.findIndex((p) => p.id === you), map = new Map();
     if (i >= 0) map.set(you, L.me);
     const rest = i >= 0 ? [...all.slice(i + 1), ...all.slice(0, i)] : all;
