@@ -355,7 +355,7 @@ function spot(n) {
 function banner(rows, room) {
   const slender = room && room.w < 230;
   return h("button", { key: "result", type: "button", class: `result n${rows.length}${rows.some((r) => r.mine) ? " good" : ""}${rows.length > 1 ? " many" : ""}${slender ? " slender" : ""}`, "data-kind": room ? "result" : null, "aria-label": `${rows.map((r) => `${r.pot ? r.pot + ": " : ""}${r.who} ${r.sum}${r.with ? ", " + r.with : ""}`).join(". ")}. Close`, onclick: () => { S.last.off = true; render(); }, style: room ? { width: room.w + "px" } : null },
-    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, rows.length > 1 ? r.who.replace(/ wins?$/, "") : r.who), h("strong", { class: "fit" }, r.sum), r.with && (rows.length < 2 || room?.w >= 420 || !slender && rows.length < 3) ? h("small", { class: "with" }, r.with) : null)));
+    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, rows.length > 1 ? r.who.replace(/ wins?$/, "") : r.who), h("strong", { class: "fit" }, r.sum), r.with && (rows.length < 2 || (room ? room.w >= 420 || !slender && rows.length < 3 : innerWidth >= 700 && !low())) ? h("small", { class: "with" }, r.with) : null)));
 }
 const past = (r) => `${r.who.replace(/ wins?$/, " won")} ${r.sum}`;
 /** The next hand has begun: what the last one came to stays readable where the shared cards will lie, until they come or it is tapped. After that it stands in the menu. */
@@ -740,7 +740,7 @@ function zone() {
 }
 const sideWidth = () => Math.max(268, Math.min(320, innerWidth * 0.34));
 function dockSpace() {
-  if (S.room && !me() && !S.barred && S.room.seats.length < 8) return innerWidth >= 700 ? 160 : innerHeight < 640 ? 234 : 280;
+  if (S.room && !me() && !S.barred && S.room.seats.length < 8) return innerWidth >= 700 ? 160 : innerHeight < 640 ? 234 : 284;
   return innerWidth >= 700 ? 172 : innerHeight < 640 ? 158 : 178;
 }
 function fit() {

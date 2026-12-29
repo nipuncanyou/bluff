@@ -1,5 +1,5 @@
 @font-face { font-family: "Archivo Variable"; src: url("/fonts/archivo-latin-standard-normal.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
-:root { --ink: #14110F; --white: #FFFFFF; --red: #C4161C; --deep: #0B0908; --soft: rgba(255, 255, 255, .78); --line: rgba(255, 255, 255, .3); --felt: #17573F; --plate: 106px; --tall: 38px; --face: 28px; --track: rgba(255, 255, 255, .5); --thumb: var(--white); --pad: 12px; --gap: 8px; --head: 44px; --row: 44px; --move: 60px; }
+:root { --ink: #14110F; --white: #FFFFFF; --red: #C4161C; --deep: #0B0908; --soft: rgba(255, 255, 255, .78); --line: rgba(255, 255, 255, .3); --felt: #17573F; --plate: 106px; --tall: 40px; --face: 28px; --track: rgba(255, 255, 255, .5); --thumb: var(--white); --pad: 12px; --gap: 8px; --head: 44px; --row: 44px; --move: 60px; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; overflow: hidden; }
 body { background: var(--deep); color: var(--white); font: 500 16px/1.35 "Archivo Variable", sans-serif; font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
@@ -67,10 +67,10 @@ small { font-size: 13px; }
 .tag { width: var(--plate); height: var(--tall); display: flex; background: var(--deep); overflow: hidden; }
 .face { flex: none; width: var(--face); height: 100%; object-fit: cover; display: block; }
 .letter { display: none; place-items: center; background: #3A3733; font-size: 17px; font-weight: 800; }
-.tag .text { flex: 1; min-width: 0; display: grid; grid-template-rows: 1fr 1fr; }
+.tag .text { flex: 1; min-width: 0; display: grid; grid-template-rows: 1fr 1fr; padding-bottom: 3px; }
 .name { display: flex; align-items: center; min-width: 0; padding: 0 5px; }
 .name b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; line-height: 18px; font-weight: 600; }
-.tag i.fit { min-width: 0; padding: 0 5px; overflow: hidden; font-size: 16px; line-height: 19px; font-weight: 800; }
+.tag i.fit { min-width: 0; padding: 0 5px; overflow: hidden; font-size: 16px; line-height: 18px; font-weight: 800; }
 .tag i.line-word { font-size: 15px; line-height: 18px; }
 .tag i.line-did { background: var(--felt); font-size: 15px; }
 .tag i.line-all { background: var(--red); color: var(--white); }
@@ -280,7 +280,7 @@ input:focus-visible { outline-color: var(--ink); }
 }
 /* A phone on its side: the dock is a column, so the table keeps its height. */
 @media (max-height: 479px) and (orientation: landscape) {
-  :root { --head: 44px; --gap: 6px; --move: 64px; --pad: 8px; --plate: 106px; --tall: 36px; --face: 26px; }
+  :root { --head: 44px; --gap: 6px; --move: 64px; --pad: 8px; --plate: 106px; --tall: 38px; --face: 26px; } .tag .text { padding-bottom: 2px; }
   .bar { min-height: 44px; height: 44px; }
   .dock { left: auto; right: 0; top: 48px; width: clamp(268px, 34vw, 320px); padding: 0 8px 8px 0; margin: 0; grid-template: var(--head) 60px 44px var(--move) / minmax(0, 1fr); align-content: end; }
   .dock.now::before { left: -6px; }

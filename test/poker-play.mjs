@@ -85,7 +85,7 @@ const bad = [], check = (ok, what) => { if (!ok) bad.push(what); console.log(ok 
   const won = { phase: "pay", street: "river", turn: null, pots: [], results: [{ pot: 0, amount: 480, winners: [{ id: "p1", amount: 480, name: "Flush, Ace high", best: [] }] }] }, text = (q) => page.locator(q).textContent({ timeout: 1500 }).catch(() => "");
   state(30, null, won); await wait(400); check((await text(".labels .result")) === "Dev wins480Flush, Ace high", `the result says who, how much and with what (${await text(".labels .result")})`);
   await wait(3500); check(await page.locator(".labels .result").count() === 1, "it does not go away by itself");
-  state(31, 40, { hand: 4, street: "preflop", board: [], pots: [] }); await wait(400); check(/Dev won 480/.test(await text(".lasthand")), "the next hand has begun and the last result can still be read"); await same("nothing in the dock moves for it");
+  state(31, 40, { hand: 4, street: "preflop", board: [], pots: [] }); await page.waitForSelector(".lasthand", { timeout: 5000 }).catch(() => {}); await wait(400); check(/Dev won 480/.test(await text(".lasthand")), "the next hand has begun and the last result can still be read"); await same("nothing in the dock moves for it");
   await page.mouse.click(...home); await wait(60); check(got() === '[{"move":"call","hand":4,"seq":31}]', "and it never delays a move");
   await page.click(".lasthand"); await wait(60); check(await page.locator(".lasthand").count() === 0, "a tap closes it"); await page.click("#menu"); check(/Dev won 480, Flush, Ace high/.test(await text(".lastpots")), "the menu still has it"); await page.keyboard.press("Escape");
   state(32, null, { ...won, hand: 5 }); await wait(400); await page.click(".labels .result"); await wait(60); check(await page.locator(".result").count() === 0, "a tap closes the large result too");
@@ -141,7 +141,7 @@ const t0 = Date.now(); let fresh = 0, shots = 0, out = false;
 while (Date.now() - t0 < secs * 1000) {
   await Promise.all([act(a), act(b)]); await a.waitForTimeout(260);
   const t = (Date.now() - t0) / secs / 1000;
-  if (t > (shots + 1) / 7 && shots < 6) { shots++; await a.screenshot({ path: `test/shots/poker-live-a${shots}.png` }); await b.screenshot({ path: `test/shots/poker-live-b${shots}.png` }); }
+  if (t > (shots + 1) / 7 && shots < 6) { shots++; for (const [p, n] of [[a, "a"], [b, "b"]]) await p.screenshot({ path: `test/shots/poker-live-${n}${shots}.png` }).catch(() => console.log("no picture, the machine is too busy")); }
   if (t > 0.4 && !fresh++) { await b.reload(); await b.waitForSelector(".bank", { timeout: 20000 }).catch(() => bad.push("lost the seat after a refresh")); }
   if (t > 0.6 && !out) { out = true; await b.click("#menu"); await b.click("text=/^Sit out$/", { timeout: 1500 }).then(() => b.locator("text=Fold and sit out?").click({ timeout: 700 }), () => {}).catch(() => {}); if (await b.locator(".menu").count()) await b.click(".menu .shut"); b.sat = await b.locator("text=I am back").waitFor({ timeout: 4000 }).then(() => true, () => false); }
 }
