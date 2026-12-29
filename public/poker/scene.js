@@ -284,7 +284,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
         if (g.pack) setCard(o, x - Math.sin(flip) * g.pack * LAYER, y + (Math.cos(flip) - mix(-1, 1, u)) * g.pack * LAYER, z, r, flip, mix(g.tip, to.tip, u), s, 0, arc * g.curl);
         else setCard(o, x, y, z, r, flip, mix(g.tip, to.tip, u), s, mix(g.dim, to.dim, u), bend);
       } else {
-        const y = g.rail ? g.lvl + overRail(x, z, over(g, x, z)) : fall(g, now, o.v ? o.y : o.m.position.y, mix(g.y, to.y, g.sort ? soft(clamp((u - APART) / (1 - 2 * APART))) : u) + Math.max(g.block ? block(g, now, t) : over(g, x, z), arc * g.lift));
+        const y = g.rail ? g.lvl + overRail(x, z, over(g, x, z)) : fall(g, now, o.v ? o.y : o.m.position.y, mix(g.y, to.y, g.sort ? soft(clamp(((u - g.sort.from) / (1 - g.sort.from) - APART) / (1 - 2 * APART))) : u) + Math.max(g.block ? block(g, now, t) : over(g, x, z), arc * g.lift));
         if (o.v) setChip(o, x, y, z, r, s);
         else { o.x = x; o.z = z; o.r = r; o.m.position.set(x, y, z); o.m.rotation.y = r; o.m.scale.setScalar(s); }
       }
@@ -299,12 +299,12 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     const w = 1 - u, to = g.to;
     if (g.path) { const p = g.path, k = u * (p.length / 2 - 1), n = Math.min(p.length / 2 - 2, k | 0) * 2, f = k - n / 2; px = mix(p[n], p[n + 2], f) + mix(g.x - p[0], to.x - p[p.length - 2], u); pz = mix(p[n + 1], p[n + 3], f) + mix(g.z - p[1], to.z - p[p.length - 1], u); return; }
     if (g.via) { px = w * w * g.x + 2 * w * u * g.via.x + u * u * to.x; pz = w * w * g.z + 2 * w * u * g.via.z + u * u * to.z; } else { px = mix(g.x, to.x, u); pz = mix(g.z, to.z, u); }
-    if (g.sort) { const q = g.sort, k = soft(Math.min(1, Math.min(u, w) / APART)); px += k * (q.x - mix(g.x - q.x0, to.x - q.x1, u)); pz += k * (q.z - mix(g.z - q.z0, to.z - q.z1, u)); }
+    if (g.sort) { const q = g.sort, v = clamp((u - q.from) / (1 - q.from)), k = soft(Math.min(1, Math.min(v, 1 - v) / APART)); px += k * (q.x - mix(g.x - q.x0, to.x - q.x1, u)); pz += k * (q.z - mix(g.z - q.z0, to.z - q.z1, u)); }
   }
   /** Low things are slid over, a tall pile is slid round. What travels together takes the same way round. */
   function round(g) {
     const dx = g.to.x - g.x, dz = g.to.z - g.z, long = Math.hypot(dx, dz), b = g.bumps, mx = (g.x + g.to.x) / 2, mz = (g.z + g.to.z) / 2;
-    if (long < 0.6 || g.path) return false;
+    if (long < 0.6 || g.path || g.sort) return false;
     if (g.flock && g.flock.off !== undefined) { if (g.flock.off) g.via = { x: mx - dz / long * g.flock.off, z: mz + dx / long * g.flock.off }; return !!g.flock.off; }
     const highest = () => { let top = 0; for (let i = 1; i < 20; i++) { along(g, i / 20); for (let k = 0; b && k < b.length; k += 6) if (apart(px - b[k], pz - b[k + 1], b[k + 2], b[k + 3]) < 0.02) top = Math.max(top, b[k + 4]); } return top; };
     let least = highest(), best = 0;
@@ -1047,11 +1047,12 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       chips.forEach((c, i) => go(c, { x: spot.x + heap[i].x, y: heap[i].y, z: spot.z + heap[i].z, r: c.rest.r, s: to.s }, { at, ms: push, flock, block: one, path: spot.path, ease: shoved(heap[i].y / top, far), snd: i ? null : "slide", how: 0.9, end: i ? null : "stack" }));
     }
     const a = spot ?? mid, ms = spot ? TIMES.win.draw : draw + TIMES.win.draw - at, when = spot ? draw : at, lanes = new Map();
-    arrange(to, new Set(chips), when + ms * (spot ? 0.63 : 0.54) - SET); // room is made before the heap closes over it
+    arrange(to, new Set(chips), when + ms * (spot ? 0.63 : 0.68) - SET); // room is made before the heap closes over it
     const b = middle(chips);
     for (const c of chips) { const n = lanes.get(c.v) ?? lanes.set(c.v, []).get(c.v); n.push(c); }
     const columns = [...lanes.values()].flatMap((n) => Array.from({ length: Math.ceil(n.length / 12) }, (_, i) => n.slice(i * 12, i * 12 + 12)));
-    columns.forEach((n, i) => { const [x, z] = HEAP[i % HEAP.length], q = { x: x * DIA * to.s, z: z * DIA * to.s, x0: a.x, z0: a.z, x1: b.x, z1: b.z }; for (const c of n) c.sort = columns.length > 1 ? q : null; });
+    columns.forEach((n, i) => { const [x, z] = HEAP[i % HEAP.length], q = { x: x * DIA * to.s, z: z * DIA * to.s, x0: a.x, z0: a.z, x1: b.x, z1: b.z, from: spot ? 0 : 0.55 }; // without a stop on the way it stays one heap until it is nearly there
+      for (const c of n) c.sort = columns.length > 1 ? q : null; });
     chips.forEach((c, i) => go(c, c.rest, { at: when, ms, ease: spot ? soft : shove, sort: c.sort, ...way(mine && !spot), flock: back, block: two, end: i ? null : "clay" }));
   }
   const middle = (chips) => { const xs = chips.map((c) => c.rest.x), zs = chips.map((c) => c.rest.z); return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 }; };
