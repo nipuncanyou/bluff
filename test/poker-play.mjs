@@ -143,7 +143,7 @@ while (Date.now() - t0 < secs * 1000) {
   const t = (Date.now() - t0) / secs / 1000;
   if (t > (shots + 1) / 7 && shots < 6) { shots++; for (const [p, n] of [[a, "a"], [b, "b"]]) await p.screenshot({ path: `test/shots/poker-live-${n}${shots}.png` }).catch(() => console.log("no picture, the machine is too busy")); }
   if (t > 0.4 && !fresh++) { await b.reload(); await b.waitForSelector(".bank", { timeout: 20000 }).catch(() => bad.push("lost the seat after a refresh")); }
-  if (t > 0.6 && !out) { out = true; await b.click("#menu"); await b.click("text=/^Sit out$/", { timeout: 1500 }).then(() => b.locator("text=Fold and sit out?").click({ timeout: 700 }), () => {}).catch(() => {}); if (await b.locator(".menu").count()) await b.click(".menu .shut"); b.sat = await b.locator("text=I am back").waitFor({ timeout: 4000 }).then(() => true, () => false); }
+  if (t > 0.5 && !b.sat && !(await b.locator("text=I am back").count()) && (out = (out || 0) + 1) < 9) { /* out of chips there is nothing to sit out with: then a little later again */ await b.click("#menu"); await b.click("text=/^Sit out$/", { timeout: 1500 }).then(() => b.locator("text=Fold and sit out?").click({ timeout: 700 }), () => {}).catch(() => {}); if (await b.locator(".menu").count()) await b.click(".menu .shut"); b.sat = await b.locator("text=I am back").waitFor({ timeout: 4000 }).then(() => true, () => false); }
 }
 for (const p of [a, b]) {
   console.log(p.n, p.hands.size, "hands seen,", p.wins.size, "results,", JSON.stringify(p.moves));
