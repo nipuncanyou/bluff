@@ -650,6 +650,14 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   }
   /** Chips go round your own cards, not over them. */
   const way = (mine) => ({ via: mine ? { x: L.me.stack.x + (L.kind === "squat" ? 0.3 : 0), z: L.me.bet.z } : null });
+  /** Bets from the far side go to the pot round the end of the board, not over it, wherever there is an end to go round. */
+  function aside(at) {
+    const n = cards.has("b:4") ? 5 : cards.has("b:3") ? 4 : cards.has("b:0") ? 3 : 0;
+    if (!n || L.kind !== "wide" || at.z > L.board.z) return null;
+    if (Math.abs(at.x) > L.board.gap * 1.6) return { via: { x: at.x, z: L.pot.z - 0.1 } };
+    const end = L.board.x + (n - 3) * L.board.gap + W / 2 * L.board.s + 0.36;
+    return n < 5 ? { via: { x: end * 2.1 - (at.x + L.pot.x) / 2, z: L.board.z + 0.05 }, ms: TIMES.bet.raked + (n - 2) * 90 } : null;
+  }
   function pile(key, kind, at, s, dir = 1) {
     let st = stacks.get(key);
     if (!st) stacks.set(key, st = { key, kind, list: [], at, s, dir });
@@ -910,7 +918,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
         from[1] -= n; to[1] -= n;
         const k = from[0].kind, chips = take(from[0], n);
         const how = st.kind === "pot" ? { at: pushed + 60, ms: TIMES.bet.raked, ease: soft } : k === "pot" ? { at: now + 700, ms: TIMES.win.push, ease: shove } : { at: k === "bet" ? pushed + 80 : now, ms: 600, ease: soft };
-        const end = carry(chips, st, { ...how, ...way(st.at === L.me.stack || from[0].at === L.me.stack) });
+        const end = carry(chips, st, { ...how, ...way(st.at === L.me.stack || from[0].at === L.me.stack), ...(st.kind === "pot" && k === "bet" ? aside(from[0].at) : null) });
         if (st.kind === "pot") settled = Math.max(settled, end);
       }
       // Chips from off the table: somebody sat down or bought more.
@@ -939,7 +947,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     paidAt = Math.max(time(), open);
     if (view.results.length > 1) spread(view.results.length); // pots stay where they were
     let end = 0;
-    for (const st of bets) end = Math.max(end, carry(take(st, sum(st.list)), main, { at: pushed + 60, ms: TIMES.bet.raked, ease: soft }));
+    for (const st of bets) end = Math.max(end, carry(take(st, sum(st.list)), main, { at: pushed + 60, ms: TIMES.bet.raked, ease: soft, ...aside(st.at) }));
     if (view.results.length === 1) for (const st of pots) if (st.list.length) carry(take(st, sum(st.list)), main, { at: pushed + 60, ms: 420, ease: soft });
     if (end) paidAt = Math.max(paidAt, end);
     view.results.forEach((r, i) => {
