@@ -18,10 +18,10 @@ const mineOnly = (h) => { const r = room(2); r.game.players[0].hands = [h]; retu
 const every = (from, to, step) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
 const SCENES = {
   bet: [{ room: bets(4, []), at: [] }, { tap: [2, 2, 1, 0, 0, 3], at: [120, 300, 900, 1500] }, { room: bets(4, [0, 150, 0, 620]), at: [150, 350, 600, 1100] }, { room: bets(4, [0, 150, 30, 0]), at: [200, 500, 900, 1300] }],
-  pay: [{ room: room(6), at: [] }, { room: pay(room(6)), at: [...every(400, 2000, 200), 2600, ...every(4150, 5050, 150)] }],
-  win: [{ room: room(1), at: [] }, { room: pay(room(1)), at: [...every(500, 1900, 140), 2400, ...every(4150, 5050, 180)] }],
-  lose: [{ room: room(1), at: [] }, { room: pay(room(1), [H("KS 6H", 260, { result: "lose", paid: 0 })]), at: every(600, 2000, 140) }],
-  bj: [{ room: mineOnly(H("AS KH", 260, { d: 2 })), at: [] }, { room: pay(mineOnly(H("AS KH", 260, { d: 2 })), [H("AS KH", 260, { result: "blackjack", paid: 650, d: 2 })]), win: "blackjack", at: [...every(500, 3000, 180), 3600, ...every(4150, 5050, 180)] }],
+  pay: [{ room: room(6), at: [] }, { room: pay(room(6)), at: [...every(800, 4800, 400), ...every(6200, 7900, 280)] }],
+  win: [{ room: room(1), at: [] }, { room: pay(room(1)), at: [...every(500, 3300, 280), ...every(6200, 7600, 280)] }],
+  lose: [{ room: room(1), at: [] }, { room: pay(room(1), [H("KS 6H", 260, { result: "lose", paid: 0 })]), at: every(600, 3400, 250) }],
+  bj: [{ room: mineOnly(H("AS KH", 260, { d: 2 })), at: [] }, { room: pay(mineOnly(H("AS KH", 260, { d: 2 })), [H("AS KH", 260, { result: "blackjack", paid: 650, d: 2 })]), win: "blackjack", at: [...every(500, 5000, 320), ...every(6200, 7600, 350)] }],
   bjsmall: [{ room: mineOnly(H("AS KH", 10, { d: 2 })), at: [] }, { room: pay(mineOnly(H("AS KH", 10, { d: 2 })), [H("AS KH", 10, { result: "blackjack", paid: 25, d: 2 })]), at: every(700, 3000, 330) }],
   big: [{ room: mineOnly(H("KS 9H", 99990)), at: [200] }, { room: pay(mineOnly(H("KS 9H", 99990)), [H("KS 9H", 99990, { result: "win", paid: 199980 })]), at: [...every(600, 2000, 280), 4300, 4600, 4900] }],
   split: [{ room: (() => { const r = room(3); r.game.players[0].hands = [H("8S 3H 9D", 100, { over: true }), H("8D KC", 100, { d: 4 })]; return r; })(), at: [300] }, { room: (() => { const r = pay(room(3)); r.game.players[0].hands = [H("8S 3H 9D", 100, { over: true, result: "win", paid: 200 }), H("8D KC", 100, { d: 4, result: "lose", paid: 0 })]; return r; })(), at: [...every(600, 2100, 300), 4400, 4800] }],
@@ -30,9 +30,9 @@ const SCENES = {
 const allWin = (r, dealer) => { const o = structuredClone(r); Object.assign(o.game, { phase: "pay", dealer }); o.game.players.forEach((p) => { p.hands = p.hands.map((h) => ({ ...h, result: "win", paid: h.bet * 2 })); }); return o; };
 Object.assign(SCENES, {
   // The big moments: a blackjack dealt to you, the hole card, the dealer going over.
-  deal: [{ room: bets(2, [260, 50]), at: [] }, { room: (() => { const r = room(2, { phase: "deal", dealer: ["9H5", null], round: 4 }); r.game.players[0].hands = [H("AS KH", 260, { d: 2 })]; return r; })(), at: every(700, 3300, 200) }],
-  hole: [{ room: room(2), at: [] }, { room: room(2, { phase: "dealer", dealer: ["9H5", "7D5"] }), at: every(150, 1750, 200) }, { room: room(2, { phase: "dealer", dealer: ["9H5", "7D5", "3C5"] }), at: every(150, 1050, 150) }],
-  bust: [{ room: room(4, { phase: "dealer", dealer: ["9H5", "7D5"] }), at: [] }, { room: room(4, { phase: "dealer", dealer: ["9H5", "7D5", "KC5"] }), at: every(300, 1050, 125) }, { room: allWin(room(4), ["9H5", "7D5", "KC5"]), at: every(300, 3000, 300) }],
+  deal: [{ room: bets(2, [260, 50]), at: [] }, { room: (() => { const r = room(2, { phase: "deal", dealer: ["9H5", null], round: 4 }); r.game.players[0].hands = [H("AS KH", 260, { d: 2 })]; return r; })(), at: every(300, 4300, 250) }],
+  hole: [{ room: room(2), at: [] }, { room: room(2, { phase: "dealer", dealer: ["9H5", "7D5"] }), at: every(150, 2650, 250) }, { room: room(2, { phase: "dealer", dealer: ["9H5", "7D5", "3C5"] }), at: every(150, 1950, 200) }],
+  bust: [{ room: room(4, { phase: "dealer", dealer: ["9H5", "7D5"] }), at: [] }, { room: room(4, { phase: "dealer", dealer: ["9H5", "7D5", "KC5"] }), at: every(300, 1950, 200) }, { room: allWin(room(4), ["9H5", "7D5", "KC5"]), at: every(300, 4500, 400) }],
 });
 const SIZES = [[1440, 900], [375, 812]];
 const jobs = Object.entries(SCENES).filter(([n]) => n.startsWith(only)).flatMap(([name, steps]) => SIZES.filter(([w]) => String(w).includes(wide)).map((s) => [name, steps, s]));

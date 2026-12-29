@@ -192,7 +192,7 @@ export class BlackjackRoom extends Room {
       if (s.id === this.hostId && this.nextHost(true)) due = Math.min(due, s.offlineSince + HOST_GRACE);
     }
     const bot = this.botTurn();
-    if (bot?.key !== this.botAt?.key) this.botAt = bot && { ...bot, at: game + (bot.key.startsWith("bet") ? 250 + rng() * 350 : 1000 + rng() * 700) };
+    if (bot?.key !== this.botAt?.key) this.botAt = bot && { ...bot, at: game + (bot.key.startsWith("bet") ? 500 + rng() * 900 : 2100 + rng() * 1100) };
     const next = Math.min(nextDeadline(this.game) ?? Infinity, this.botAt?.at ?? Infinity);
     due = Math.min(due, now + (next - game));
     if (due === Infinity) return;

@@ -191,7 +191,7 @@ function labels() {
       const text = pill(x.cards, { alone: p.hands.length === 1, over: x.over });
       if (!text) return;
       const r = !scene || scene.results ? x.result : null;
-      list.push(h("div", { key: `t${p.id}${k}`, class: "pill" + (r ? " r-" + r : "") + (turn && g.turn.h === k ? " now" : ""), "data-at": p.id, "data-hand": k, "data-kind": "total" }, S.flat ? h("small", null, s?.name ?? "") : null, h("b", null, r ? `${RESULT[r]}${(r === "win" || r === "blackjack") && !mine ? " +" + money(x.paid - x.bet) : ""}` : text)));
+      list.push(h("div", { key: `t${p.id}${k}`, class: "pill" + (r ? " r-" + r : "") + (turn && g.turn.h === k ? " now" : ""), "data-at": p.id, "data-hand": k, "data-kind": "total" }, S.flat ? h("small", null, s?.name ?? "") : null, h("b", null, r ? `${RESULT[r]}${(r === "win" || r === "blackjack") && !mine && p.hands.length === 1 ? " +" + money(x.paid - x.bet) : ""}` : text)));
     });
     const bet = p.hands.reduce((n, x) => n + x.bet, 0) || p.bet || (mine && g.phase === "bet" ? draftSum() : 0);
     if (bet && !mine) list.push(h("div", { key: "b" + p.id, class: "stake", "data-at": p.id, "data-kind": "bet" }, money(bet)));

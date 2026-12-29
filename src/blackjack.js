@@ -8,7 +8,7 @@ export const SPOTS = 6;
 export const BUY = 1000; // the buy-in when none is named, pulled inside the table's limits
 // bet..pay are in step with public/blackjack/scene.js. dealer: how long a player dealer gets for each
 // step before the timer does it. away: the same for a turn with no time limit whose player is not here.
-export const TIME = { bet: 15_000, ready: 700, card: 230, land: 1000, turn: 25_000, hole: 1700, draw: 1050, think: 900, pay: 5200, dealer: 6000, away: 20_000 };
+export const TIME = { bet: 15_000, ready: 1000, card: 360, land: 1700, turn: 25_000, hole: 2700, draw: 2100, think: 1700, stand: 900, peek: 700, bust: 2900, pay: 8000, dealer: 6000, away: 20_000 };
 export const DEFAULTS = Object.freeze({ decks: 4, minBuy: 500, maxBuy: 5000, minBet: 10, maxBet: 1000, rebuy: true, turnTime: 25, playerDealer: true });
 
 const PHASES = ["bet", "deal", "play", "wait", "dealer", "pay"];
@@ -478,12 +478,12 @@ export function tick(g, ctx) {
       // The dealer looks at the hole card first, so nobody doubles into a blackjack.
       const bj = natural(g.dealer);
       for (const p of inRound(g)) if (bj || natural(p.hands[0].cards)) p.hands[0].over = true;
-      return next(g, now, 300);
+      return next(g, now, TIME.peek);
     }
     case "play": {
       const p = find(g, g.turn.id);
       p.hands[g.turn.h].over = true; // out of time is a stand
-      return next(g, now, 250);
+      return next(g, now, TIME.stand);
     }
     case "wait": g.phase = "dealer"; return dealerNext(g, now, TIME.hole);
     case "dealer":
@@ -502,7 +502,7 @@ export function act(g, id, move, { now }) {
   const error = refusal(g, p, p.hands[g.turn.h], move);
   if (error) return fail(error);
   if (!apply(g, p, g.turn.h, move, now)) return done;
-  if (p.hands[g.turn.h].over) next(g, now, move === "stand" ? 250 : TIME.think);
+  if (p.hands[g.turn.h].over) next(g, now, move === "stand" ? TIME.stand : score(p.hands.at(-1).cards).total > 21 ? TIME.bust : TIME.think); // a hand that went over is seen, and taken away, first
   else g.deadline = turnEnd(g, now);
   return done;
 }
