@@ -8,7 +8,7 @@ import { chromium } from "playwright-core";
 import { startServer } from "../src/server.js";
 import { watch } from "./ui-kit.mjs";
 
-const HANDS = Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 6), FLAT = process.argv.includes("--flat"), VARS = ["classic", "joker", "muflis", "ak47"];
+const HANDS = Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 6), FLAT = process.argv.includes("--flat"), rulesPlayed = new Set();
 const dataDir = mkdtempSync(path.join(tmpdir(), "teenpatti-play-")), server = await startServer({ port: 4921, dataDir });
 const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
 const stop = async (code) => { await browser.close().catch(() => {}); await server.close(); rmSync(dataDir, { recursive: true, force: true }); process.exit(code); };
@@ -27,7 +27,7 @@ async function open(size, phone) {
     for (const p of g.players) if (p.cards?.[0] && !p.shown && !(p.id === m.room.youId && p.seen) && g.side?.step !== "compare") page.bad.push(`leak: ${p.name} in ${g.phase}`);
     const all = g.players.reduce((n, p) => n + p.chips, 0) + (g.phase === "wait" ? 0 : g.pot), bank = g.players.reduce((n, p) => n + p.bought, 0);
     if (["play", "side", "wait"].includes(g.phase) && all !== bank) page.bad.push(`chips: ${all} of ${bank} in ${g.phase}`);
-    if (g.phase === "pay") { seenHands.add(g.hand); saw.add(g.reason); }
+    if (g.phase === "pay") { seenHands.add(g.hand); saw.add(g.reason); rulesPlayed.add(g.settings.variation); if (page.room.youId && !g.players.find((p) => p.id === page.room.youId)?.total) page.bad.push(`not dealt in: hand ${g.hand}`); }
   }));
   return page;
 }
@@ -37,10 +37,11 @@ try {
   const a = await open({ width: 1280, height: 800 }, false), b = await open({ width: 375, height: 812 }, true);
   await a.goto(base + "/teenpatti");
   await a.click("text=Create a table"); await a.waitForURL(/\/t\//);
-  await a.fill("#name", "Nia"); await a.click(".go"); await a.click("text=Add a bot"); 
+  await a.fill("#name", "Nia"); await a.click(".go"); await a.waitForTimeout(500); await a.click(".dock >> text=Add a bot"); // a tap counts only after the button has been there for a moment
   await b.goto(a.url()); await b.fill("#name", "Dev"); await b.tap(".go");
   await a.waitForFunction(() => window.__scene);
-  await a.click("#menu"); await a.click("text=Add a bot"); await a.click("text=Close");
+  await a.click("#menu"); await a.click(".menu >> text=Add a bot"); await a.click(".menu .shut");
+  await a.waitForFunction(() => document.querySelectorAll(".tag").length === 3);
   let lifted = false, reloaded = false, vi = 0, t0 = Date.now(), last = "", since = Date.now(), frames = [];
   while (seenHands.size < HANDS && Date.now() - t0 < 540000) {
     for (const page of [a, b]) {
@@ -70,9 +71,9 @@ try {
       }
       const can = page.g.can;
       if (page === a && page.g.phase === "pay" && page.g.settings.variation === (page.g.nextSettings ?? page.g.settings).variation && vi < seenHands.size) {
-        vi = seenHands.size; page.evaluate(() => 0);
-        await tap(page, "#menu"); await tap(page, "text=Table settings"); await tap(page, `.gamepick >> nth=${VARS.indexOf(VARS[vi % 4]) }`); await tap(page, "text=Close");
-        await page.waitForTimeout(200); await tap(page, "text=Close");
+        vi = seenHands.size;
+        await page.click("#menu"); await page.click("text=Table settings"); await page.click(`.gamepick >> nth=${vi % 4}`);
+        await page.click(".menu .shut"); await page.click(".menu .shut"); // back to the menu, and out of it
       }
       if (!can) continue;
       await page.waitForTimeout(320);
@@ -90,6 +91,6 @@ try {
   assert.ok(seenHands.size >= HANDS, `only ${seenHands.size} hands`);
   assert.ok(lifted && reloaded, "the lift and the reload must have happened");
   assert.deepEqual([...new Set([...a.bad, ...b.bad])], []);
-  console.log(`${seenHands.size} hands in ${Math.round((Date.now() - t0) / 1000)} s, endings: ${[...saw].join(", ")}, taps: ${JSON.stringify(did)}. No errors.`);
+  console.log(`${seenHands.size} hands in ${Math.round((Date.now() - t0) / 1000)} s, endings: ${[...saw].join(", ")}, variations: ${[...rulesPlayed].join(", ")}, taps: ${JSON.stringify(did)}. No errors.`);
   await stop(0);
-} catch (e) { console.log("FAILED", e.message); await stop(1); }
+} catch (e) { console.log("FAILED", e.stack.split("\n").slice(0, 6).join("\n")); for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await shot(p, "failed" + i).catch(() => {}); await stop(1); }

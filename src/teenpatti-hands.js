@@ -14,7 +14,7 @@ export const rankOf = (card) => card.slice(0, -1);
 const high = (card) => RANKS.indexOf(rankOf(card)) + 2;
 const face = (n) => RANKS[n - 2];
 const word = (n) => WORDS[face(n)] ?? face(n);
-const words = (n) => word(n) + (n === 6 ? "es" : "s");
+const words = (n) => word(n) + "s";
 
 /** A plain hand: {score, kind, tops}. A higher score is a better hand; equal scores are a tie. */
 function plain(cards) {

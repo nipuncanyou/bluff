@@ -102,6 +102,7 @@ for (const [name, [states, then], [width, height]] of jobs) {
         r.selectNodeContents(e); const t = r.getBoundingClientRect(), b = e.getBoundingClientRect();
         if (t.width > b.width + 1.5 || (t.height > b.height + 5 && !e.matches(".btn"))) out.push(`cut: ${e.className || e.tagName} "${e.textContent}" ${Math.round(t.width)}x${Math.round(t.height)} in ${Math.round(b.width)}x${Math.round(b.height)}`);
       }
+      for (const e of document.querySelectorAll('.tag .name b, .tag i, .rule b, .rule span')) if (e.scrollHeight > e.clientHeight + 2) out.push(`plate cut: ${e.textContent}`);
       if (open) for (const e of open.querySelectorAll("*")) { const b = e.getBoundingClientRect(); if (b.width && (b.right > innerWidth + 1 || b.left < -1)) out.push("menu off " + e.className); }
       return [...new Set(out)];
     });

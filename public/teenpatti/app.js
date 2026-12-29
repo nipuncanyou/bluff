@@ -32,7 +32,7 @@ const who = (id) => (id === S.you ? "You" : nameOf(id));
 const now = () => Date.now() + S.skew;
 const rules = () => ({ ...BASE, ...game()?.settings, ...game()?.nextSettings, ...S.tune });
 const can = () => (S.barred ? null : game()?.can ?? null);
-const moment = (g = game()) => (g ? `${g.hand}.${g.actionSeq}` : ""); // one decision, and only that one
+const moment = (g = game()) => (g ? `${g.hand}.${g.actionSeq}.${g.phase}` : ""); // one decision, and only that one
 const live4 = (p) => !!p && (p.state === "in" || p.state === "allin");
 const low = () => innerHeight < 480 && innerWidth > innerHeight;
 const people = (ids) => { const n = ids.map(who); return n.length < 2 ? n[0] ?? "" : `${n.slice(0, -1).join(", ")} and ${n.at(-1) === "You" ? "you" : n.at(-1)}`; };
@@ -246,7 +246,7 @@ function dock() {
   const moves = (...kids) => h("div", { key: "moves", class: "moves" }, kids);
   const big = (name, label, sub, run, cls, k, on = true) => btn([h("span", { class: "fit" }, label), sub ? h("b", { class: "fit" }, sub) : null], run, "big " + cls + (locked && S.sent.move === name ? " sent" : ""), { key: name, id: "do-" + name, disabled: !on || locked, "data-key": k, "data-do": `${key}.${name}`, "aria-label": sub ? `${label} ${sub}` : null });
   const wide = (label, run, name, cls = "solid") => moves(btn(label, run, "big " + cls, { key: name, "data-do": `${name}.${g.hand}` }));
-  const lookBtn = g.canLook ? btn(S.looking === g.hand ? "Lifting" : "See my cards", lookNow, "line look", { key: "look", id: "do-look", disabled: S.looking === g.hand, "data-key": "L", "data-do": "look." + g.hand }) : null;
+  const lookBtn = g.canLook && live4(p) ? btn(S.looking === g.hand ? "Lifting" : "See my cards", lookNow, "line look", { key: "look", id: "do-look", disabled: S.looking === g.hand, "data-key": "L", "data-do": "look." + g.hand }) : null;
   const idle = moves(big("pack", "Pack", null, null, "line", "P", false), big("bet", p.seen ? "Bet" : "Blind", live4(p) ? money(g.stake * (p.seen ? 2 : 1)) : null, null, "solid", "B", false), big("double", "Double", live4(p) ? money(g.stake * (p.seen ? 4 : 2)) : null, null, "accent", "D", false));
 
   if (done) return [banner(done), g.canShow || lookBtn ? moves(lookBtn && btn(h("span", { class: "fit" }, "See my cards"), lookNow, "big line", { key: "look2", "data-do": "look." + g.hand }), g.canShow ? btn(h("span", { class: "fit" }, "Show my cards"), () => send({ t: "show" }), "big line", { key: "show", "data-do": "show." + g.hand }) : null) : moves(h("p", { key: "next", class: "tell mid" }, p.chips ? "Next hand in a moment" : "You are out of chips"))];
@@ -270,7 +270,7 @@ function dock() {
         : moves(big("pack", "Pack", null, () => act("pack"), "line", "P"), big("show", c.allIn ? "All in, show" : "Show", money(c.show), () => act("show", c.show), "solid", "S"))];
   }
   const title = locked ? "One moment" : g.side?.step === "compare" ? "Side show" : g.side ? (g.side.asker === S.you ? `Asking ${nameOf(g.side.target)}` : `${nameOf(g.side.asker)} asks ${nameOf(g.side.target)}`) : turn ? `${nameOf(turn)}'s turn` : g.phase === "deal" ? "Dealing" : g.phase === "show" ? { show: `${who(g.payer)} paid for the show`, limit: "Pot limit reached", allin: "All in. Hands open" }[g.reason] : "One moment";
-  const story = g.side?.step === "compare" ? `${people([g.side.asker, g.side.target])} compare in private.` : g.side ? "A side show: the lower hand packs." : p.state === "packed" ? "You packed. Next hand soon." : p.state === "waiting" || p.state === "out" ? "You are in from the next hand." : p.state === "allin" ? "You are all in and stay to the end." : p.seen ? "" : "Looking doubles what you pay.";
+  const story = g.side?.step === "compare" ? `${people([g.side.asker, g.side.target])} compare in private.` : g.side ? "A side show: the lower hand packs." : p.state === "packed" ? "You packed. Next hand soon." : p.state === "waiting" || p.state === "out" ? "You are in from the next hand." : p.state === "allin" ? "You are all in and stay to the end." : p.seen || !["deal", "play"].includes(g.phase) ? "" : "Looking doubles what you pay.";
   return [head(title), row(p.state === "in" ? lookBtn : null, text(story)), idle];
 }
 
@@ -424,7 +424,7 @@ function fit() {
   if (!roomId) {
     const half = low() ? Math.round(w * 0.56) : w;
     canvas.style.setProperty("width", half + "px");
-    return table.resize(half, hh, low() ? 78 : Math.min(170, hh * 0.17), low() ? 14 : (app.querySelector(".homedock")?.offsetHeight ?? 150) + (hh < 640 ? 34 : 60));
+    return table.resize(half, hh, low() ? 78 : hh < 640 ? 58 : Math.min(170, hh * 0.17), low() ? 14 : (app.querySelector(".homedock")?.offsetHeight ?? 150) + (hh < 640 ? 34 : 60));
   }
   const tw = low() ? w - sideWidth() - 6 : w;
   canvas.style.setProperty("width", tw + "px");

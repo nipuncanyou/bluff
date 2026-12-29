@@ -16,8 +16,8 @@ const FLAT = [[], [[0.5, 0]], [[0.16, 0], [0.84, 0]], [[0, 0.42], [0.5, 0], [1, 
  */
 export function plan(zone, others, mine) {
   const { l, t, r, b } = zone, w = r - l, H = b - t, cx = (l + r) / 2, tall = w / H < 1.15, n = others.length;
-  const roomy = !tall && H >= 420, small = tall ? H < 420 : H < 420;
-  const P = { w: tall ? Math.min(118, Math.floor((w - 12) / 3)) : roomy ? 164 : 112, h: roomy ? 72 : small ? 48 : 58 };
+  const roomy = H >= 420 && w >= 690, small = tall ? H < 420 : H < 420;
+  const P = { w: roomy ? 164 : tall ? Math.min(118, Math.floor((w - 12) / 3)) : 112, h: roomy ? 72 : small ? 48 : 58 };
   const under = mine ? (small ? 24 : 32) : 4; // the name of your hand
   let own = mine ? clamp(74, H * (tall ? 0.235 : 0.27), 176) : 0;
   own = Math.min(own, (w - 24) / (WIDE * (1 + 2 * FAN)));
@@ -33,7 +33,7 @@ export function plan(zone, others, mine) {
   // The middle starts between the plates of the top row where they leave room, or else under them.
   const inner = [...seats.values()].filter((s) => s.y < t + P.h).map((s) => Math.abs(s.x - cx)), gap = inner.length ? Math.min(...inner) * 2 - P.w - 8 : w, tight = gap < (tall ? 60 : 100), aside = small && !tall;
   const middleTop = tight ? t + P.h + shown + 6 : t + (tall && rows > 1 || !tall && !roomy ? 4 : 14);
-  const rule = small ? 34 : 44, pot = roomy ? 42 : small ? 28 : 34, free = Math.max(40, top - middleTop - rule - pot - (small ? 8 : 22)), wide = tall ? w - 2 * P.w - 12 : Math.min(320, tight ? w * 0.4 : gap);
+  const rule = small ? 34 : roomy ? 52 : 44, pot = roomy ? 42 : small ? 28 : 34, free = Math.max(40, top - middleTop - rule - pot - (small ? 8 : 22)), wide = tall ? w - 2 * P.w - 12 : Math.min(320, tight ? w * 0.4 : gap);
   const pack = aside ? clamp(26, free * 0.9, 60) : clamp(26, Math.min(free * 0.42, tall ? wide / 1.6 : 100), roomy ? 100 : 74), chip = aside ? clamp(11, pack * 0.3, 18) : clamp(12, free * 0.165, roomy ? 40 : 28);
   const all = rule + pack + (aside ? 0 : chip * 3.1) + pot + 14, y0 = middleTop + Math.max(0, (top - middleTop - all) * 0.45);
   const px = aside ? cx - 48 : cx, py = y0 + rule + 4 + pack / 2; // on a phone on its side the pack and the chips share one row
