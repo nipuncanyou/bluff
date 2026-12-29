@@ -538,7 +538,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       else { const deepOne = y1(r.low.shown, s.shown) - lowTop + P.h + 1; r.mid = lowSeat((highEnd + lowTop + deepOne) / 2); }
       const midTop = y0(r.mid.shown, s.shown), topEnd = Math.max(y1(r.top.shown, s.shown), tall ? y1(r.top.hidden, s.hidden) + gap + rb * 2 + 5 : 0), highBet = tall ? y1(r.high.hidden, s.hidden) + gap + rb * 2 + 5 : 0;
       const heap = rp * 4.4;
-      const boardTop = (tall ? Math.max(topEnd, highEnd, highBet) : topEnd + (h - top - bottom) * 0.016) + gap; // on a wide table winning cards need room to rise
+      const boardTop = (tall ? Math.max(topEnd, highEnd, highBet) : topEnd + (h - size.top - size.bottom) * 0.016) + gap; // on a wide table winning cards need room to rise
       r.board = row(boardTop, s.board, 1);
       const boardEnd = y1(r.board, s.board);
       r.pot = boardEnd + gap + heap / 2;

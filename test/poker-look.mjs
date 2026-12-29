@@ -106,6 +106,7 @@ if (process.argv[1]?.endsWith("poker-look.mjs")) {
     for (const r of states.slice(1)) { sock.send(JSON.stringify(r.t ? r : { t: "state", now: Date.now(), room: r })); await page.waitForTimeout(300); await rest(); }
     await then?.(page); await page.waitForTimeout(350);
     const path = `test/shots/poker-${tag}-${name}-${width}.png`;
+    const plain = await page.evaluate(() => !!window.__scene.flat);
     await page.screenshot({ path }); made.push([name, width, height, path]);
     const out = await page.evaluate(() => {
       const out = [], hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1, open = document.querySelector(".menu");
@@ -119,6 +120,7 @@ if (process.argv[1]?.endsWith("poker-look.mjs")) {
       return [...new Set(out)];
     });
     const rules = (await page.evaluate(() => { document.querySelectorAll("#flat, #table").forEach((e) => e.remove()); document.querySelectorAll(".mini, .fc").forEach((e) => e.remove()); }), await audit(page)).filter((x) => !/handname.* height|pot height|chip radius|input. height|type=range/.test(x));
+    if (!FLAT && plain) out.push("the 3D table did not start");
     const all = [...out, ...rules, ...new Set(bad)];
     faults += all.length;
     console.log(name.padEnd(8), String(width).padEnd(5), all.join(" | ") || "clean");
