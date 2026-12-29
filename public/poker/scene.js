@@ -1096,7 +1096,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     if (fresh) for (const st of stacks.values()) if (st.kind === "bet") for (const c of st.list) if (c.legs.length && !c.legs[0].on) { const g = c.legs[c.legs.length - 1], d = t0 - TIMES.next.posted - g.at; if (d > 0) g.at += d; else t0 -= d; }
     // Hands that were folded slide to the muck, face down.
     const loose = [...cards].filter(([k]) => k[0] === "p" && !keys.has(k)).sort((a, b) => (a[0] < b[0] ? 1 : -1)), spare = list.filter((x) => x.key[0] === "m" && !cards.has(x.key));
-    let team = null, both = true, begin = now, lastFold = 0;
+    let team = null, whole = true, begin = now, lastFold = 0;
     const folds = () => { for (const [k, c] of cards) if (k[0] === "m") lastFold = Math.max(lastFold, endOf(c)); for (const c of moving) if (c.g && c.out) lastFold = Math.max(lastFold, endOf(c)); };
     folds();
     loose.forEach(([k, c], i) => {
@@ -1106,8 +1106,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
         begin = Math.max(now, i ? begin + 240 : 0, Math.min(now + LAG, lastFold - TIMES.fold.slide + 240), Math.min(betBy, now + LAG), endOf(c), loose[i + 1] ? endOf(loose[i + 1][1]) : 0);
         if (begin > now + LAG + 1) { begin = now; c.legs.length = 0; if (loose[i + 1]) loose[i + 1][1].legs.length = 0; }
       }
-      if (i % 2 === 0) both = spare.length > 1; // a hand is never torn apart
-      const x = both ? spare.shift() : null, up = Math.cos(c.flip) > -0.99, opts = { at: begin + (up ? TIMES.fold.turn : 0), ms: TIMES.fold.slide, ease: soft, lift: 0.03, team, snd: i % 2 ? null : "swish", end: i % 2 ? null : "card" };
+      if (i % 2 === 0) whole = spare.length > 1; // a hand is never torn apart
+      const x = whole ? spare.shift() : null, up = Math.cos(c.flip) > -0.99, opts = { at: begin + (up ? TIMES.fold.turn : 0), ms: TIMES.fold.slide, ease: soft, lift: 0.03, team, snd: i % 2 ? null : "swish", end: i % 2 ? null : "card" };
       if (up) go(c, { x: c.x, y: 0.008 + (i % 2) * 0.014, z: c.z, r: c.turn, flip: FACE_DOWN, tip: 0, s: c.s, dim: 0 }, { at: begin, ms: TIMES.fold.turn, ease: both, lift: 0.05 });
       c.out = !x;
       if (x) { cards.set(x.key, c); go(c, x.to, { ...opts, rise: x.to.y, done: blank }); } else go(c, { x: L.deck.x, y: deckTop + 0.02 + (i % 2) * 0.013, z: L.deck.z, r: 0.06, flip: FACE_DOWN, tip: 0, s: L.deck.s, dim: 0 }, { ...opts, rise: 0.008 + (i % 2) * 0.013, lift: 0.09, done: back1 });
