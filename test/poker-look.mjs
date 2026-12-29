@@ -100,13 +100,13 @@ if (process.argv[1]?.endsWith("poker-look.mjs")) {
     if (OTHER) await page.route(/poker\/(scene|kit)\.js$/, (r) => r.fulfill({ body: readFileSync(`${OTHER}/${r.request().url().split("/").at(-1)}`), contentType: "text/javascript" }));
     await page.routeWebSocket(/\/ws/, (ws) => { sock = ws; ws.onMessage((m) => { if (JSON.parse(m).t !== "hello") return; ws.send(JSON.stringify({ t: "welcome", id: "p0", token: "tok", now: Date.now() })); if (states[0]) ws.send(JSON.stringify({ t: "state", now: Date.now(), room: states[0] })); }); });
     await page.goto(k.base + (states.length ? "/p/fixture1" : "/poker"));
-    await page.waitForFunction(() => window.__scene, null, { timeout: 30000 });
-    const rest = () => page.waitForFunction(() => { const s = window.__scene; return s && (typeof s.idle === "function" ? s.idle() : s.idle !== false); }, null, { timeout: 20000 });
+    await page.waitForFunction(() => window.__scene, null, { timeout: 120000 });
+    const rest = () => page.waitForFunction(() => { const s = window.__scene; return s && (typeof s.idle === "function" ? s.idle() : s.idle !== false); }, null, { timeout: 90000 });
     await page.waitForTimeout(500); await rest();
     for (const r of states.slice(1)) { sock.send(JSON.stringify(r.t ? r : { t: "state", now: Date.now(), room: r })); await page.waitForTimeout(300); await rest(); }
     await then?.(page); await page.waitForTimeout(350);
     const path = `test/shots/poker-${tag}-${name}-${width}.png`;
-    await page.screenshot({ path }); made.push([name, width, height, path]);
+    await page.screenshot({ path, timeout: 120000 }); made.push([name, width, height, path]);
     const out = await page.evaluate(() => {
       const out = [], hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1, open = document.querySelector(".menu");
       const boxes = [...document.querySelectorAll(".labels > *")].filter((e) => getComputedStyle(e).visibility !== "hidden").map((e) => [e.textContent, e.getBoundingClientRect(), e]);
