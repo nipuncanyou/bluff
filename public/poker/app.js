@@ -214,11 +214,11 @@ const turnMs = () => (game().settings?.turnTime || 30) * 1000;
 const settled = () => !table?.landed || [...game().board, ...(me()?.cards ?? [])].every((c) => !c || table.landed(c) !== false);
 /** Hands are named, and winners told, once the cards they are made of have been turned up. */
 const turned = (list) => !table?.landed || list.every((c) => !c || table.landed(c) !== false);
-let opened = 0;
+let openHand = 0;
 function allOpen() {
   const g = game();
-  if (opened !== g.hand && turned([...g.board, ...g.players.flatMap((p) => (p.shown && inHand(p) && p.cards) || [])])) opened = g.hand;
-  return opened === g.hand;
+  if (openHand !== g.hand && turned([...g.board, ...g.players.flatMap((p) => (p.shown && inHand(p) && p.cards) || [])])) openHand = g.hand;
+  return openHand === g.hand;
 }
 /** Your best hand, named once the cards it is made of lie on the table. */
 let named = { hand: 0, text: "" };
