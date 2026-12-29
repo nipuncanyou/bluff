@@ -1051,7 +1051,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     const b = middle(chips);
     for (const c of chips) { const n = lanes.get(c.v) ?? lanes.set(c.v, []).get(c.v); n.push(c); }
     const columns = [...lanes.values()].flatMap((n) => Array.from({ length: Math.ceil(n.length / 12) }, (_, i) => n.slice(i * 12, i * 12 + 12)));
-    columns.forEach((n, i) => { const [x, z] = HEAP[i % HEAP.length], q = { x: (x + seat.dir * 0.7) * DIA * to.s, z: z * DIA * to.s, x0: a.x, z0: a.z, x1: b.x, z1: b.z, from: spot ? 0 : 0.55 }; // without a stop on the way it stays one heap until it is nearly there
+    columns.forEach((n, i) => { const [x, z] = HEAP[i % HEAP.length], q = { x: (x + (mine ? 0 : seat.dir * 0.7)) * DIA * to.s, z: z * DIA * to.s, x0: a.x, z0: a.z, x1: b.x, z1: b.z, from: spot ? 0 : 0.55 }; // without a stop on the way it stays one heap until it is nearly there
       for (const c of n) c.sort = columns.length > 1 ? q : null; });
     chips.forEach((c, i) => go(c, c.rest, { at: when, ms, ease: spot ? soft : shove, sort: c.sort, ...way(mine && !spot), flock: back, block: two, end: i ? null : "clay" }));
   }
