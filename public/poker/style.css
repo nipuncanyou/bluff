@@ -73,6 +73,8 @@ small { font-size: 13px; }
 .tag i.fit { min-width: 0; padding: 0 5px; overflow: hidden; font-size: 16px; line-height: 18px; font-weight: 800; }
 .tag i.line-word { font-size: 15px; line-height: 18px; }
 .tag i.line-did { background: var(--felt); font-size: 15px; }
+.tag i:is(.line-odds, .line-ahead) { background: var(--felt); color: var(--white); font-size: 18px; font-weight: 900; } .tag i.line-ahead { background: var(--white); color: var(--ink); }
+.btn.handname strong { display: inline-block; margin-right: 8px; font-size: 1.15em; font-weight: 900; } .btn.handname strong.ahead { padding: 0 6px; background: var(--white); color: var(--ink); } .beside .btn.withodds b { display: none; } .beside .btn.handname strong { margin: 0; font-size: 18px; }
 .tag i.line-all { background: var(--red); color: var(--white); }
 .tag.now, .tag.won { background: var(--white); color: var(--ink); }
 .tag.now .letter, .tag.won .letter { background: none; border-right: 2px solid var(--ink); }

@@ -4,6 +4,7 @@ import { load, save } from "../store.js";
 import * as sound from "../sound.js";
 import { shrink } from "../photo.js";
 import { cardFace, createFlat } from "./flat.js";
+import { percent } from "./odds.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("table"), flatRoot = $("flat"), app = $("app"), live = $("live");
@@ -260,6 +261,38 @@ function handName() {
   return named.text;
 }
 
+// ---- how often each open hand wins, once everybody is all in ----
+let counter = null, chance = { hand: 0, key: "", asked: "", list: new Map() };
+function count(job) {
+  const got = ({ key, list }) => { if (key !== chance.asked) return; chance.key = key; chance.list = new Map(job.ids.map((id, i) => [id, list[i]])); render(); };
+  const here = () => import("./odds.js").then((m) => got({ key: job.key, list: m.odds(job.hands, job.board) }));
+  try {
+    counter ??= new Worker("/poker/odds-worker.js", { type: "module" });
+    counter.onmessage = ({ data }) => got(data);
+    counter.onerror = () => { counter = { postMessage: here }; here(); }; // an old browser counts on the page
+    counter.postMessage({ key: job.key, hands: job.hands, board: job.board });
+  } catch { counter = { postMessage: here }; here(); }
+}
+/** Asked for again whenever another card lies open. Until the answer is there, the last one stands. */
+function noteChance() {
+  const g = game();
+  if (!g || chance.hand !== g.hand) chance = { hand: g?.hand ?? 0, key: "", asked: "", list: new Map() };
+  if (!g || g.phase === "pay" || g.phase === "wait") { chance.list = new Map(); chance.asked = ""; return; }
+  const live = g.players.filter((p) => p.state === "in" || p.state === "allin");
+  if (live.length < 2 || live.some((p) => !p.shown || !p.cards?.[0]) || !turned(live.flatMap((p) => p.cards))) return;
+  const up = g.board.filter((c) => turned([c])).length, board = g.board.slice(0, up < 3 ? 0 : up), key = [g.hand, ...live.map((p) => p.id + p.cards.join("")), ...board].join();
+  if (key === chance.asked) return;
+  chance.asked = key;
+  count({ key, ids: live.map((p) => p.id), hands: live.map((p) => p.cards), board });
+}
+/** "68%", with the chance of a split beside it when that is worth knowing. */
+function chanceOf(id) {
+  const c = chance.list.get(id);
+  if (!c) return null;
+  const top = Math.max(...[...chance.list.values()].map((x) => x.win));
+  return { text: c.tie >= 0.995 ? "Split" : percent(c.win) + (c.tie >= 0.05 ? `, split ${percent(c.tie)}` : ""), ahead: c.win === top && c.win > 0 };
+}
+
 const MOVES = { check: "Check", call: "Call", bet: "Bet", raise: "Raise" };
 const SAID = 3200;
 /** What somebody just did stands on their plate for a moment, then their chips are back. */
@@ -275,7 +308,8 @@ function plate(p, up) {
   const g = game(), s = seat(p.id), turn = g.turn?.id === p.id, on = inHand(p) && g.phase !== "wait", talk = S.says.get(p.id)?.text, did = S.did.get(p.id)?.word, name = p.name ?? s?.name ?? "";
   const shows = on && p.shown && p.handName && (g.phase === "showdown" || g.phase === "pay") && turned([...g.board, ...(p.cards ?? [])]) ? handText(p.handName, true) : null;
   const folded = p.state === "folded" && g.phase !== "wait", gone = s && !s.online && (turn || !on);
-  const [line, look] = up ? [`+${money(up)}`, "gain"] : talk ? [talk, "word"] : shows ? [shows, "word"] : folded ? ["Fold", "fold"] : p.state === "allin" ? ["All in", "all"] : p.sittingOut ? ["Sitting out", "word"] : gone ? ["Away", "word"]
+  const odds = chanceOf(p.id);
+  const [line, look] = up ? [`+${money(up)}`, "gain"] : odds ? [odds.text, odds.ahead ? "ahead" : "odds"] : talk ? [talk, "word"] : shows ? [shows, "word"] : folded ? ["Fold", "fold"] : p.state === "allin" ? ["All in", "all"] : p.sittingOut ? ["Sitting out", "word"] : gone ? ["Away", "word"]
     : p.state === "waiting" && g.phase !== "wait" ? ["Next hand", "word"] : p.chips === 0 && !on ? ["No chips", "word"] : did ? [did, "did"] : [stack(p.chips), "chips"];
   return h("div", { key: "n" + p.id, class: "tag" + (up ? " won" : turn ? " now" : !on && g.phase !== "wait" || p.sittingOut ? " off" : ""), "data-at": p.id, "data-kind": "tag" },
     s?.photo ? h("img", { key: s.photo, class: "face", src: `/photo/${S.room.id}/${s.photo}`, alt: "" }) : h("span", { key: "initial", class: "face letter", "aria-hidden": "true" }, [...name][0]?.toUpperCase() ?? ""),
@@ -287,7 +321,7 @@ function labels() {
   if (paying && allOpen()) for (const r of g.results ?? []) for (const w of r.winners) won.set(w.id, (won.get(w.id) ?? 0) + w.amount);
   for (const p of g.players) {
     if (p.id !== S.you) list.push(plate(p, won.get(p.id)));
-    else if (handName()) list.push(btn(h("b", null, handName()), () => open("ranks"), "handname" + (won.get(p.id) ? " won" : ""), { key: "hand", "data-at": p.id, "data-kind": "hand", "aria-label": `Your best hand: ${handName()}. Show what beats what.` }));
+    else if (handName()) list.push(btn([chanceOf(p.id) ? h("strong", { key: "odds", class: chanceOf(p.id).ahead ? "ahead" : null }, chanceOf(p.id).text) : null, h("b", { key: "name" }, handName())], () => open("ranks"), "handname" + (won.get(p.id) ? " won" : chanceOf(p.id) ? " withodds" : ""), { key: "hand", "data-at": p.id, "data-kind": "hand", "aria-label": `Your best hand: ${handName()}.${chanceOf(p.id) ? ` Chance to win: ${chanceOf(p.id).text}.` : ""} Show what beats what.` }));
     if (p.bet) list.push(h("div", { key: "b" + p.id, class: "stake", "data-at": p.id, "data-kind": "bet" }, table?.flat ? h("svg", { class: "chip", "aria-hidden": "true" }, h("use", { href: "#chip" })) : null, h("b", null, money(p.bet))));
   }
   // One pot, with every bet in it. When somebody is all in for less, a tap lists who can win which part.
@@ -640,6 +674,7 @@ addEventListener("click", (e) => {
 function render() {
   document.title = can() && !S.sent ? "Your turn. Poker" : "Poker";
   const back = document.activeElement?.id;
+  if (S.room) noteChance();
   patch(app, view().filter(Boolean));
   plateSize(); squeeze(); syncRaise(); mark(); place();
   if (back && document.activeElement === document.body) $(back)?.focus({ preventScroll: true });
