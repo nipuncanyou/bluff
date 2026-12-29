@@ -38,7 +38,7 @@ export const TIMES = {
   turn: { slide: 370, beat: 140, turn: 420, tense: 420, tenseTurn: 640 },
   river: { slide: 370, beat: 230, turn: 420, peel: 1190 },
   show: { turn: 640 },
-  win: { pot: 2600, read: 850, unseen: 420, cut: 360, push: 900, stop: 40, draw: 400, share: 130, rise: 120, lift: 480 },
+  win: { pot: 2600, read: 850, unseen: 420, swept: 120, cut: 360, push: 900, stop: 40, draw: 400, share: 130, rise: 120, lift: 480 },
   next: { flip: 300, gather: 320, far: 75, posted: 300, deal: 340, button: 820, along: 520 },
   camera: { push: 0.03, more: 0.018, ms: 1500, back: 1000 },
 };
@@ -958,7 +958,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     view.results.forEach((r, i) => {
       const from = stacks.get("pot:" + i);
       if (!from || !r.winners.length) return;
-      const at = potTime(i) + (seen ? TIMES.win.read : TIMES.win.unseen), many = r.winners.length, taken = [];
+      // Won without a showdown, there is nothing to read: only the cards just thrown away have to be out of its path.
+      const at = seen ? potTime(i) + TIMES.win.read : Math.max(potTime(i) + (end ? TIMES.win.swept : TIMES.win.unseen), pushed), many = r.winners.length, taken = [];
       const shares = many > 1 ? cut(from, r.winners.map((w) => w.amount)) : [take(from, Math.min(r.winners[0].amount, sum(from.list)))];
       r.winners.forEach((w, k) => {
         const to = stacks.get("stack:" + w.id), seat = seats.get(w.id);
