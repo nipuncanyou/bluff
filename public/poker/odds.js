@@ -1,6 +1,16 @@
 // How often each open hand wins, once everybody is all in. Every board that can still come is counted, so nothing is guessed.
 //   odds([["AS","AH"],["KD","KC"]], ["2S","7D","9C"]) -> [{win, tie}, ...] as shares of 1
 // Only the open hands and the board are taken out of the deck, so everybody at the table is told the same.
+//
+//   odds(hands, board, { omaha, board2 })
+//   omaha   four cards in each hand, of which exactly two count, with exactly three of the board. Known by itself from four
+//           cards. Also before the flop every board is counted, no sample is taken: about a million, from a table.
+//   board2  the second board when it is run twice, with the cards both boards share at its beginning. Then win is the
+//           average of the chance to win the first board alone and the chance to win the second one alone, tie the average
+//           of the two chances to share. So win is also the part of the pot a player can expect to win outright: 0.5 for
+//           somebody who has won one of two finished boards. It is not the chance to win both. The known cards of each board
+//           cannot come on the other. The boards take their missing cards from one deck, but each alone is still any set of
+//           cards left in it, equally likely, so the two can be counted one at a time and the average is exact.
 const RANKS = "23456789TJQKA", SUITS = "SHDC";
 const code = (id) => { const r = RANKS.indexOf(id.slice(0, -1) === "10" ? "T" : id.slice(0, -1)), s = SUITS.indexOf(id.at(-1)); if (r < 0 || s < 0) throw new RangeError("not a card: " + id); return s * 13 + r; };
 
@@ -27,11 +37,56 @@ function score(a, b, c, d) {
   return TOP[5][all];
 }
 
-export function odds(hands, board = []) {
-  const n = hands.length, own = hands.map((h) => h.map(code)), base = board.map(code), used = new Set([...own.flat(), ...base]);
-  if (used.size !== n * 2 + base.length) throw new RangeError("the same card twice");
-  const deck = []; for (let c = 0; c < 52; c++) if (!used.has(c)) deck.push(c);
-  const mask = new Int32Array(n * 4), win = new Float64Array(n), tie = new Float64Array(n), got = new Float64Array(n);
+/** Ranks and suits of a hand's cards and of a board's, for Omaha: the best of 6 pairs with 10 threes. */
+let FIVE = null; // for every two ranks with every three ranks: the score without a flush. 91 x 455
+const TWO = new Uint8Array(169), THREE = new Uint16Array(2197);
+function table() {
+  const twos = [], threes = [];
+  for (let a = 0; a < 13; a++) for (let b = a; b < 13; b++) { TWO[a * 13 + b] = TWO[b * 13 + a] = twos.length; twos.push([a, b]); }
+  for (let a = 0; a < 13; a++) for (let b = a; b < 13; b++) for (let c = b; c < 13; c++) { for (const [x, y, z] of [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]]) THREE[x * 169 + y * 13 + z] = threes.length; threes.push([a, b, c]); }
+  FIVE = new Int32Array(91 * 455);
+  twos.forEach((p, i) => threes.forEach((t, j) => {
+    const suits = [0, 0, 0, 0], five = [...p, ...t];
+    if (five.every((r) => r === five[0])) return; // there are only four of a rank
+    five.forEach((r, k) => { let s = k === 4 ? 1 : 0; while (suits[s] >> r & 1) s = (s + 1) % 4; suits[s] |= 1 << r; }); // never five of a suit
+    FIVE[i * 455 + j] = score(...suits);
+  }));
+}
+function omahaCount(own, base, deck, win, tie) {
+  if (!FIVE) table();
+  const n = own.length, pairs = new Int32Array(n * 6), suited = [], got = new Int32Array(n), b = [...base, 0, 0, 0, 0, 0].slice(0, 5), r = new Int32Array(5), at = new Int32Array(10), held = new Int32Array(4);
+  own.forEach((h, i) => {
+    let k = i * 6;
+    const flush = [[], [], [], []];
+    for (let x = 0; x < 3; x++) for (let y = x + 1; y < 4; y++) { pairs[k++] = TWO[h[x] % 13 * 13 + h[y] % 13] * 455; if ((h[x] / 13 | 0) === (h[y] / 13 | 0)) flush[h[x] / 13 | 0].push(1 << h[x] % 13 | 1 << h[y] % 13); }
+    suited.push(flush);
+  });
+  let boards = 0;
+  const count = () => {
+    held.fill(0);
+    for (let i = 0; i < 5; i++) { r[i] = b[i] % 13; held[b[i] / 13 | 0] |= 1 << r[i]; }
+    for (let i = 0, k = 0; i < 3; i++) for (let j = i + 1; j < 4; j++) for (let l = j + 1; l < 5; l++) at[k++] = THREE[r[i] * 169 + r[j] * 13 + r[l]];
+    let suit = -1, best = -1, many = 0;
+    for (let s = 0; s < 4; s++) if (COUNT[held[s]] > 2) suit = s;
+    for (let i = 0; i < n; i++) {
+      let top = 0;
+      for (let p = i * 6, end = p + 6; p < end; p++) for (let k = 0, from = pairs[p]; k < 10; k++) { const v = FIVE[from + at[k]]; if (v > top) top = v; }
+      if (suit >= 0) for (const two of suited[i][suit]) {
+        const m = held[suit];
+        for (let x = m; x; x &= x - 1) for (let y = x & x - 1; y; y &= y - 1) for (let z = y & y - 1; z; z &= z - 1) { const f = two | x & -x | y & -y | z & -z, v = RUN[f] ? 8 * 67108864 + RUN[f] : 5 * 67108864 + TOP[5][f]; if (v > top) top = v; }
+      }
+      got[i] = top;
+      if (top > best) { best = top; many = 1; } else if (top === best) many++;
+    }
+    for (let i = 0; i < n; i++) if (got[i] === best) (many === 1 ? win : tie)[i]++;
+    boards++;
+  };
+  const go = (from, place) => { if (place === 5) return count(); for (let k = from; k <= deck.length - (5 - place); k++) { b[place] = deck[k]; go(k + 1, place + 1); } };
+  go(0, base.length);
+  return boards;
+}
+function holdemCount(own, base, deck, win, tie) {
+  const n = own.length, mask = new Int32Array(n * 4), got = new Float64Array(n);
   own.forEach((h, i) => { for (const c of h) mask[i * 4 + (c / 13 | 0)] |= 1 << c % 13; });
   const suits = new Int32Array(4); for (const c of base) suits[c / 13 | 0] |= 1 << c % 13;
   let boards = 0;
@@ -49,7 +104,19 @@ export function odds(hands, board = []) {
     for (let k = from; k <= deck.length - need; k++) { const c = deck[k], s = c / 13 | 0, b = 1 << c % 13; suits[s] |= b; go(k + 1, need - 1); suits[s] ^= b; }
   };
   go(0, 5 - base.length);
-  return hands.map((_, i) => ({ win: win[i] / boards, tie: tie[i] / boards }));
+  return boards;
+}
+
+export function odds(hands, board = [], { omaha = hands[0]?.length === 4, board2 = null } = {}) {
+  const own = hands.map((h) => h.map(code)), all = own.flat(), boards = (board2 ? [board, board2] : [board]).map((b) => b.map(code)), known = new Set(boards.flat());
+  if (new Set(all).size !== all.length || all.some((c) => known.has(c)) || boards.some((b) => new Set(b).size !== b.length)) throw new RangeError("the same card twice");
+  if (own.some((h) => h.length !== (omaha ? 4 : 2))) throw new RangeError(`every hand needs ${omaha ? "four" : "two"} cards`);
+  const used = new Set([...all, ...known]), deck = []; for (let c = 0; c < 52; c++) if (!used.has(c)) deck.push(c);
+  const each = boards.map((base) => {
+    const win = new Float64Array(own.length), tie = new Float64Array(own.length), n = (omaha ? omahaCount : holdemCount)(own, base, deck, win, tie);
+    return hands.map((_, i) => ({ win: win[i] / n, tie: tie[i] / n }));
+  });
+  return each.length < 2 ? each[0] : each[0].map((a, i) => ({ win: (a.win + each[1][i].win) / 2, tie: (a.tie + each[1][i].tie) / 2 }));
 }
 
 /** A share as people read it. Never 0% or 100% while it is not certain. */
