@@ -670,12 +670,12 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
         for (let k = board.s; !found && k > board.s * 0.3; k *= 0.975) {
           const fits = [];
           for (let top = t; top < bottom; top += 3) {
-            const a = row(top, k, 1), e = y1(a, k), b = row(e + Math.max(6, (e - top) * 0.15), k, 1), end = y1(b, k), half = (4 * 1.11 + 1) * W * k / 2 * across(b);
+            const a = row(top, k, 1), e = y1(a, k), b = row(e + Math.max(6, (e - top) * 0.15), k, 1), end = y1(b, k), half = (4 * 1.11 + 1) * W * k / 2 * across(b); // below: the winning cards of the second row come towards the pot
             if (end > bottom) break;
             const block = { l: cx - half, r: cx + half, t: top, b: end };
             if (block.l < 4 || !free(block, gap * 0.7) || ![a, b].every((z) => inside(W * k * 2.72, Math.abs(z) + H / 2 * k, 0.03))) continue;
             let spot = null;
-            for (let y = beside ? top + ph / 2 + tower : end + gap + ph / 2 + tower; y < bottom - (wide ? ph / 2 : ph / 2 + 18); y += 3) for (const x of beside ? [block.r + gap + r.rp * 4.8, block.l - gap - pw / 2 - 68] : [potX]) {
+            for (let y = beside ? top + ph / 2 + tower : end + gap + 0.13 * k * across(b) + ph / 2 + tower; y < bottom - (wide ? ph / 2 : ph / 2 + 18); y += 3) for (const x of beside ? [block.r + gap + r.rp * 4.8, block.l - gap - pw / 2 - 68] : [potX]) {
               const g = ground(x, y), far = Math.abs(y - (beside ? (top + end) / 2 : r.pot)) + (x < cx ? 0.5 : 0);
               if ((!spot || far < spot.far) && inside(g.x, g.z, pw / 2 / across(0)) && heap(x, y).every((o) => free(o, wide ? 9 : 3))) spot = { x, y, g, far };
             }
@@ -778,6 +778,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       for (let k = 1; k < 16 && cost < least; k++) {
         const u = k / 16, a = (1 - u) ** 2, b = 2 * u * (1 - u), px = a * x + b * vx + u * u * h.x, pz = a * z + b * vz + u * u * h.z, left = 1 - 0.6 * u, w = (wide + CHIP_R * L.bet) * left, d = (deep + CHIP_R * L.bet) * left;
         for (const c of lying) cost += Math.max(0, Math.min(c.w + w - Math.abs(px - c.x), c.h + d - Math.abs(pz - c.z))) * 4;
+        if (k < 9 && (two || holes > 2) && !inside(px, pz, CHIP_R * L.bet)) cost += 0.3; // not along the rail
       }
       if (cost < least) { least = cost; hit = cost - long; via = i || j ? { x: vx, z: vz } : null; }
     }
@@ -1196,7 +1197,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       if (best.hit && view.board.length) for (const side of [-1, 1]) { const p = plan(closed(side)); if (p.hit < best.hit) best = p; }
       if (best.shape && best.shape !== shut) {
         let i = 0;
-        for (const [key, to] of best.shape) { const c = cards.get(key); if (c) go(c, to, { at, ms: S.room, ease: soft, snd: i++ ? null : "swish" }); }
+        const team = [];
+        for (const [key, to] of best.shape) { const c = cards.get(key); if (c) go(c, to, { at, ms: S.room, ease: soft, team, snd: i++ ? null : "swish" }); }
         shut = best.shape;
       }
       // 1. out from under the plates of whoever pays
@@ -1221,7 +1223,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       open = there + 60;
       at = Math.max(at + S.all, end + 200);
     });
-    if (shut) for (const x of lifted) { const c = shut.has(x.key) && cards.get(x.key); if (c) go(c, x.to, { at: open, ms: S.room, ease: soft }); }
+    const apart = [];
+    if (shut) for (const x of lifted) { const c = shut.has(x.key) && cards.get(x.key); if (c) go(c, x.to, { at: open, ms: S.room, ease: soft, team: apart }); }
     stages.push({ at, show: null });
   }
   /** Divides a pile so that the shares look alike: the biggest chip that would be left over is changed, then each goes to whoever is owed the most. */
@@ -1319,13 +1322,24 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     places.sort((a, b) => a.far - b.far);
     const clear = (p) => { way(seat, { x: p.x + dx, z: p.z + dz }, w - r, h - r); p.hit = way.hit; return p; };
     if (!start) { let best = null; for (let i = 0; i < places.length && i < 24; i += 3) { const p = clear(places[i]); if (!best || p.hit < best.hit - 0.01) best = p; if (best.hit <= 0.01) break; } return best; }
-    for (let i = 0; i < places.length && i < 40; i += i < 6 ? 1 : 3) {
+    // Two boards or hands of four leave less room: then every place is weighed by the way on under the plate as well, and the
+    // way there may wind round whatever lies between.
+    const crowded = two || holes > 2, tried = [];
+    if (crowded) lying = lying.flatMap((b) => { // the pile right beside it is no obstacle, as long as the heap goes the other way
+      const gx = Math.abs(b.x - start.x - dx) - w, gz = Math.abs(b.z - start.z - dz) - h;
+      return gx >= b.w || gz >= b.h ? b : Math.max(gx, gz) < 0 ? [] : gx > gz ? { ...b, w: gx - 0.002 } : { ...b, h: gz - 0.002 };
+    });
+    let best = null;
+    for (let i = 0; i < places.length && i < (crowded ? 90 : 40); i += i < 6 ? 1 : i < 40 ? 3 : 7) {
       const p = places[i];
       let straight = true;
       for (let k = 1; straight && k < 20; k++) straight = open(mix(start.x, p.x, k / 20) + dx, mix(start.z, p.z, k / 20) + dz, w, h, lying);
-      if (straight || (p.path = roundBoard(start, p, w, h, dx, dz, lying))) return clear(p);
+      if (straight || (p.path = roundBoard(start, p, w, h, dx, dz, lying))) { clear(p); if (!crowded || p.hit <= 0.01) return p; if (!best || p.hit < best.hit) best = p; } else tried.push(p);
     }
-    return null;
+    if (!crowded) return null;
+    const goals = tried.map(clear).filter((p) => p.hit < (best?.hit ?? Infinity) - 0.01).sort((a, b) => a.hit - b.hit).slice(0, 8);
+    if (goals.length) for (const [i, { path, hit }] of ways({ x: start.x + dx, z: start.z + dz }, goals.map((p) => ({ x: p.x + dx, z: p.z + dz })), lying, Math.max(w, h)).entries()) if (!hit) { goals[i].path = path.map((v, k) => v - (k % 2 ? dz : dx)); return goals[i]; }
+    return best;
   }
   const spread = (n) => { const at = potSpots(n); for (let i = 0; i < n; i++) { const st = stacks.get("pot:" + i); if (st) pile(st.key, "pot", at[i], at[i].s); } };
   // ---- cards ----
@@ -1386,6 +1400,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     for (const [k, c] of cards) if (k[0] === "b") street = Math.max(street, Math.min(now + LAG, endOf(c)));
     for (const x of list) if (x.up && x.p && !x.mine && cards.has(x.key)) street = Math.max(street, Math.min(now + LAG, endOf(cards.get(x.key))));
     if (list.some((x) => x.up && x.p && cards.get(x.key)?.rest?.flip)) street = Math.max(street, Math.max(now, settled) + TIMES.show.turn + 40); // hands are turned up first
+    if (loose.size && (view.bomb || two || holes > 2)) street = Math.max(street, lastFold - TIMES.flop.after); // whoever leaves as the board comes is out of its way
     const dealt = list.filter((x) => x.key[0] === "b" && !cards.has(x.key));
     // Two cards each, or four, one at a time, starting left of the button.
     const b0 = buttonAt(view), turnOf = (p) => (p.spot - b0 + 7) % 8, hole = list.filter((x) => x.key[0] === "p" && !cards.has(x.key)).sort((a, b) => b.k - a.k || turnOf(a.p) - turnOf(b.p));
@@ -1453,9 +1468,10 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     for (let i = 1; i < pots; i++) for (const x of wanted(view, you, i)) { const c = cards.get(x.key); if (!near(c.rest, x.to)) go(c, x.to, { at: potTime(i) + 60, ms: 460, ease: both }); }
     if (fresh) faces();
   }
-  /** Run twice: this street of both boards is laid out face down, first the upper row, then the lower one, and turned up in that order. */
+  /** Run twice: this street of both boards is laid out face down, and turned up: first the upper row, then the lower one. */
   function dealBoth(dealt, street, tense) {
     const Z = TIMES.twice, F = TIMES.flop, list = dealt.sort((a, b) => a.run - b.run || a.i - b.i), n = list.length, slide = street + F.after;
+    const thrown = [...list].sort((a, b) => b.run - a.run || a.i - b.i); // the lower row goes out first: no card has to overtake another
     let at = slide + (n - 1) * Z.gap + F.slide + F.beat + (tense ? F.tense / 2 : 0);
     list.forEach((x, k) => {
       const c = kit.makeCard();
@@ -1463,7 +1479,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       c.mate = "b";
       kit.print(c, x.id);
       fromDeck(c);
-      go(c, { ...x.to, y: 0.006, flip: FACE_DOWN, dim: 0 }, { at: slide + k * Z.gap, ms: F.slide, ease: pitch, lift: 0.05, rail: -1, snd: "deal", end: "card" });
+      go(c, { ...x.to, y: 0.006, flip: FACE_DOWN, dim: 0 }, { at: slide + thrown.indexOf(x) * Z.gap, ms: F.slide, ease: pitch, lift: 0.05, rail: -1, snd: "deal", end: "card" });
       const next = list[k + 1], other = next && next.run !== x.run;
       if (x.i === 4 && tense) { go(c, x.to, { at: at - F.beat - F.tense / 2, ms: Z.peel, ease: late, lift: 0.03, turn: peeled, end: "flip", done: onChange }); at += Z.look; } // the last card of each is peeled up
       else { go(c, x.to, { at, ms: x.i < 3 ? F.turn : TIMES.turn.turn + 120, ease: both, lift: 0.16, curl: 0.5, end: "flip", done: onChange }); at += x.i < 3 ? Z.each + (other ? Z.beat : 0) : TIMES.turn.turn + 60; }

@@ -66,7 +66,7 @@ const OMAHA = { 0: ["AS", "KS", "QH", "JH"], 1: ["AH", "AD", "7C", "6C"], 2: ["K
 const TWO = Object.fromEntries(Object.entries(OMAHA).map(([i, c]) => [i, c.slice(0, 2)])), handsOf = () => (GAME === "omaha" ? OMAHA : TWO);
 
 async function contact(k, file, shots, cols, w) {
-  const sheet = await (await k.browser.newContext({ viewport: { width: cols * w, height: 900 } })).newPage(), html = path.join(OUT, `x-${file}.html`);
+  const sheet = await (await k.browser.newContext({ viewport: { width: cols * w, height: 300 } })).newPage(), html = path.join(OUT, `x-${file}.html`);
   writeFileSync(html, `<body style="margin:0;background:#222;font:13px sans-serif;color:#fff"><div style="display:grid;grid-template-columns:repeat(${cols},${w}px)">${shots.map(([f, t]) => `<div style="position:relative;padding:1px"><img src="raw/${f}" style="width:${w - 2}px;display:block"><b style="position:absolute;left:3px;bottom:3px;background:#000;padding:1px 4px">${t}</b></div>`).join("")}</div>`);
   await sheet.goto("file://" + html); await sheet.waitForTimeout(150);
   await sheet.screenshot({ path: path.join(OUT, `${file}.png`), fullPage: true });
@@ -108,6 +108,8 @@ const STORIES = {
   twice: { n: 4, settings: { twice: true }, moves: [F, ["raise", 60], C, F, ["raise", 940], C], shoot: [["open", 12, 280], ["cards4", 12, 290], ["cards5", 18, 240]] },
   pay: { n: 4, settings: { twice: true }, moves: [F, ["raise", 60], C, F, ["raise", 940], C], shoot: [["pay", 36, 290]] },
   side: { n: 4, chips: [1000, 300, 640, 1000], settings: { twice: true }, moves: [F, ["raise", 1000], C, C], shoot: [["pay", 48, 310]] },
+  // six seats, four hands up, two pots: whoever sits low on the right is paid
+  low: { n: 6, chips: [1000, 300, 640, 1000, 640, 1000], settings: { twice: true }, hands: { ...OMAHA, 5: ["8H", "8D", "2H", "2C"], 2: ["KD", "KC", "9H", "10H"] }, moves: [F, F, ["raise", 1000], C, F, C], shoot: [["pay", 48, 300]] },
   seven: { n: N, game: "holdem", settings: { seven: 5 }, hands: { 0: ["7S", "2H"] }, moves: [...folds(Math.max(0, N - 3)), ["raise", 60], ...folds(2)], shoot: [["pay", 48, 190]] },
   seven5: { n: N, game: "holdem", settings: { seven: 5 }, hands: { 0: ["7S", "2H"], 2: ["KD", "QC"] }, board: ["7H", "2D", "9S", "4C", "JH"], moves: [...folds(Math.max(0, N - 3)), ["raise", 60], F, C, X, X, X, X, X, X], shoot: [["pay", 48, 240]] },
   nit: { n: N, game: "holdem", settings: { nit: 1 }, nit: true, moves: [...folds(Math.max(0, N - 3)), ["raise", 60], ...folds(2)], shoot: [["pay", 48, 190]] },

@@ -22,9 +22,12 @@ const TALL = {
 const TALL_BY = [[], ["T"], ["TL", "TR"], ["ML", "T", "MR"], ["ML", "TL", "TR", "MR"], ["ML", "TL", "T", "TR", "MR"], ["LL", "ML", "TL", "TR", "MR", "LR"], ["LL", "ML", "TL", "T", "TR", "MR", "LR"]];
 const WIDE_BY = [[], [[0.5, 0]], [[0.14, 0.1], [0.86, 0.1]], [[0, 0.44], [0.5, 0], [1, 0.44]], [[0, 0.5], [0.24, 0], [0.76, 0], [1, 0.5]], [[0, 0.55], [0.14, 0.06], [0.5, 0], [0.86, 0.06], [1, 0.55]], [[0.05, 0.84], [0, 0.38], [0.27, 0], [0.73, 0], [1, 0.38], [0.95, 0.84]], [[0.05, 0.84], [0, 0.4], [0.18, 0.02], [0.5, 0], [0.82, 0.02], [1, 0.4], [0.95, 0.84]]];
 const clamp = (lo, v, hi) => Math.max(lo, Math.min(hi, v));
+const PAY = 4800; // how long the server gives each payment. Its own numbers: see TIME in src/poker.js
+/** What is paid at the same moment, as lists of rows of view.results: the same rule as in scene.js. */
+const turnsOf = (view) => { const all = (view.results ?? []).map((_, i) => i); return view.twice == null || all.length < 4 ? all.map((i) => [i]) : [[0], [1], all.slice(2)]; };
 
 export function createFlat(root, { onFrame, sound }) {
-  let R = null, view = null, you = null, seats = new Map(), G = null, before = null;
+  let R = null, view = null, you = null, seats = new Map(), G = null, before = null, paid = null, timer = 0;
 
   function layout() {
     if (!R || !view) return;
@@ -65,7 +68,24 @@ export function createFlat(root, { onFrame, sound }) {
     if (order[0] && order[0].id !== you) seats.set(order[0].id, { x: mid, y: y + H - tagH / 2, edge: "bottom", card: seatCard, cardY: y + H - tagH - seatCard / 2, side: 0, bet: { x: mid, y: y + H - block - 14 } });
     else if (order[0]) seats.set(order[0].id, { x: mid, y: low + mine + 18, edge: "bottom", card: mine, cardY: low + mine / 2, me: true, bet: { x: mid, y: low - 18 } });
     const inset = tall ? 0.1 * w : 0.06 * w;
-    G = { board, boardY, mid, tall, mine, oval: { x: x + inset * (tall ? 0.5 : 0.7), y: y + (tall ? 18 : 22), w: w - inset * (tall ? 1 : 1.4), h: H - (tall ? 24 : 34) } };
+    // Omaha: four cards lie side by side as wide as the plate. Your own may overlap, down to the corner that names the card.
+    const four = view.players.some((p) => p.cards?.length > 2);
+    if (four) for (const s of seats.values()) {
+      if (!s.me) { const c = Math.min(s.card, (bw + 8) / 2.94); s.cardY += (s.card - c) / 2; s.card = c; s.step = 0.74; continue; }
+      const lack = tall ? 0 : clamp(0, boardY + board / 2 + 28 - (s.cardY - s.card / 2), Math.max(0, s.card - 60)); // the pot has its place above them
+      s.card -= lack; s.cardY += lack / 2;
+      const near = [...seats.values()].filter((o) => !o.me && o.y + tagH / 2 > low - 4 && o.y - tagH / 2 - seatCard < low + mine), room = Math.min(w - 16, ...near.map((o) => 2 * (Math.abs(o.x - mid) - bw / 2 - 6)));
+      s.step = clamp(0.3, (room / s.card - 0.72) / 3, 0.74);
+      if ((s.step * 3 + 0.72) * s.card > room) { const c = Math.max(60, room / 1.62); s.cardY -= (s.card - c) / 2; s.card = c; s.step = clamp(0.2, (room / c - 0.72) / 3, 0.74); }
+    }
+    // Run twice: nobody bets any more, so the two rows also take the room of the bets. Shared cards lie once, between them.
+    let double = null;
+    if (view.twice != null) {
+      const top = boardY - board / 2 - bet + 2, under = tall && threeRows ? rows[2] - 4 : low - 4, high = (end) => Math.min(board, (Math.min(end, boardY + board / 2 + 60) - top - 6) / 2);
+      const beside = high(under - 32) < 44, size = high(beside ? under : under - 32); // with little height the pot stands beside the rows
+      double = { h: size, y: [top + size / 2, top + size * 1.5 + 6], pot: beside ? { x: mid + size * 1.8 + 46, y: top + size + 3 } : { x: mid, y: top + size * 2 + 22 } };
+    }
+    G = { board, boardY, mid, tall, mine, double, oval: { x: x + inset * (tall ? 0.5 : 0.7), y: y + (tall ? 18 : 22), w: w - inset * (tall ? 1 : 1.4), h: H - (tall ? 24 : 34) } };
   }
 
   function draw() {
@@ -74,19 +94,25 @@ export function createFlat(root, { onFrame, sound }) {
     const px = (n) => Math.round(n) + "px";
     kids.push(h("div", { key: "rail", class: "rail", style: { left: px(o.x), top: px(o.y), width: px(o.w), height: px(o.h), "border-radius": px(Math.min(o.w, o.h) / 2) } },
       h("div", { class: "felt", style: { inset: px(rail), "border-radius": px(Math.min(o.w, o.h) / 2 - rail) } }, h("i", { class: "ring", style: { "border-radius": px(Math.min(o.w, o.h) / 2 - rail * 2) } }))));
-    const best = new Set(view.results?.flatMap((r) => r.winners.flatMap((x) => x.best ?? [])) ?? []);
-    const cls = (c) => (best.size ? (best.has(c) ? "best" : "rest") : "");
-    const bw = G.board * 0.72, gap = clamp(4, bw * 0.09, 10), full = bw * 5 + gap * 4;
+    // Run twice, the cards that win are marked for one payment at a time, as it is paid.
+    const now = turn(), paying = view.results?.filter((r, i) => view.twice == null || turnsOf(view)[now]?.includes(i)) ?? [], bestOf = (list) => new Set(list.flatMap((r) => r.winners.flatMap((x) => x.best ?? [])));
+    const best = bestOf(paying), mark = (set) => (c) => (best.size ? (set.has(c) ? "best" : "rest") : ""), cls = mark(best);
+    const D = G.double, high = D?.h ?? G.board, bw = high * 0.72, gap = clamp(4, bw * 0.09, 10), full = bw * 5 + gap * 4;
+    const place = (c, i, y, key, set) => {
+      const style = { left: px(G.mid - full / 2 + i * (bw + gap)), top: px(y - high / 2) };
+      if (!c) kids.push(h("i", { key: "slot" + key, class: "slot", style: { ...style, width: px(bw), height: px(high) } }));
+      else kids.push(cardFace(c, high, "on-table " + mark(set)(c), { key: c, style }));
+    };
     for (let i = 0; i < 5; i++) {
-      const c = view.board[i], left = G.mid - full / 2 + i * (bw + gap), style = { left: px(left), top: px(G.boardY - G.board / 2) };
-      if (!c) kids.push(h("i", { key: "slot" + i, class: "slot", style: { ...style, width: px(bw), height: px(G.board) } }));
-      else kids.push(cardFace(c, G.board, "on-table " + cls(c), { key: c, style }));
+      if (!D) place(view.board[i], i, G.boardY, i, best);
+      else if (i < view.twice) place(view.board[i], i, (D.y[0] + D.y[1]) / 2, i, best);
+      else for (const run of [0, 1]) place((run ? view.board2 : view.board)?.[i], i, D.y[run], i + run * 5, bestOf(paying.filter((r) => (r.run ?? 0) === run)));
     }
     for (const p of view.players) {
       const s = seats.get(p.id);
       if (!s) continue;
       if (p.cards) {
-        const step = s.me ? s.card * 0.74 : s.card * (p.cards[0] ? 0.74 : 0.42), cw = s.card * 0.72, left = s.x - (step + cw) / 2, y = s.cardY - s.card / 2 + (p.cards[0] ? 0 : s.tuck ?? 0); // unseen cards are tucked behind the plate, shown ones stand clear of it
+        const n = p.cards.length, step = s.card * (n > 2 ? (p.cards[0] ? s.step : 0.24) : s.me || p.cards[0] ? 0.74 : 0.42), cw = s.card * 0.72, left = s.x - (step * (n - 1) + cw) / 2, y = s.cardY - s.card / 2 + (p.cards[0] ? 0 : s.tuck ?? 0); // unseen cards are tucked behind the plate, shown ones stand clear of it
         p.cards.forEach((c, i) => {
           const style = { left: px(left + i * step), top: px(y) };
           kids.push(c ? cardFace(c, s.card, "on-table " + (s.me ? "mine " : "") + (p.state === "folded" ? "gone " : "") + (p.shown || s.me ? cls(c) : ""), { key: p.id + i + c, style }) : back(s.card, "on-table", { key: p.id + i, style }));
@@ -96,10 +122,27 @@ export function createFlat(root, { onFrame, sound }) {
     patch(root, kids);
   }
 
+  /** Which payment is on: they follow one another at the server's pace. */
+  function turn() { return !view?.results || !paid ? 0 : Math.max(0, Math.min(turnsOf(view).length - 1, Math.floor((performance.now() - paid.at) / PAY))); }
+  function stage() {
+    if (!view?.results || !paid) return null;
+    const all = turnsOf(view), end = Math.min(3, all.length) * PAY, past = performance.now() - paid.at;
+    if (past < end) return { pots: all[turn()] };
+    const bonus = Math.floor((past - end) / 4200);
+    return view.bonus && bonus < view.bonus.length ? { bonus } : null;
+  }
+  const box = (y, high) => ({ x: G.mid, y, w: high * 0.72 * 5 + 30, h: high + 4 });
   return {
-    flat: true, tall: () => !!G?.tall, idle: () => true, landed: () => true, stats: () => ({}),
+    flat: true, stage, tall: () => !!G?.tall, idle: () => true, landed: () => true, stats: () => ({}),
     sync(v, me) {
+      const started = v.results && (!paid || paid.hand !== v.hand);
       view = v; you = me;
+      if (!v.results) { paid = null; clearTimeout(timer); }
+      else if (started) {
+        paid = { hand: v.hand, at: performance.now() };
+        const next = () => { clearTimeout(timer); if (turn() < turnsOf(view).length - 1) timer = setTimeout(() => { if (!paid) return; draw(); onFrame(); next(); }, paid.at + (turn() + 1) * PAY - performance.now() + 5); };
+        if (v.twice != null) next();
+      }
       layout(); draw();
       if (before && sound) {
         if (v.board.length > before.board.length) sound("flip");
@@ -112,9 +155,11 @@ export function createFlat(root, { onFrame, sound }) {
     resize(w, hh, top, bottom, x = 0) { R = { x: x + 6, y: top + 4, w: w - 12, h: hh - top - bottom - 8 }; layout(); draw(); },
     where: (id) => seats.get(id) ?? null,
     whereBet: (id) => seats.get(id)?.bet ?? null,
-    whereBoard: () => (G ? { x: G.mid, y: G.boardY, w: G.board * 0.72 * 5 + 30, h: G.board + 4 } : null),
-    wherePot: (i = 0) => (G ? { x: G.mid, y: G.boardY + G.board / 2 + 16 + i * 24 } : null),
-    whereCards: (id) => { const s = seats.get(id); return s && { x: s.x, y: s.cardY, w: s.card * 1.36, h: s.card }; },
+    /** The shared cards: both rows when the board is run twice, or one of them alone. */
+    whereBoard: (row = null) => { const D = G?.double; return !G ? null : !D ? box(G.boardY, G.board) : row === 0 || row === 1 ? box(D.y[row], D.h) : { ...box((D.y[0] + D.y[1]) / 2, D.h), h: D.y[1] - D.y[0] + D.h + 4 }; },
+    whereBoard2: () => (G?.double ? box(G.double.y[1], G.double.h) : null),
+    wherePot: (i = 0) => (G ? { x: G.double?.pot.x ?? G.mid, y: (G.double?.pot.y ?? G.boardY + G.board / 2 + 16) + i * 24 } : null),
+    whereCards: (id) => { const s = seats.get(id); return s && { x: s.x, y: s.cardY, w: s.card * (s.step ? s.step * 3 + 0.72 : 1.36), h: s.card }; },
   };
 }
 
