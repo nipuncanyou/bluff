@@ -44,6 +44,35 @@ a { color: inherit; text-underline-offset: 3px; }
 .top a { display: inline-flex; align-items: center; min-height: var(--tap); pointer-events: auto; }
 .keys { display: none; }
 
+/* All the games: a column each, or a band each on a phone. The picture and the name, nothing else. */
+.panels { position: absolute; inset: calc(56px + env(safe-area-inset-top)) 0 0; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 6px; background: var(--white); }
+.wall { background: var(--ink); }
+.asking .panels { bottom: calc(var(--tile) * 2 + var(--gap) + var(--edge) * 2 + env(safe-area-inset-bottom)); } /* the question stands under the games, on none of them */
+.panel { position: relative; display: block; min-width: 0; overflow: hidden; text-align: left; }
+.panel .label { position: absolute; left: var(--edge); right: var(--edge); bottom: var(--edge); } /* the clear corner of every picture */
+.wall:not(.many) img { object-position: 50% 40%; }
+.panel .title { display: block; width: fit-content; font-size: 46px; }
+.panel:focus-visible { outline-offset: -9px; }
+.top.all { height: 56px; }
+.all h1 { font-size: 20px; }
+.all button, .back { pointer-events: auto; min-height: var(--tap); font-weight: 800; }
+.all button { min-width: 84px; padding: 0 var(--edge); background: var(--white); color: var(--ink); font-size: var(--t-text); }
+.all button:focus-visible { outline-offset: 2px; }
+.back { min-width: var(--tap); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
+.many .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.many .title { font-size: 24px; }
+@media (max-height: 640px) and (max-aspect-ratio: 5/4) { .panel .label { bottom: var(--gap); } .wall:not(.many) .title { font-size: 34px; } } /* the smallest phones */
+@media (min-aspect-ratio: 5/4) {
+  .panels { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .many .panels { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .panel .title { font-size: 36px; }
+  .many .title { font-size: 3.2vw; }
+}
+@media (min-aspect-ratio: 5/4) and (min-height: 600px) {
+  .panel .label { top: var(--edge); bottom: auto; }
+  .wall:not(.many) .title { font-size: 6vw; }
+}
+
 /* The controls: always in the same place, whatever is on stage */
 .dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 calc(var(--edge) + env(safe-area-inset-right)) calc(var(--edge) + env(safe-area-inset-bottom)) calc(var(--edge) + env(safe-area-inset-left)); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--gap); }
 .strip { grid-column: 1 / -1; display: flex; gap: var(--gap); height: var(--tile); margin: 0 calc(var(--edge) * -1); padding: 0 var(--edge); overflow-x: auto; scrollbar-width: none; scroll-padding: 0 var(--edge); touch-action: pan-x; }
@@ -84,8 +113,10 @@ a { color: inherit; text-underline-offset: 3px; }
 }
 @media (min-aspect-ratio: 5/4) {
   .shot img { object-position: 74% 42%; }
+  .wall:not(.many) img { object-position: 50% 88%; }
 }
 @media (min-aspect-ratio: 5/4) and (min-height: 600px) {
+  .wall:not(.many) img { object-position: 50% 70%; }
   .top { height: 72px; }
   .words { top: 11vh; }
   .facts { margin-top: calc(var(--step) * 6); }

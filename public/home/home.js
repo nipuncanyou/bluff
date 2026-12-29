@@ -1,4 +1,5 @@
-// The front page, a console launcher: one game fills the screen, the strip moves through them, and the button to press never moves.
+// The front page: every game side by side, each one its picture and its name. The one that is picked fills the screen,
+// a strip moves on to the others, and the button to press never moves.
 import { h, patch } from "../vdom.js";
 import { GAMES } from "./games.js";
 
@@ -12,7 +13,7 @@ const THROW = parseInt(token("--throw")), LAND = parseInt(token("--land")), STOP
 const hashed = () => GAMES.findIndex((g) => "#" + g.id === location.hash);
 let made = 0; // how many pictures have been laid down
 const S = {
-  at: Math.max(0, hashed()),
+  at: hashed(),         // the game on stage, or -1: all of them, side by side
   pile: [],             // the pictures on stage: one at rest, two while one is being thrown
   busy: "", trouble: "", // creating a table
   asking: false, looking: false, wrong: "", // joining one
@@ -25,7 +26,17 @@ const picture = (g, part, cls, eager) => h("picture", null,
   h("source", { media: WIDE, srcset: `/home/${g.art}-wide${part}.webp` }),
   h("img", { class: cls, src: `/home/${g.art}-tall${part}.webp`, alt: "", draggable: "false", fetchpriority: eager ? "high" : null }));
 
+/* All the games, side by side. A column has the shape of a phone, so it takes the tall picture, and a band the wide one. */
+const few = GAMES.length < 4;
+const half = (g, part, cls) => h("picture", null,
+  few ? h("source", { media: WIDE, srcset: `/home/${g.art}-tall${part}.webp` }) : null,
+  h("img", { class: cls, src: `/home/${g.art}-wide${part}.webp`, alt: "", draggable: "false" }));
+const wall = (n) => h("article", { key: "shot" + n, class: "shot wall" + (few ? "" : " many") + (S.asking && S.at < 0 ? " asking" : ""), "data-n": n, inert: S.at >= 0 }, h("div", { class: "panels" }, GAMES.map((g, i) =>
+  h("button", { key: g.id, type: "button", class: "panel", style: { "background-color": g.ground }, "aria-label": `${g.name}. ${g.kind}. ${g.players}.`, onclick: () => pick(i) },
+    half(g, "", "plate"), h("span", { class: "label" }, h("b", { class: "title" }, g.name)), half(g, "-last", "last")))));
+
 const shot = ({ n, i }) => {
+  if (i < 0) return wall(n);
   const g = GAMES[i], on = i === S.at;
   return h("article", { key: "shot" + n, class: "shot", "data-n": n, style: { "background-color": g.ground }, inert: !on,
     ...(on ? { id: "stage-" + g.id, role: "tabpanel", "aria-labelledby": "tab-" + g.id } : {}) },
@@ -60,8 +71,9 @@ const joining = () => h("form", { key: "join", class: "join", novalidate: true, 
 
 const view = () => [
   h("main", { key: "stage", class: "stage", onpointerdown: down, onpointermove: move, onpointerup: up, onpointercancel: up }, S.pile.map(shot)),
-  h("header", { key: "top", class: "top" }, h("h1", null, "Card table"), h("p", null, h("span", { class: "keys", "aria-hidden": "true" }, "\u2190 \u2192 choose, Enter creates"), h("a", { href: GAMES[S.at].page }, `About ${GAMES[S.at].name}`))),
-  h("div", { key: "dock", class: "dock" }, S.asking ? joining() : choosing()),
+  S.at < 0 ? h("header", { key: "all", class: "top all" }, h("h1", null, "Card table"), S.asking ? null : h("button", { type: "button", id: "ask", onclick: () => ask(true) }, "Join", h("span", { class: "sr" }, " a friend's table")))
+  : h("header", { key: "top", class: "top" }, h("h1", { class: "sr" }, "Card table"), h("button", { type: "button", class: "back", onclick: all }, "All games"), h("p", null, h("span", { class: "keys", "aria-hidden": "true" }, "\u2190 \u2192 choose, Enter creates"), h("a", { href: GAMES[S.at].page }, `About ${GAMES[S.at].name}`))),
+  ...(S.at < 0 && !S.asking ? [] : [h("div", { key: "dock", class: "dock" }, S.asking ? joining() : choosing())]),
 ];
 function render() { patch(root, [].concat(view())); fit(); }
 
@@ -74,7 +86,7 @@ function fit() {
     el.style.removeProperty("font-size");
     const wide = (pc) => { el.style.setProperty("font-stretch", pc + "%"); const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().width / scale; };
     const scale = el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth || 1 : 1;
-    let lo = 62, hi = 125;
+    let lo = 62, hi = el.closest(".wall") ? 100 : 125;
     if (wide(hi) <= room) continue;
     const least = wide(lo);
     if (least > room) { el.style.setProperty("font-size", parseFloat(getComputedStyle(el).fontSize) * room / least + "px"); continue; }
@@ -86,7 +98,7 @@ function fit() {
 /* ---- Moving through the games ---- */
 
 const el = (n) => root.querySelector(`.shot[data-n="${n}"]`);
-const around = (i) => (i + GAMES.length) % GAMES.length;
+const around = (i) => i === -2 ? GAMES.length - 1 :  (i + GAMES.length) % GAMES.length;
 const reach = () => innerWidth + 24;
 const thrown = (x) => `translateX(${x}px) rotate(${(x / reach() * 5).toFixed(3)}deg)`; // the further out, the more it is turned
 let flying = null; // the throw under way
@@ -125,12 +137,20 @@ async function arrive(top, wait) {
 /** Chooses game i. dir: 1 when it comes from the right. x: how far away it already lies under a finger. */
 function choose(i, dir, x) {
   if (x === undefined) { if (i === S.at) return; lay(i, dir * reach()); x = dir * reach(); }
+  const first = S.at < 0;
   S.at = i; S.trouble = "";
-  history.replaceState(null, "", "#" + GAMES[i].id);
+  history[first ? "pushState" : "replaceState"](null, "", "#" + GAMES[i].id); // Back goes to all the games
   render(); show(); send(x);
   if (S.asking || !document.activeElement?.closest?.(".strip")) live.textContent = `${GAMES[i].name}. ${GAMES[i].kind}. ${GAMES[i].players}.`;
 }
 const pick = (i) => { if (!S.busy) choose(i, i > S.at ? 1 : -1); };
+/** Back to all the games. */
+function all() {
+  if (S.busy) return;
+  history.pushState(null, "", location.pathname);
+  lineUp(); root.querySelector(".panel").focus({ preventScroll: true });
+}
+function lineUp() { land(); S.at = -1; S.trouble = ""; S.asking = false; S.pile = [{ n: ++made, i: -1 }]; render(); }
 const go = (dir) => { if (!S.busy) choose(around(S.at + dir), dir); };
 /** Brings the chosen tile, and a part of the next, into the strip. */
 function show(how = calm.matches ? "auto" : "smooth") {
@@ -140,7 +160,7 @@ function show(how = calm.matches ? "auto" : "smooth") {
 
 /* A finger pulls the next picture over the table. */
 let hold = null;
-function down(e) { if (e.isPrimary && e.button === 0 && !S.busy && GAMES.length > 1) hold = { id: e.pointerId, x: e.clientX, y: e.clientY, dir: 0, dx: 0, at: e.timeStamp, v: 0 }; }
+function down(e) { if (e.isPrimary && e.button === 0 && !S.busy && S.at >= 0 && GAMES.length > 1) hold = { id: e.pointerId, x: e.clientX, y: e.clientY, dir: 0, dx: 0, at: e.timeStamp, v: 0 }; }
 function move(e) {
   if (!hold || e.pointerId !== hold.id) return;
   const dx = e.clientX - hold.x, dy = e.clientY - hold.y;
@@ -203,7 +223,7 @@ addEventListener("gamepadconnected", () => { pad ||= requestAnimationFrame(poll)
 /* ---- Tables ---- */
 
 async function create() {
-  if (S.busy) return;
+  if (S.busy || S.at < 0) return;
   const g = GAMES[S.at];
   S.busy = g.id; S.trouble = ""; render();
   try {
@@ -262,15 +282,19 @@ async function join(e) {
 
 // Coming back with the browser's back button must not leave the buttons switched off.
 addEventListener("pageshow", (e) => { if (e.persisted) { S.busy = ""; S.looking = false; render(); } });
-addEventListener("hashchange", () => { const i = hashed(); if (i >= 0 && i !== S.at) pick(i); });
+addEventListener("hashchange", () => { const i = hashed(); if (i !== S.at) i < 0 ? lineUp() : pick(i); });
 addEventListener("resize", () => { if (hold) return; land(); fit(); show("auto"); });
 // A phone's keyboard lies over the page: the controls rise with it.
-visualViewport?.addEventListener("resize", () => { const up = innerHeight - visualViewport.height; root.querySelector(".dock").style.setProperty("bottom", (S.asking && visualViewport.scale === 1 && up > 80 ? up : 0) + "px"); });
+visualViewport?.addEventListener("resize", () => { const up = innerHeight - visualViewport.height; root.querySelector(".dock")?.style.setProperty("bottom", (S.asking && visualViewport.scale === 1 && up > 80 ? up : 0) + "px"); });
 
 render(); show("auto");
 document.fonts.ready.then(fit);
 const first = el(0), plate = first.querySelector(".plate");
-arrive(first, 0);
+if (S.at >= 0) arrive(first, 0);
+else if (!calm.matches) first.querySelectorAll(".last").forEach(async (last, i) => { // the last card of each, one after another
+  const slide = last.animate([{ transform: GAMES[i].from }, { transform: "none" }], { duration: LAND, delay: 160 + i * 140, easing: STOP, fill: "backwards" });
+  if (!last.complete) { slide.pause(); await last.decode().catch(() => {}); slide.play(); }
+});
 // The other pictures are fetched once the first is there, so that a swipe never shows an empty stage.
-const fetchRest = () => { const kind = matchMedia(WIDE).matches ? "wide" : "tall"; for (const by of [1, -1]) for (const part of ["", "-last"]) new Image().src = `/home/${GAMES[around(S.at + by)].art}-${kind}${part}.webp`; };
+const fetchRest = () => { const kind = matchMedia(WIDE).matches ? "wide" : "tall"; for (const g of S.at < 0 ? GAMES.slice(0, 3) : [1, -1].map((by) => GAMES[around(S.at + by)])) for (const part of ["", "-last"]) new Image().src = `/home/${g.art}-${kind}${part}.webp`; };
 plate.complete ? fetchRest() : plate.addEventListener("load", fetchRest, { once: true });

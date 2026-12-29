@@ -155,7 +155,7 @@ const check = (ok, what) => { if (!ok) { failed++; console.log("FAIL", what); } 
 /** Five or nine games: the list the page gets is made longer here, never on the site. */
 const LONG = ["Rummy", "Go Fish", "Crazy Eights", "Hearts", "Three Card Brag", "President"];
 const longer = (n) => `import { GAMES as REAL } from "/home/games.js?real"; export const GAMES = [...REAL, ...${JSON.stringify(LONG)}.map((name, i) => ({ ...REAL[i % 3], id: "x" + i, name }))].slice(0, ${n});`;
-async function open([width, height], { games = 3, hash = "", ...opts } = {}) {
+async function open([width, height], { games = 3, hash = "#bluff", ...opts } = {}) {
   const phone = width < 1000, ctx = await k.browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, deviceScaleFactor: phone ? 2 : 1, ...opts });
   const page = await ctx.newPage();
   page.problems = watch(page); page.asked = [];
@@ -165,7 +165,7 @@ async function open([width, height], { games = 3, hash = "", ...opts } = {}) {
   return page;
 }
 /** Goes to the page. On a very busy computer Chrome can still be leaving the last one: then once more. */
-const home = (page, hash = "") => page.goto(PAGE + hash).catch(async () => { await page.waitForTimeout(500); await page.goto(PAGE + hash); });
+const home = (page, hash = "#bluff") => page.goto(PAGE + hash).catch(async () => { await page.waitForTimeout(500); await page.goto(PAGE + hash); });
 const settled = async (page) => { await page.waitForFunction(() => [...document.images].every((i) => i.complete && i.naturalWidth) && !document.getAnimations().some((a) => a.playState === "running") && document.querySelectorAll(".shot").length === 1); await page.waitForTimeout(60); };
 const chosen = (page) => page.locator(".tile[aria-selected=true]").innerText();
 
@@ -199,6 +199,7 @@ const audit = (page) => page.evaluate(() => {
   parts.forEach((a, i) => parts.slice(i + 1).forEach((b) => { if (!a.contains(b) && !b.contains(a) && hit(box(a), box(b))) bad.push(`${name(a)} overlaps ${name(b)}`); }));
   const title = document.querySelector(".title"), t = ink(title), col = box(title.parentNode);
   if (t.right > col.right + 1) bad.push("title wider than its column");
+  for (const el of document.querySelectorAll(".panel .title")) { const w = ink(el), c = box(el.closest(".panel")); if (w.right > c.right - 8 || w.bottom > c.bottom || w.top < c.top) bad.push(`${el.textContent} is cut`); }
   // The chosen tile is in full view.
   const on = document.querySelector(".tile[aria-selected=true]"); if (on && (box(on).left < 0 || box(on).right > innerWidth)) bad.push("the chosen tile is cut");
   return [...new Set(bad)];
@@ -206,11 +207,11 @@ const audit = (page) => page.evaluate(() => {
 
 /** Lowest contrast of the words that lie straight on the picture: the picture under each, against white. */
 const contrast = async (page) => {
-  const boxes = await page.evaluate(() => [...document.querySelectorAll(".title, .facts span, .top h1, .top a")].map((el) => { const r = document.createRange(); r.selectNodeContents(el); const b = r.getBoundingClientRect(); return [el.textContent, b.x, b.y, b.width, b.height]; }));
+  const boxes = await page.evaluate(() => [...document.querySelectorAll(".shot:last-child .title, .facts span, .top h1, .top a")].map((el) => { const r = document.createRange(); r.selectNodeContents(el); const b = r.getBoundingClientRect(); return [el.textContent, b.x, b.y, b.width, b.height]; }));
   await page.addStyleTag({ content: "" }).catch(() => {});
-  await page.evaluate(() => { for (const el of document.querySelectorAll(".words, .top")) el.style.setProperty("visibility", "hidden"); });
+  await page.evaluate(() => { for (const el of document.querySelectorAll(".words, .top, .label")) el.style.setProperty("visibility", "hidden"); });
   const png = (await page.screenshot({ scale: "css" })).toString("base64");
-  await page.evaluate(() => { for (const el of document.querySelectorAll(".words, .top")) el.style.removeProperty("visibility"); });
+  await page.evaluate(() => { for (const el of document.querySelectorAll(".words, .top, .label")) el.style.removeProperty("visibility"); });
   const lab = await (await k.browser.newContext()).newPage();
   const out = await lab.evaluate(async ({ png, boxes }) => {
     const i = new Image(); i.src = "data:image/png;base64," + png; await i.decode();
@@ -230,6 +231,16 @@ if (what !== "use") for (const size of SIZES.filter(([w]) => !only || w === +onl
   const kb = await page.evaluate(() => performance.getEntriesByType("resource").map((r) => [r.name.split("/").pop(), r.encodedBodySize]));
   const total = Math.round(kb.reduce((n, [, b]) => n + b, 0) / 1024), pictures = Math.round(kb.filter(([f]) => /webp/.test(f)).reduce((n, [, b]) => n + b, 0) / 1024);
   const faults = [], low = [];
+  for (const games of [3, 5, 9]) { // the front, with every game on it
+    const front = await open(size, { games, hash: "" }); await settled(front); const say = (f) => `front of ${games}: ${f}`;
+    faults.push(...(await audit(front)).map(say)); await front.screenshot({ path: `${SHOTS}/home-${tag}-front${games > 3 ? games : ""}.png` });
+    if (games === 3) {
+      faults.push(...await front.evaluate(() => { const t = [...document.querySelectorAll(".panel .title")], b = [...document.querySelectorAll(".panel")].map((p) => p.getBoundingClientRect()); return [new Set(t.map((e) => getComputedStyle(e).fontSize)).size > 1 && "names differ in size", b.some((r) => Math.abs(r.width * r.height / (b[0].width * b[0].height) - 1) > 0.03) && "pictures differ in size", t.some((e) => parseFloat(getComputedStyle(e).fontSize) < 32) && "names too small"].filter(Boolean); }));
+      for (const [text, c] of await contrast(front)) if (c < 3) low.push(`front "${text}" ${c}`);
+      await front.locator("#ask").click(); await front.waitForTimeout(80); faults.push(...(await audit(front)).map((f) => "front, join: " + f)); await front.screenshot({ path: `${SHOTS}/home-${tag}-front-join.png` });
+    }
+    faults.push(...front.problems.map(say)); await front.context().close();
+  }
   for (const [i, g] of ["bluff", "blackjack", "poker"].entries()) {
     if (i) { await page.keyboard.press("ArrowRight"); if (g === "poker") { await page.evaluate(() => { for (const a of document.getAnimations()) { a.pause(); a.currentTime = a.effect.target.matches(".shot") ? 70 : 0; } }); await page.screenshot({ path: `${SHOTS}/home-${tag}-throw.png` }); await page.evaluate(() => document.getAnimations().forEach((a) => a.play())); } await settled(page); }
     faults.push(...(await audit(page)).map((f) => g + ": " + f));
@@ -253,6 +264,20 @@ if (what !== "use") for (const size of SIZES.filter(([w]) => !only || w === +onl
 
 if (what !== "look") {
   // One tap makes a table, in every game, and it is that game's table.
+  // The front: every game at once. A tap opens it, Back and All games return, and a friend's table can be joined from here.
+  const front = await open([375, 812], { hash: "" }); await settled(front);
+  for (const name of ["Bluff", "Blackjack", "Poker"]) {
+    await front.locator(".panel", { hasText: name }).tap(); await settled(front);
+    check(await chosen(front) === name && front.url().endsWith("#" + name.toLowerCase()), "a tap opens " + name);
+    if (name === "Poker") await front.goBack(); else await front.getByRole("button", { name: "All games" }).tap();
+    await front.waitForSelector(".panel"); check(await front.locator(".panel").count() === 3 && await front.locator(".shot").count() === 1, "back to all the games from " + name);
+  }
+  await front.getByRole("button", { name: "Join a friend's table" }).tap(); check(await front.evaluate(() => document.activeElement.id === "code"), "front: the field has the keys");
+  await front.getByRole("button", { name: "Back", exact: true }).tap(); check(await front.evaluate(() => document.activeElement.id === "ask"), "front: Join has the keys again");
+  check(!front.problems.length, "front: " + front.problems.join(" | ")); await front.context().close();
+  const keys = await open([1440, 900], { hash: "" }); await settled(keys);
+  await keys.keyboard.press("ArrowRight"); check(await chosen(keys) === "Bluff", "front: the right arrow opens the first game"); await keys.context().close();
+
   const page = await open([375, 812]); await settled(page);
   const at = {};
   for (const [name, letter] of [["Bluff", "r"], ["Blackjack", "b"], ["Poker", "p"]]) {
@@ -307,7 +332,7 @@ if (what !== "look") {
 
   // The keyboard, on a computer.
   const desk = await open([1440, 900]); await settled(desk);
-  await desk.keyboard.press("Tab"); await desk.keyboard.press("Tab"); await desk.keyboard.press("ArrowRight");
+  for (let i = 0; i < 3; i++) await desk.keyboard.press("Tab"); await desk.keyboard.press("ArrowRight");
   check(await desk.evaluate(() => document.activeElement.id) === "tab-blackjack", "arrows in the strip take the focus along: " + await desk.evaluate(() => document.activeElement.id));
   await settled(desk); await desk.screenshot({ path: `${SHOTS}/home-1440x900-focus.png` });
   await desk.keyboard.press("End"); check(await chosen(desk) === "Poker", "End goes to the last game");
