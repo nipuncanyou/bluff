@@ -5,6 +5,8 @@ import { addPlayer, act, choices, createTable, nextDeadline, tick, viewFor } fro
 import { newDeck } from "../src/poker-fair.js";
 import { botMove } from "../src/poker-bots.js";
 
+// Time this process really worked, in ms: a busy computer does not make it longer.
+const cpu = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
 for (const game of ["holdem", "omaha"]) test(`bots play 150 hands of ${game} with every extra on: legal moves, no lost chips`, () => {
   const t = createTable({ settings: { game, twice: true, bomb: 3, seven: 2, nit: 2 } }), ctx = { now: 0, deck: newDeck }, seen = { twice: 0, bomb: 0, seven: 0, nit: 0 };
   for (let i = 0; i < 5; i++) assert.ok(addPlayer(t, "b" + i, i, 1000).ok);
@@ -12,7 +14,7 @@ for (const game of ["holdem", "omaha"]) test(`bots play 150 hands of ${game} wit
   for (let n = 0; t.hand < 150 && n < 60000; n++) {
     if (t.phase === "bet") {
       const id = t.turn.id, v = viewFor(t, id); for (const p of v.players) p.name = "Bot " + p.id;
-      const t0 = performance.now(), m = botMove(v, id, Math.random); slow = Math.max(slow, performance.now() - t0);
+      const t0 = cpu(), m = botMove(v, id, Math.random); slow = Math.max(slow, cpu() - t0);
       const out = act(t, id, m, ctx); assert.ok(out.ok, `${JSON.stringify(m)}: ${out.error} ${JSON.stringify(choices(t, id))}`);
     } else {
       if (nextDeadline(t) == null) break;

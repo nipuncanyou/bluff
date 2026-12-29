@@ -347,8 +347,8 @@ function chipsOf(p) {
 }
 function sideRow(b) {
   const sum = b.pays.reduce((n, x) => n + x.amount, 0), mine = b.id === S.you, each = b.pays[0]?.amount ?? 0, even = b.pays.every((x) => x.amount === each);
-  if (b.kind === "seven") return { mine, who: mine ? "You won with 7-2" : `${nameOf(b.id)} won with 7-2`, sum: `+${money(sum)}`, with: even && b.pays.length > 1 ? `${money(each)} from everybody` : "Paid by the others", pot: null, side: true };
-  return { mine: !mine && b.pays.some((x) => x.to === S.you), who: mine ? "You are the nit" : `${nameOf(b.id)} is the nit`, sum: `-${money(sum)}`, with: !b.pays.length ? "No chips left to pay" : even && b.pays.length > 1 ? `${money(each)} to everybody` : "Paid to the others", pot: null, side: true };
+  if (b.kind === "seven") return { mine, who: mine ? "You won with 7-2" : `${nameOf(b.id)} won with 7-2`, sum: sum ? `+${money(sum)}` : "", with: !sum ? "Nobody has chips left to pay" : even && b.pays.length > 1 ? `${money(each)} from everybody` : "Paid by the others", pot: null, side: true };
+  return { mine: !mine && b.pays.some((x) => x.to === S.you), who: mine ? "You are the nit" : `${nameOf(b.id)} is the nit`, sum: sum ? `-${money(sum)}` : "", with: !sum ? "No chips left to pay" : even && b.pays.length > 1 ? `${money(each)} to everybody` : "Paid to the others", pot: null, side: true };
 }
 
 const MOVES = { check: "Check", call: "Call", bet: "Bet", raise: "Raise" };
@@ -465,7 +465,7 @@ function spot(rows) {
 function banner(rows, room) {
   const slender = room && room.w < 230;
   return h("button", { key: "result", type: "button", class: `result n${rows.length}${rows.some((r) => r.mine) ? " good" : ""}${rows.length > 1 ? " many" : ""}${slender ? " slender" : ""}`, "data-kind": room ? "result" : null, "aria-label": `${rows.map((r) => `${r.pot ? r.pot + ": " : ""}${r.who} ${r.sum}${r.with ? ", " + r.with : ""}`).join(". ")}. Close`, onclick: () => { S.last.off = true; render(); }, style: room ? { width: room.w + "px" } : null },
-    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, r.few && (slender || r.who.length > (!room && low() ? 22 : 30)) ? r.few : rows.length > 1 ? ({ "First board": "Board 1: ", "Second board": "Board 2: " }[r.pot] ?? "") + r.who.replace(/ wins?$/, "") : r.who), h("strong", { class: "fit" }, r.sum), r.with && (rows.length < 2 || (room ? room.w >= 400 : innerWidth >= 700 && !low())) ? h("small", { class: "with" }, r.with) : null)));
+    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, r.few && (slender || r.who.length > (!room && low() ? 22 : 30)) ? r.few : rows.length > 1 ? ({ "First board": "Board 1: ", "Second board": "Board 2: " }[r.pot] ?? "") + r.who.replace(/ wins?$/, "") : r.who), r.sum ? h("strong", { class: "fit" }, r.sum) : null, r.with && (rows.length < 2 || (room ? room.w >= 400 : innerWidth >= 700 && !low())) ? h("small", { class: "with" }, r.with) : null)));
 }
 const past = (r) => `${r.who.replace(/ wins?$/, " won")} ${r.sum}`;
 /** The next hand has begun: what the last one came to stays readable where the shared cards will lie, until they come or it is tapped. After that it stands in the menu. */

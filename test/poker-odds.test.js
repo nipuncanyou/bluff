@@ -68,10 +68,12 @@ test("Omaha: 20,000 finished boards score in the order of the game's own scorer"
     assert.deepEqual(odds(hands, board).map((x) => [x.win, x.tie]), settle(hands, board), JSON.stringify([hands, board]));
   }
 });
+/** Time this process really worked, in ms: a busy computer does not make it longer. */
+const cpu = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
 test("Omaha before the flop: every board is counted, quickly, and agrees with a large sample", () => {
   const { deck } = mixer(5), hands = [["AS", "AH", "KS", "KH"], ["8D", "7D", "6C", "5C"]];
   let slow = 0;
-  for (const n of [2, 3, 5, 8]) { const d = deck(), t = performance.now(), list = odds(Array.from({ length: n }, () => d.splice(0, 4))), ms = performance.now() - t; slow = Math.max(slow, ms); assert.ok(list.reduce((x, p) => x + p.win, 0) <= 1 + 1e-9); console.log(`Omaha before the flop, ${n} hands: ${ms.toFixed(0)} ms`); }
+  for (const n of [2, 3, 5, 8]) { const d = deck(), t = cpu(), list = odds(Array.from({ length: n }, () => d.splice(0, 4))), ms = cpu() - t; slow = Math.max(slow, ms); assert.ok(list.reduce((x, p) => x + p.win, 0) <= 1 + 1e-9); console.log(`Omaha before the flop, ${n} hands: ${ms.toFixed(0)} ms`); }
   assert.ok(slow < 1500, slow + " ms");
   const got = odds(hands), N = 12000; let win = 0, tie = 0;
   for (let k = 0; k < N; k++) { const [[w, t]] = settle(hands, deck().filter((c) => !hands.flat().includes(c)).slice(0, 5)); win += w; tie += t; }
