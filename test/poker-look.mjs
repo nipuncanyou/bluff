@@ -3,7 +3,8 @@
 import { readFileSync } from "node:fs";
 import { audit, setup, watch } from "./ui-kit.mjs";
 
-const args = process.argv.slice(2), only = args.find((a) => !a.startsWith("--")) ?? "", FLAT = args.includes("--flat"), tag = FLAT ? "flat" : "3d";
+const args = process.argv.slice(2), only = args.find((a) => !a.startsWith("--")) ?? "", FLAT = args.includes("--flat"), OTHER = args.find((a) => a.startsWith("--scene="))?.slice(8), // another folder with scene.js and kit.js, to try a table that is still being made
+  tag = FLAT ? "flat" : "3d";
 const NAMES = ["Nia", "Riya", "Dev", "Ananya", "Kabir", "Maximilian Obri", "Zoya", "Arjun"];
 const HOLE = ["KS KH", "AH 10H", "9S 9C", "QD JD", "7S 6S", "AC 5C", "4D 4H", "JC 10C"].map((x) => x.split(" "));
 const BOARD = ["KD", "8C", "3S", "QH", "2D"];
@@ -85,13 +86,14 @@ export const SIZES = [[375, 812], [320, 568], [812, 375], [768, 1024], [1440, 90
 
 if (process.argv[1]?.endsWith("poker-look.mjs")) {
   const k = await setup(), file = readFileSync("public/poker/index.html"), csp = (await fetch(k.base + "/blackjack")).headers.get("content-security-policy");
-  const jobs = Object.entries(SCENES).flatMap(([name, x]) => SIZES.map((s) => [name, x, s])).filter(([n, , s]) => (only.includes(",") ? only.split(",").includes(n) : `${n}-${s[0]}`.includes(only)));
+  const jobs = Object.entries(SCENES).flatMap(([name, x]) => SIZES.map((s) => [name, x, s])).filter(([n, , s]) => (only.includes(",") ? only.split(",").some((o) => o === n || o === `${n}-${s[0]}`) : `${n}-${s[0]}`.includes(only)));
   let faults = 0; const made = [];
   async function one([name, [states, then, isNew], [width, height]]) {
     const ctx = await k.browser.newContext({ viewport: { width, height }, isMobile: width < 1000, hasTouch: width < 1000, deviceScaleFactor: width < 1000 ? 2 : 1 }), page = await ctx.newPage(), bad = watch(page);
     let sock; page.on("response", (r) => { if (r.status() >= 400) bad.push(r.status() + " " + new URL(r.url()).pathname); });
     await page.addInitScript(([flat, fresh]) => { localStorage.setItem("bluff.poker.flat", flat ? "1" : "0"); if (!fresh) localStorage.setItem("bluff.poker.learned", "check,call"); }, [FLAT, !!isNew]);
     await page.route(/\/(p\/fixture1|poker)$/, (r) => r.fulfill({ body: file, contentType: "text/html; charset=utf-8", headers: csp ? { "content-security-policy": csp } : {} }));
+    if (OTHER) await page.route(/poker\/(scene|kit)\.js$/, (r) => r.fulfill({ body: readFileSync(`${OTHER}/${r.request().url().split("/").at(-1)}`), contentType: "text/javascript" }));
     await page.routeWebSocket(/\/ws/, (ws) => { sock = ws; ws.onMessage((m) => { if (JSON.parse(m).t !== "hello") return; ws.send(JSON.stringify({ t: "welcome", id: "p0", token: "tok", now: Date.now() })); if (states[0]) ws.send(JSON.stringify({ t: "state", now: Date.now(), room: states[0] })); }); });
     await page.goto(k.base + (states.length ? "/p/fixture1" : "/poker"));
     await page.waitForFunction(() => window.__scene, null, { timeout: 30000 });

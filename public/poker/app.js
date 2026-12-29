@@ -277,7 +277,7 @@ function plate(p, up) {
     : p.state === "waiting" && g.phase !== "wait" ? ["Next hand", "word"] : p.chips === 0 && !on ? ["No chips", "word"] : did ? [did, "did"] : [stack(p.chips), "chips"];
   return h("div", { key: "n" + p.id, class: "tag" + (up ? " won" : turn ? " now" : !on && g.phase !== "wait" || p.sittingOut ? " off" : ""), "data-at": p.id, "data-kind": "tag" },
     s?.photo ? h("img", { key: s.photo, class: "face", src: `/photo/${S.room.id}/${s.photo}`, alt: "" }) : h("span", { key: "initial", class: "face letter", "aria-hidden": "true" }, [...name][0]?.toUpperCase() ?? ""),
-    h("span", { key: "text", class: "text" }, h("span", { class: "name" }, h("b", { class: "fit" }, s?.photo && slim() ? name.split(" ")[0] : name), g.button === p.id && g.phase !== "wait" ? h("em", { class: "d", title: "Dealer" }, "D") : null), h("i", { class: "fit line-" + look }, line)),
+    h("span", { key: "text", class: "text" }, h("span", { class: "name" }, h("b", { class: "fit" }, s?.photo && slim() ? name.split(" ")[0] : name), table?.flat && g.button === p.id && g.phase !== "wait" ? h("em", { class: "d", title: "Dealer" }, "D") : null), h("i", { class: "fit line-" + look }, line)),
     turn ? h("span", { key: "sr", class: "sr" }, "to act") : null, turn ? clock(g.turn.deadline, turnMs()) : null);
 }
 function labels() {
@@ -418,7 +418,7 @@ function dock() {
   }
   if (can() && S.raise?.key !== moment()) S.raise = freshRaise();
   const c = can(), key = moment(), locked = S.sent?.key === key, done = result(), own = S.says.get(S.you)?.text, turn = g.turn?.id, cost = c?.callAmount || price();
-  const mine = () => h("span", { class: "bank" }, own ? h("em", null, own) : null, g.button === S.you && g.phase !== "wait" ? h("i", { class: "d", title: "You are the dealer" }, "D") : null,
+  const mine = () => h("span", { class: "bank" }, own ? h("em", null, own) : null, table?.flat && g.button === S.you && g.phase !== "wait" ? h("i", { class: "d", title: "You are the dealer" }, "D") : null,
     p.state === "allin" ? h("b", { class: "all" }, "All in") : [h("b", null, stack(p.chips)), S.bb || low() ? null : " chips"]);
   const head = (text, hot, total = turnMs(), right = mine()) => h("div", { key: "head", class: "head" + (hot ? " mine" : "") }, h("strong", { class: "fit" }, text), right, turn ? clock(g.turn.deadline, total) : null);
   const row = (...kids) => h("div", { key: "row", class: "row1" }, kids);
@@ -596,7 +596,7 @@ function render() {
   document.title = can() && !S.sent ? "Your turn. Poker" : "Poker";
   const back = document.activeElement?.id;
   patch(app, view().filter(Boolean));
-  squeeze(); syncRaise(); mark(); place();
+  plateSize(); squeeze(); syncRaise(); mark(); place();
   if (back && document.activeElement === document.body) $(back)?.focus({ preventScroll: true });
 }
 
@@ -604,7 +604,7 @@ function render() {
 const widths = new Map(), WIDTHS = ["100%", "88%", "75%", "62%"];
 document.fonts?.ready.then(() => { widths.clear(); if (S.room) render(); });
 const line = document.createRange();
-function fits(el) { line.selectNodeContents(el); return line.getBoundingClientRect().width <= el.clientWidth + 0.6 && el.scrollWidth <= el.clientWidth; }
+function fits(el) { line.selectNodeContents(el); return line.getBoundingClientRect().width <= el.clientWidth + (el.closest(".name, .head") ? -0.2 : 0.6) && el.scrollWidth <= el.clientWidth; }
 function squeeze() {
   const els = [...document.querySelectorAll(".fit")], room = els.map((el) => [el.clientWidth, el.textContent, getComputedStyle(el).fontSize]);
   els.forEach((el, i) => {
@@ -616,6 +616,14 @@ function squeeze() {
 }
 
 // ---- labels on the table ----
+/** The table says how much room it keeps for a plate; without that, the stylesheet does. */
+function plateSize() {
+  const other = game()?.players.find((p) => p.id !== S.you), room = other && !table?.flat ? table?.wherePlate?.(other.id) : null;
+  for (const [k, v] of [["--plate", room?.w], ["--tall", room?.h]]) if (v) app.style.setProperty(k, v + "px"); else app.style.removeProperty(k);
+  // On a low screen your own place is beside your cards: there the name of your hand gets two short lines.
+  const mine = room && S.you && table.where(S.you), c = mine?.cards;
+  app.classList.toggle("beside", !!c && Math.abs(mine.x - (c.x + c.w / 2)) > c.w / 2);
+}
 /** Plates, bets and the pot stand where the table says. A plate always touches its cards and never moves; when a number would touch something, the number steps aside. */
 function place() {
   if (!table || !game()) return;
@@ -632,12 +640,18 @@ function place() {
     let at = null, order = 9;
     if (kind === "tag") {
       at = table.where(id); order = 0;
-      const c = at && !table.flat && at.cards;
+      const c = at && !table.flat && !table.wherePlate && at.cards;
       // The edge of the plate lies just over the edge of the cards.
       if (c && Math.abs(at.x - (c.x + c.w / 2)) < c.w) at = { ...at, y: at.y > c.y + c.h / 2 ? c.y + c.h - 3 + h2 / 2 : c.y + 3 - h2 / 2 };
     }
-    else if (kind === "pot") { order = 2; at = table.wherePot(0); if (at && b?.w) at = { x: b.x, y: b.y - b.h / 2 - h2 / 2 - 5 }; }
-    else if (kind === "bet") { at = table.whereBet(id); order = id === S.you ? 1 : 3; }
+    else if (kind === "pot") { order = 2; const own = table.whereTotal; at = own ? own() : table.wherePot(0);
+      if (at && own) at = { x: table.tall?.() ? at.x : at.x - 32 + w / 2, y: at.y }; // beside the chips on a wide table, under them on an upright one
+      else if (at && b?.w) at = { x: b.x, y: b.y - b.h / 2 - h2 / 2 - 5 }; }
+    else if (kind === "bet") {
+      at = table.whereBet(id); order = id === S.you ? 1 : 3;
+      // The place is meant for a short number: a longer one grows away from its chips.
+      if (at && table.wherePlate) at = { ...at, x: at.x + (table.where(id)?.edge === "right" ? -1 : 1) * Math.max(0, w - 42) / 2 };
+    }
     else if (kind === "hand") { at = table.where(id); order = 0; }
     // Your hand is named right under your cards. When the camera leans in and they touch by a few pixels, it stays there.
     return { el, at, order, w, h2, stay: (kind === "hand" && innerHeight >= 640) || kind === "tag" || at?.moving };
