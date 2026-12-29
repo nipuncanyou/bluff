@@ -81,6 +81,15 @@ const bad = [], check = (ok, what) => { if (!ok) bad.push(what); console.log(ok 
   state(24, 40); await wait(400); await page.keyboard.press("f"); await wait(60); check(got() === '[{"move":"fold","hand":3,"seq":24}]', "F folds");
   state(25, 40); await wait(400); await page.keyboard.press("r"); await wait(60); await page.keyboard.press("r"); await page.keyboard.press("r"); await wait(60); check(got() === "[]" && (await page.locator("#range").count()), "R only opens the amount"); await page.keyboard.press("Escape"); check(!(await page.locator("#range").count()), "Escape closes it"); await page.keyboard.press("Enter"); check(got() === "[]", "Enter alone never raises"); await page.keyboard.press("a"); await page.keyboard.press("a"); await page.keyboard.press("Enter"); await wait(60); check(got() === "[]", "A asks for all in, and an Enter too fast to be meant does nothing"); await wait(320); await page.keyboard.press("Enter"); await wait(60); check(got() === '[{"move":"raise","to":1000,"hand":3,"seq":25}]', "A, then Enter: all in from the keyboard"); state(26, 40); await wait(400);
   await page.click("#menu"); for (let i = 0; i < 40; i++) await page.keyboard.press("Tab"); check(await page.evaluate(() => !!document.activeElement.closest(".menu")), "Tab stays inside an open menu"); await page.keyboard.press("c"); check(got() === "[]", "keys do not play while the menu is open"); await page.keyboard.press("Escape"); check(await page.evaluate(() => document.activeElement.id === "menu"), "Escape closes it and goes back to the Menu button");
+  // who won: large in the middle, readable into the next hand, never in the way of a move
+  const won = { phase: "pay", street: "river", turn: null, pots: [], results: [{ pot: 0, amount: 480, winners: [{ id: "p1", amount: 480, name: "Flush, Ace high", best: [] }] }] }, text = (q) => page.locator(q).textContent({ timeout: 1500 }).catch(() => "");
+  state(30, null, won); await wait(400); check((await text(".labels .result")) === "Dev wins480Flush, Ace high", `the result says who, how much and with what (${await text(".labels .result")})`);
+  await wait(3500); check(await page.locator(".labels .result").count() === 1, "it does not go away by itself");
+  state(31, 40, { hand: 4, street: "preflop", board: [], pots: [] }); await wait(400); check(/Dev won 480/.test(await text(".lasthand")), "the next hand has begun and the last result can still be read"); await same("nothing in the dock moves for it");
+  await page.mouse.click(...home); await wait(60); check(got() === '[{"move":"call","hand":4,"seq":31}]', "and it never delays a move");
+  await page.click(".lasthand"); await wait(60); check(await page.locator(".lasthand").count() === 0, "a tap closes it"); await page.click("#menu"); check(/Dev won 480, Flush, Ace high/.test(await text(".lastpots")), "the menu still has it"); await page.keyboard.press("Escape");
+  state(32, null, { ...won, hand: 5 }); await wait(400); await page.click(".labels .result"); await wait(60); check(await page.locator(".result").count() === 0, "a tap closes the large result too");
+  state(33, null, { ...won, hand: 6 }); await wait(300); state(34, 0, { hand: 7 }); await wait(300); check(await page.locator(".lasthand, .result").count() === 0, "shared cards never lie under an old result"); got();
   sock.close(); await wait(200); check(!logs.length, "no errors in the console " + [...new Set(logs)].join(" | ")); await page.context().close();
 }
 
@@ -102,9 +111,9 @@ await itself("No"); const b = await open("Dev", 390, 844);
 for (let i = 0; i < 3; i++) { await a.click("#menu"); await a.click(".menu >> text=Add a bot"); await a.waitForTimeout(150); await a.click(".menu .shut"); }
 const faults = () => {
   const out = [], hit = (x, y) => x.left < y.right - 2 && y.left < x.right - 2 && x.top < y.bottom - 2 && y.top < x.bottom - 2;
-  const e = [...document.querySelectorAll(".tag, .pot, .stake, .handname")].filter((x) => getComputedStyle(x).visibility !== "hidden").map((x) => [x.textContent, x.getBoundingClientRect()]);
+  const e = [...document.querySelectorAll(".tag, .pot, .stake, .handname, .labels .result, .lasthand, .btn.empty")].filter((x) => getComputedStyle(x).visibility !== "hidden").map((x) => [x.textContent, x.getBoundingClientRect()]);
   e.forEach(([n, x], i) => e.slice(i + 1).forEach(([m, y]) => { if (hit(x, y)) out.push(`overlap: ${n} x ${m}`); }));
-  for (const x of document.querySelectorAll(".moves .btn, .fit, .head strong, .result strong, .tell")) if (x.scrollWidth > x.clientWidth + 1 || x.scrollHeight > x.clientHeight + 2) out.push("cut: " + x.textContent);
+  for (const x of document.querySelectorAll(".moves .btn, .fit, .head strong, .result strong, .result b, .tell")) if (x.scrollWidth > x.clientWidth + 1 || x.scrollHeight > x.clientHeight + 2) out.push("cut: " + x.textContent);
   return out;
 };
 const look = (p) => p.evaluate(() => ({ head: document.querySelector(".head")?.textContent ?? "", hand: document.querySelector(".rules")?.textContent, result: document.querySelector(".result")?.textContent, on: [...document.querySelectorAll(".dock .btn:not(:disabled), .dock .early")].map((e) => e.id || e.textContent) }));

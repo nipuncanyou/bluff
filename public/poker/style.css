@@ -69,25 +69,26 @@ small { font-size: 13px; }
 .letter { display: none; place-items: center; background: #3A3733; font-size: 17px; font-weight: 800; }
 .tag .text { flex: 1; min-width: 0; display: grid; grid-template-rows: 1fr 1fr; }
 .name { display: flex; align-items: center; min-width: 0; padding: 0 5px; }
-.name b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 17px; font-weight: 600; }
+.name b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; line-height: 18px; font-weight: 600; }
 .tag i.fit { min-width: 0; padding: 0 5px; overflow: hidden; font-size: 16px; line-height: 19px; font-weight: 800; }
-.tag i.line-word { font-size: 14px; line-height: 18px; }
-.tag i.line-did { background: var(--felt); font-size: 14px; }
+.tag i.line-word { font-size: 15px; line-height: 18px; }
+.tag i.line-did { background: var(--felt); font-size: 15px; }
 .tag i.line-all { background: var(--red); color: var(--white); }
 .tag.now, .tag.won { background: var(--white); color: var(--ink); }
 .tag.now .letter, .tag.won .letter { background: none; border-right: 2px solid var(--ink); }
-.tag.off { background: #22312A; color: #B9C4BE; }
-.tag.off .letter { background: none; } .tag.off .name b { font-weight: 500; } .tag.off img { opacity: .45; }
+.tag.off { background: #465A50; color: #E3E9E6; }
+.tag.off .letter { background: none; } .tag.off .name b, .tag.off i.fit { font-weight: 500; } .tag.off img { opacity: .45; }
 .d { flex: none; display: inline-block; min-width: 16px; padding: 0 3px; background: var(--white); color: var(--ink); font-size: 13px; line-height: 16px; font-weight: 900; text-align: center; }
 .now .d, .won .d, .mine .d { background: var(--ink); color: var(--white); }
 .bank .d { margin: 0 10px 0 0; }
 .stake { display: flex; align-items: center; gap: 5px; padding: 0 6px; background: var(--ink); font-size: 16px; line-height: 21px; }
 .stake b { font-weight: 800; }
 .chip { width: 16px; height: 16px; fill: var(--red); }
-.pot { display: flex; align-items: baseline; gap: 7px; padding: 0 9px; background: var(--ink); font-size: 20px; line-height: 28px; }
+.pot { display: flex; align-items: baseline; gap: 7px; padding: 0 9px; background: var(--ink); font-size: 26px; line-height: 32px; }
 .pot b { font-weight: 900; }
 .pot small { font-size: 14px; color: var(--soft); font-weight: 600; }
-.btn.pot { min-height: 28px; font-size: 20px; }
+.btn.pot { min-height: 32px; font-size: 26px; }
+.tallpot .pot { flex-direction: column; align-items: center; gap: 0; padding: 2px 8px 3px; line-height: 28px; } .tallpot .pot small { line-height: 15px; }
 .btn.pot small { text-decoration: underline; text-underline-offset: 3px; }
 .btn.pot::after { content: ""; position: absolute; inset: -8px 0; }
 .btn.handname { min-height: 28px; padding: 2px 8px; background: var(--ink); font-size: 16px; line-height: 20px; font-weight: 800; }
@@ -102,7 +103,8 @@ small { font-size: 13px; }
 .head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: var(--head); padding: 0 12px 2px; background: var(--deep); overflow: hidden; white-space: nowrap; }
 .head strong:has(.fc) { display: flex; align-items: center; gap: 3px; }
 .head strong { flex: 1; min-width: 0; font-size: 19px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; }
-.head.mine { background: var(--white); color: var(--ink); }
+.head.mine { background: none; color: var(--ink); }
+.dock.now .head { padding: 0 0 2px; } .dock.now .btn.back { margin: 0; }
 .head.mine .clock { height: 5px; }
 .bank .all { padding: 1px 8px; background: var(--red); }
 .btn.back { flex: none; align-self: stretch; margin: 0 -12px 0 0; padding: 0 12px; font-size: 16px; }
@@ -134,6 +136,23 @@ small { font-size: 13px; }
 .pick.on:focus-visible { outline-color: var(--ink); }
 .pick:disabled { color: var(--line); border-color: var(--line); }
 
+/* Your turn: the whole bar turns white, once. */
+.dock.now { color: var(--ink); --track: #8A8784; --thumb: var(--ink); }
+.dock.now::before { content: ""; position: absolute; inset: -5px 0 0; background: var(--white); }
+.dock.now > * { position: relative; }
+.dock.now .btn.line { background: var(--white); color: var(--ink); border: 2px solid var(--ink); }
+.dock.now .btn:is(.green, .hot) { color: var(--white); }
+.dock.now .btn.solid { background: var(--ink); color: var(--white); }
+.dock.now .btn:disabled { background: var(--white); color: #5F5C59; border: 1px solid #A9A6A3; }
+.dock.now .tell { background: none; color: var(--ink); }
+.dock.now .btn.size { background: var(--white); color: var(--ink); border: 1px solid var(--ink); }
+.dock.now .btn.size:is(.on, [aria-expanded=true]) { background: var(--ink); color: var(--white); }
+.dock.now .btn.size:disabled { color: #5F5C59; border-color: #A9A6A3; }
+.dock.now #ask-all { border: 2px solid var(--red); } .dock.now #ask-all.on { background: var(--red); color: var(--white); border-color: var(--red); }
+.dock.now .btn.nudge { background: none; } .dock.now .btn.nudge:disabled { border: 0; }
+.dock.now #typed { border: 2px solid var(--ink); }
+.dock.now :focus-visible { outline-color: var(--ink); } .dock.now :is(.solid, .green, .hot, .size.on):focus-visible { outline-color: var(--white); }
+
 /* ---- the amount ---- */
 .sizes { flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .btn.size { min-width: 0; min-height: 44px; padding: 0 3px; border: 1px solid var(--soft); background: var(--deep); font-size: 14px; line-height: 17px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
@@ -148,7 +167,7 @@ small { font-size: 13px; }
 .btn.nudge:disabled { color: rgba(255, 255, 255, .55); border: 0; }
 .slide #typed { flex: none; width: 88px; font-stretch: 80%; height: 44px; padding: 0 4px; text-align: center; font-size: 18px; font-weight: 800; }
 .slide #typed.fixed { outline: 3px solid var(--red); outline-offset: -3px; }
-.head.set { padding: 0; --track: #8A8784; --thumb: var(--ink); overflow: visible; } .head.set .nudge { background: none; } .head.set .nudge:disabled { color: #6B6764; } .head.set #typed { border: 2px solid var(--ink); }
+.head.set { padding: 0; overflow: visible; }
 input[type=range] { flex: 1; min-width: 0; width: 100%; height: 44px; padding: 0; background: none; cursor: pointer; touch-action: none; }
 input[type=range]:focus-visible { outline: 3px solid var(--thumb); outline-offset: -2px; }
 input[type=range]::-webkit-slider-runnable-track { height: 8px; background: var(--track); }
@@ -157,19 +176,20 @@ input[type=range]::-moz-range-track { height: 8px; background: var(--track); }
 input[type=range]::-moz-range-thumb { width: 30px; height: 36px; background: var(--thumb); border: 0; border-radius: 0; }
 
 /* ---- who won ---- */
-.result { display: flex; align-items: center; gap: 10px; height: calc(var(--head) + var(--row) + var(--gap)); padding: 0 12px; background: var(--ink); overflow: hidden; }
-.result.good { background: var(--white); color: var(--ink); }
-.lines { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.result p { display: grid; min-width: 0; }
-.result strong { font-size: 25px; line-height: 28px; font-weight: 900; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.result span { font-size: 17px; line-height: 21px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.result.long strong { font-size: 19px; line-height: 23px; } .result.long .show { padding: 0 8px; font-size: 14px; }
-.result.many p { grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; }
-.result .back { font-size: 14px; line-height: 18px; color: inherit; }
-.result.many small { color: inherit; } .result.n2 span { grid-column: 1 / -1; } .result.n3 p { grid-template-columns: auto auto 1fr; }
-.result.many strong { font-size: 16px; line-height: 21px; letter-spacing: 0; }
-.result.many span { font-size: 14px; line-height: 19px; } .result.n3 span { font-size: 13px; font-stretch: 75%; } .result.n3 p { column-gap: 6px; } .result.n3 small { font-size: 13px; font-stretch: 75%; }
-.btn.show { flex: none; border: 2px solid currentColor; padding: 0 12px; }
+.result { display: grid; align-content: center; gap: 4px; width: 100%; height: calc(var(--head) + var(--row) + var(--gap)); padding: 6px 12px; background: var(--ink); overflow: hidden; text-align: center; white-space: nowrap; }
+.result.good { background: var(--white); color: var(--ink); } .result.good:focus-visible { outline-color: var(--ink); }
+.labels .result { height: auto; padding: 8px 10px 9px; z-index: 1; }
+.win { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 9px; min-width: 0; }
+.win b { max-width: 100%; overflow: hidden; font-size: 26px; line-height: 32px; font-weight: 800; }
+.win strong { max-width: 100%; overflow: hidden; font-size: 32px; line-height: 34px; font-weight: 900; }
+.win .with { flex-basis: 100%; font-size: 18px; line-height: 22px; font-weight: 600; white-space: normal; }
+.many .win b { font-size: 18px; line-height: 24px; } .many .win strong { font-size: 20px; line-height: 24px; } .many .win .with { flex-basis: auto; font-size: 15px; }
+.slender .win { flex-direction: column; flex-wrap: nowrap; align-items: center; } .slender .win b { font-size: 19px; line-height: 23px; } .slender .win strong { font-size: 32px; line-height: 35px; } .slender .win .with { flex-basis: auto; font-size: 15px; line-height: 18px; }
+.slender.many .win b { font-size: 15px; line-height: 17px; } .slender.many .win strong { font-size: 19px; line-height: 21px; }
+.lasthand { display: grid; min-height: 44px; align-content: center; padding: 4px 14px; background: var(--ink); text-align: center; font-size: 17px; line-height: 21px; font-weight: 800; }
+.lasthand small { font-size: 15px; line-height: 19px; font-weight: 500; }
+.btn.show { flex: 1; min-height: 44px; font-size: 17px; }
+.btn.empty { width: var(--plate); height: var(--tall); min-height: 44px; padding: 0 6px; border: 2px dashed var(--soft); background: var(--deep); font-size: 15px; }
 
 /* ---- sitting down ---- */
 .sit { background: var(--deep); padding: 12px; display: grid; gap: 6px; }
@@ -186,6 +206,7 @@ input:focus-visible { outline-color: var(--ink); }
 .menuhead { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; height: 52px; margin: 0 -16px; padding: 0 6px 0 16px; background: var(--deep); }
 .menu h2 { font-size: 21px; font-weight: 800; }
 .menu li { display: flex; align-items: center; gap: 10px; min-height: 46px; border-top: 1px solid var(--line); }
+.lastpots { display: grid; padding: 10px 12px; background: var(--ink); font-size: 16px; } .lastpots b { font-size: 14px; color: var(--soft); }
 .menu li > b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu p { color: var(--soft); font-size: 15px; }
 .menu .small { font-size: 13px; }
@@ -235,26 +256,23 @@ input:focus-visible { outline-color: var(--ink); }
   .bar { min-height: 44px; } .bar .btn { padding: 0 8px; }
   .head strong, .bank b { font-size: 17px; }
   .btn.big { font-size: 18px; } .moves .btn:has(b) span { font-size: 14px; } .moves .btn b { font-size: 20px; }
-  .result strong { font-size: 22px; line-height: 25px; } .result span { font-size: 15px; line-height: 19px; }
-  .result.many strong { font-size: 15px; line-height: 19px; } .result.many :is(span, small) { font-size: 13px; line-height: 17px; }
-  .pot, .btn.pot { font-size: 18px; line-height: 24px; min-height: 24px; } .btn.handname { min-height: 24px; padding: 0 7px; font-size: 14px; }
+  .pot, .btn.pot { font-size: 22px; line-height: 27px; min-height: 27px; } .btn.handname { min-height: 24px; padding: 0 7px; font-size: 14px; }
   .slide #typed { width: 72px; }
   .sit { padding: 8px 12px 0; gap: 4px; } .sit .who { display: none; }
 }
 /* Wide screens: the story on the left, the three buttons on the right. Choosing an amount takes the story's place, never the table's. */
 @media (min-width: 700px) and (min-height: 480px) {
   :root { --plate: 156px; --tall: 48px; --face: 38px; }
-  .name { padding: 0 6px; } .name b { font-size: 14px; line-height: 19px; } .tag i.fit { padding: 0 6px; font-size: 18px; line-height: 22px; } .tag i:is(.line-word, .line-did) { font-size: 16px; } .letter { display: grid; font-size: 24px; }
-  .stake { font-size: 18px; line-height: 24px; padding: 0 8px; } .pot, .btn.pot { font-size: 24px; line-height: 32px; } .btn.handname { font-size: 18px; line-height: 24px; }
+  .name { padding: 0 6px; } .name b { line-height: 19px; } .tag i.fit { padding: 0 6px; font-size: 18px; line-height: 22px; } .tag i:is(.line-word, .line-did) { font-size: 16px; } .letter { display: grid; font-size: 24px; }
+  .stake { font-size: 18px; line-height: 24px; padding: 0 8px; } .pot, .btn.pot { font-size: 32px; line-height: 38px; } .pot small { font-size: 16px; } .btn.handname { font-size: 18px; line-height: 24px; }
   .dock:not(.sitting) { max-width: 1040px; grid-template: "head head" var(--head) "row moves" 48px "exact moves" 48px / minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 16px; }
   .head { grid-area: head; } .head strong, .bank b { font-size: 22px; } .row1 { grid-area: row; height: auto; } .exact { grid-area: exact; } .moves { grid-area: moves; height: auto; }
   .btn.big { font-size: 24px; } .moves .btn:has(b) span { font-size: 19px; } .moves .btn b { font-size: 30px; }
   .tell { font-size: 18px; line-height: 24px; }
   .early { justify-content: flex-start; padding: 0 16px; font-size: 18px; }
   .btn.size { flex-direction: row; gap: 8px; font-size: 16px; } .btn.size small { font-size: 18px; } .btn.nudge { width: 52px; height: 48px; } .slide #typed { width: 112px; height: 48px; font-size: 20px; }
-  .result { grid-row: 1 / -1; grid-column: 1; height: auto; padding: 0 20px; } .result ~ .moves { grid-row: 1 / -1; grid-column: 2; }
-  .result:not(.many) strong { font-size: 34px; line-height: 38px; } .result.long:not(.many) strong { font-size: 25px; line-height: 30px; } .result span { font-size: 20px; line-height: 26px; } .result.many strong { font-size: 19px; line-height: 30px; } .result.many span { font-size: 16px; line-height: 30px; }
-  .result ~ .moves { align-self: end; height: 104px; }
+  .dock .result { grid-row: 1 / -1; grid-column: 1; height: auto; } .dock .result ~ .moves { grid-row: 1 / -1; grid-column: 2; }
+  .dock .result ~ .moves { align-self: end; height: 104px; }
   .dock.sitting { max-width: 760px; }
   .sit { grid-template: "who bring ." auto "name picks go" 48px "help help help" 44px / minmax(0, 1fr) auto auto; gap: 6px 8px; }
   .sit .who { grid-area: who; } .sit input { grid-area: name; } .sit .bring { grid-area: bring; align-self: end; } .sit .picks { grid-area: picks; height: 48px; } .sit .pick { min-width: 74px; } .sit .go { grid-area: go; } .sit .help { grid-area: help; }
@@ -267,12 +285,11 @@ input:focus-visible { outline-color: var(--ink); }
   .row1 { height: auto; align-items: end; } .tell { flex: 1; align-self: end; min-height: 48px; padding: 8px 12px; } .sizes { height: 60px; } .btn.size small { font-size: 17px; }
   .early { height: 60px; padding: 0 8px; gap: 6px; font-size: 14px; } .early small { display: none; } .exact { grid-row: 3; }
   .moves { grid-row: 4; } .moves .btn { font-size: 17px; } .moves .btn b { font-size: 21px; }
-  .result { grid-row: 1 / 4; padding: 10px 12px; height: auto; flex-direction: column; align-items: stretch; justify-content: center; } .lines { flex: none; gap: 6px; }
-  .result strong, .result span { white-space: normal; } .result.many p { grid-template-columns: 1fr; gap: 0; } .result.many :is(strong, span, small) { line-height: 18px; }
+  .dock .result { grid-row: 1 / 4; height: auto; }
   .dock.sitting { grid-template: none; align-content: end; } .sit { padding: 0; } .sit .who { display: block; }
   .home h1 { font-size: 72px; } .homedock { gap: 4px; }
 }
-@media (min-width: 700px) and (max-width: 1000px) and (min-height: 480px) { .result:not(.many):not(.long) strong { font-size: 27px; line-height: 32px; } .btn.show { padding: 0 8px; font-size: 15px; } .btn.big { font-size: 20px; } .moves .btn b { font-size: 26px; } }
+@media (min-width: 700px) and (max-width: 1000px) and (min-height: 480px) { .btn.big { font-size: 20px; } .moves .btn b { font-size: 26px; } }
 @media (hover: hover) and (pointer: fine) and (min-width: 900px) { .moves .btn[data-key]:not(:disabled)::after { content: attr(data-key); position: absolute; right: 8px; top: 6px; font-size: 13px; line-height: 1; font-weight: 700; } .moves .btn { position: relative; } }
 @media (prefers-reduced-motion: reduce) { .moves .btn:active { transform: none; } }
 

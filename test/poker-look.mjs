@@ -70,6 +70,8 @@ export const SCENES = {
   pots: [[side(4)], async (p) => { await p.click(".btn.pot >> nth=0"); }],
   show8: [[room(8, down(8), shown(8, [0, 2, 4, 6, 7]))]],
   won6: [[pay(6, "p0", [0, 2, 4])]], won2: [[pay(2, "p1", [0, 1])]],
+  last6: [[pay(6, "p1", [0, 1]), { ...pre(6), game: { ...pre(6).game, hand: 13 } }]], last3: [[pay(3, "p0", [0, 2]), { ...pre(3), game: { ...pre(3).game, hand: 13 } }]],
+  lastmenu: [[pay(6, "p1", [0, 1, 2, 3], { results: [["p2", 1205, 2], ["p1", 12600, 1], ["p3", 1480, 3]].map(([id, amount, k], pot) => ({ pot, amount, winners: [{ id, amount, name: NAMED[k], best: [] }] })) }), { ...pre(6), game: { ...pre(6).game, hand: 13 } }], (p) => p.click("#menu")],
   hidden6: [[pay(6, "p0", [0], { canShow: true, results: [{ pot: 0, amount: 95, winners: [{ id: "p0", amount: 95, name: null, best: [] }] }] })]],
   split8: [[pay(8, "p0", [0, 2, 3, 5], { results: [{ pot: 0, amount: 720, winners: [{ id: "p3", amount: 720, name: "Flush, Ace high", best: BEST }] }, { pot: 1, amount: 400, winners: [{ id: "p0", amount: 200, name: "Three of a kind, Kings", best: BEST }, { id: "p2", amount: 200, name: "Three of a kind, Kings", best: [] }] }] })]],
   folded6: [[room(6, { turn: { id: "p3", deadline: Date.now() + 9000 }, toCall: 40 }, (i) => (i ? {} : { state: "folded", last: "fold" }))]],
@@ -90,6 +92,7 @@ if (process.argv[1]?.endsWith("poker-look.mjs")) {
   let faults = 0; const made = [];
   async function one([name, [states, then, isNew], [width, height]]) {
     const ctx = await k.browser.newContext({ viewport: { width, height }, isMobile: width < 1000, hasTouch: width < 1000, deviceScaleFactor: width < 1000 ? 2 : 1 }), page = await ctx.newPage(), bad = watch(page);
+    try {
     let sock; page.on("response", (r) => { if (r.status() >= 400) bad.push(r.status() + " " + new URL(r.url()).pathname); });
     await page.addInitScript(([flat, fresh]) => { localStorage.setItem("bluff.poker.flat", flat ? "1" : "0"); if (!fresh) localStorage.setItem("bluff.poker.learned", "check,call"); }, [FLAT, !!isNew]);
     await page.route(/\/(p\/fixture1|poker)$/, (r) => r.fulfill({ body: file, contentType: "text/html; charset=utf-8", headers: csp ? { "content-security-policy": csp } : {} }));
@@ -108,9 +111,9 @@ if (process.argv[1]?.endsWith("poker-look.mjs")) {
       const boxes = [...document.querySelectorAll(".labels > *")].filter((e) => getComputedStyle(e).visibility !== "hidden").map((e) => [e.textContent, e.getBoundingClientRect(), e]);
       const dock = document.querySelector(".dock")?.getBoundingClientRect(), bar = document.querySelector(".bar")?.getBoundingClientRect(), b = window.__scene.whereBoard?.();
       const board = b?.w && document.querySelector(".labels") ? { left: b.x - b.w / 2, right: b.x + b.w / 2, top: b.y - b.h / 2, bottom: b.y + b.h / 2 } : null;
-      if (!open) boxes.forEach(([n, a], i) => { boxes.slice(i + 1).forEach(([m, c]) => { if (hit(a, c)) out.push(`${n} x ${m}`); }); if (dock && hit(a, dock)) out.push(n + " x dock"); if (bar && hit(a, bar)) out.push(n + " x bar"); if (board && hit(a, board)) out.push(n + " x board"); if (a.left < -1 || a.right > innerWidth + 1) out.push(n + " off"); });
+      if (!open) boxes.forEach(([n, a, e], i) => { boxes.slice(i + 1).forEach(([m, c]) => { if (hit(a, c)) out.push(`${n} x ${m}`); }); if (dock && hit(a, dock)) out.push(n + " x dock"); if (bar && hit(a, bar)) out.push(n + " x bar"); if (board && hit(a, board) && !e.matches(".lasthand") /* only while there are no shared cards: poker-play checks that */) out.push(n + " x board"); if (a.left < -1 || a.right > innerWidth + 1) out.push(n + " off"); });
       if (!open) for (const p of window.__scene ? document.querySelectorAll(".tag, .handname") : []) for (const id of [...document.querySelectorAll(".tag")].map((e) => e.dataset.at)) { const c = window.__scene.whereCards?.(id), r = p.getBoundingClientRect(); if (c && p.dataset.at !== id && hit(r, { left: c.x - c.w / 2 + 3, right: c.x + c.w / 2 - 3, top: c.y - c.h / 2 + 3, bottom: c.y + c.h / 2 - 3 }) && document.querySelector(`.tag[data-at="${id}"]:not(.off)`)) out.push(`plate of ${p.dataset.at} on the cards of ${id}`); }
-      for (const e of document.querySelectorAll(".btn, .early, .pick, .head strong, .result strong, .result span, .result small, .tell, .size, .opt > span, .opt b, .stake, .pot, .handname, .row1, .fit, .rules, .rules b, .moves .btn")) if (e.clientWidth && (e.scrollWidth > e.clientWidth + 1 || (!e.matches(".pot, .handname") && e.scrollHeight > e.clientHeight + 2))) out.push("cut " + e.className + ": " + e.textContent);
+      for (const e of document.querySelectorAll(".btn, .early, .pick, .head strong, .result strong, .result span, .result small, .result b, .lasthand span, .lasthand small, .tell, .size, .opt > span, .opt b, .stake, .pot, .handname, .row1, .fit, .rules, .rules b, .moves .btn")) if (e.clientWidth && (e.scrollWidth > e.clientWidth + 1 || (!e.matches(".pot, .handname") && e.scrollHeight > e.clientHeight + 2))) out.push("cut " + e.className + ": " + e.textContent);
       if (open) for (const e of open.querySelectorAll("*")) { const r = e.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 1 || r.left < -1)) out.push("menu off " + e.className); }
       return [...new Set(out)];
     });
@@ -118,9 +121,9 @@ if (process.argv[1]?.endsWith("poker-look.mjs")) {
     const all = [...out, ...rules, ...new Set(bad)];
     faults += all.length;
     console.log(name.padEnd(8), String(width).padEnd(5), all.join(" | ") || "clean");
-    await ctx.close();
+    } finally { await ctx.close(); } // one page at a time, closed whatever happens
   }
-  const lanes = Array.from({ length: 2 }, async () => { while (jobs.length) { const j = jobs.shift(); await one(j).catch((e) => { faults++; console.log("FAILED", j[0], j[2][0], e.message.split("\n").slice(0, 3).join(" ")); }); } });
+  const lanes = Array.from({ length: 1 }, async () => { while (jobs.length) { const j = jobs.shift(); await one(j).catch((e) => { faults++; console.log("FAILED", j[0], j[2][0], e.message.split("\n").slice(0, 3).join(" ")); }); } });
   await Promise.all(lanes);
   // Sheets: every scene at one size, side by side.
   for (const [w, hh] of SIZES) {
