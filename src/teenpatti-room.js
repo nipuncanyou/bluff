@@ -1,0 +1,439 @@
+// A Teen Patti table: the same seats, links, photos and saving as the other games. Hands follow each other by
+// themselves. The rules live in teenpatti.js; this file decides who may ask for what, when the clock runs, and which
+// log lines everybody reads. Built like poker-room.js.
+import { randomInt } from "node:crypto";
+import { SPOTS, act, addPlayer, choices, cleanSettings, createTable, look, nextDeadline, rebuy, removePlayer, setSettings, show, sitOut, tick, viewFor } from "./teenpatti.js";
+import { botDelay, botLooks, botMove } from "./teenpatti-bots.js";
+import { newDeck } from "./poker-fair.js";
+import { Room } from "./rooms.js";
+
+const rng = () => randomInt(2 ** 47) / 2 ** 47;
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const ORDER = [0, 4, 2, 6, 1, 5, 3, 7]; // chairs fill evenly round the table
+const AWAY = 45_000; // after this long offline a player is no longer waited for
+const AWAY_TURN = 5_000; // what their turns take from then on
+const GONE = 10 * 60_000; // and after this long the chair is given up
+const HOST_GRACE = 60_000;
+const LEAVER_TURN = 30_000; // a turn of somebody the host removed, at a table without a clock
+const LATE = 1000; // a tap sent in time may arrive this much after the clock ran out
+const WAKE_GRACE = 10_000;
+const BOT_MIN = 1900, BOT_MAX = 6000, BOT_LOOK = 1500; // from lifting its cards to its move
+const SUITS = { S: "spades", H: "hearts", D: "diamonds", C: "clubs" };
+const MOVES = ["pack", "bet", "double", "show", "side", "accept", "decline"];
+
+const num = (n) => n.toLocaleString("en-US");
+const cardText = (c) => `${c.slice(0, -1)} of ${SUITS[c.at(-1)]}`;
+/** Holding cards in a hand that is not settled yet. */
+const live = (p, phase) => phase !== "pay" && (p.state === "in" || p.state === "allin");
+
+export class TeenpattiRoom extends Room {
+  static kind = "teenpatti";
+  maxSeats = SPOTS;
+
+  constructor(manager, id, settings) {
+    super(manager, id, {});
+    this.game = createTable({ settings: cleanSettings(settings ?? {}).ok ? settings ?? {} : {} });
+    this.gone = {}; // id -> name of people who left while their hand plays on
+    this.leaving = new Map(); // id -> engine time: removed by the host, but this hand is still theirs
+    this.botAt = null; // {id, key, at, looks}: when the next bot does something
+    this.sealed = null; // root of the last deck whose seals were sent out
+  }
+
+  // ---- looking at the table ----
+  playing() { return !!this.game && this.game.phase !== "wait"; }
+  look(id = null) { return viewFor(this.game, id); }
+  gameStatus(id) { return this.look().players.find((p) => p.id === id)?.state ?? null; }
+  nameOf(id) { return this.seat(id)?.name ?? this.gone[id] ?? "Someone"; }
+
+  /** Engine time when the turn ends, or null when there is no hurry. */
+  turnEnd(turn) {
+    if (!turn) return null;
+    return turn.deadline ?? (this.leaving.has(turn.id) ? Math.max(this.turn.at, this.leaving.get(turn.id)) + LEAVER_TURN : null);
+  }
+
+  gameView(id) {
+    const v = this.look(id), shift = this.clock.now() - this.gameNow(), wall = (t) => (typeof t === "number" ? t + shift : null);
+    return {
+      ...v, deadline: wall(v.deadline),
+      turn: v.turn && { ...v.turn, deadline: wall(this.turnEnd(v.turn)) },
+      players: v.players.map((p) => ({ ...p, name: this.nameOf(p.id), removing: this.leaving.has(p.id) })),
+    };
+  }
+
+  /** room.settings is what the host asked for; game.settings is what this hand is played with. */
+  sharedView() { return { ...super.sharedView(), settings: this.game.settings }; }
+
+  // ---- changing it ----
+  /** Everything that changes the table goes through here: on a copy, so a throw leaves nothing half done. */
+  change(fn) {
+    const copy = structuredClone(this.game), before = this.look();
+    const out = fn(copy, { now: this.gameNow(), deck: () => newDeck() });
+    if (out?.ok === false) return out;
+    this.game = copy;
+    this.report(before, this.look());
+    return { ok: true };
+  }
+
+  /** A step nobody asked for failed. Trying again would fail again, so this hand is called off and everybody gets back
+   *  what they put in. Reads as little of the old table as it can. */
+  callOff() {
+    const old = this.game, t = createTable({ settings: old.settings });
+    for (const p of old.players) {
+      if (!this.seat(p.id) || !addPlayer(t, p.id, p.spot).ok) continue;
+      const fresh = t.players.find((x) => x.id === p.id);
+      fresh.chips = p.chips + (old.phase === "pay" ? 0 : p.total); // in "pay" the winners already have it
+      fresh.bought = p.bought;
+      fresh.sittingOut = p.sittingOut;
+    }
+    const chips = t.players.reduce((n, p) => n + p.chips, 0);
+    Object.assign(t, { hand: old.hand, actionSeq: old.actionSeq + 1, dealer: old.dealer, cashed: old.cashed ?? {}, bank: { in: old.bank.in, out: old.bank.in - chips } });
+    this.game = t;
+    this.botAt = null;
+    this.addLog("That hand hit a problem and was called off. Every bet went back.");
+  }
+
+  /** For a table so damaged that even calling the hand off fails: everybody gets a new stack. */
+  startAfresh() {
+    const { settings, hand, actionSeq } = this.game;
+    this.game = createTable({ settings: cleanSettings(settings ?? {}).ok ? settings ?? {} : {} });
+    Object.assign(this.game, { hand: Number(hand) || 0, actionSeq: (Number(actionSeq) || 0) + 1 });
+    this.botAt = null;
+    for (const s of this.seats) this.seated(s);
+    this.addLog("This table hit a problem and started afresh. Everybody has new chips.");
+  }
+
+  /** Called from timers, where anything thrown would end the whole server: this never throws. */
+  recover() {
+    for (const mend of [() => this.callOff(), () => this.startAfresh()]) {
+      try { mend(); return this.commit(); } catch (err) { console.error(`room ${this.id}: the table could not be mended`, err); }
+    }
+  }
+
+  /** Log lines, worked out only from what a stranger at the table can see. */
+  report(a, b) {
+    const name = (id) => this.nameOf(id), same = a.hand === b.hand, was = new Map(a.players.map((p) => [p.id, p]));
+    if (!same) {
+      this.addLog(`Hand ${num(b.hand)}.`);
+      if (b.joker) this.addLog(`The joker is the ${cardText(b.joker)}: every ${b.wildRank} is wild.`);
+    }
+    for (const p of b.players) if (same && p.seen && !was.get(p.id)?.seen && b.phase !== "pay") this.addLog(`${name(p.id)} looks at their cards.`);
+    const l = b.lastAct;
+    if (l && same && JSON.stringify(l) + b.pot + b.actionSeq !== JSON.stringify(a.lastAct) + a.pot + a.actionSeq && (JSON.stringify(l) !== JSON.stringify(a.lastAct) || b.pot > a.pot)) {
+      const words = { pack: "packs", sidepack: "loses the side show and packs", bet: `bets ${num(l.amount)}${l.blind ? " blind" : ""}`, double: `doubles to ${num(l.amount)}${l.blind ? " blind" : ""}`, show: `pays ${num(l.amount)} for a show`, side: b.side ? `pays ${num(l.amount)} and asks ${name(b.side.target)} for a side show` : `bets ${num(l.amount)}`, accept: "accepts the side show", decline: "declines the side show" }[l.move];
+      if (words) this.addLog(`${name(l.id)} ${words}${l.allIn ? ", all in" : ""}.`);
+    }
+    if (b.reason === "limit" && !a.reason) this.addLog("The pot limit is reached. All hands are shown.");
+    for (const p of b.players) {
+      const old = was.get(p.id);
+      if (p.shown && !(old?.shown && same)) this.addLog(`${name(p.id)} shows ${p.cards.map(cardText).join(", ")}.`);
+      if (old && old.sittingOut !== p.sittingOut && !this.seat(p.id)?.bot) this.addLog(p.sittingOut ? `${name(p.id)} is sitting out.` : `${name(p.id)} is back.`);
+    }
+    if (b.phase === "pay" && !(a.phase === "pay" && same)) {
+      for (const r of b.returned) this.addLog(`${num(r.amount)} goes back to ${name(r.id)}.`);
+      for (const pot of b.results) for (const w of pot.winners) this.addLog(`${name(w.id)} wins ${num(w.amount)}${w.detail ? ` with ${w.detail}` : ""}.`);
+    }
+  }
+
+  /** The seals of a new deck go out by themselves, before any message that holds a card of that hand. */
+  sendSeals(to = this.members) {
+    const { hand, proof } = this.look();
+    if (!proof?.root || !proof.seals || (to === this.members && this.sealed === proof.root)) return;
+    this.sealed = proof.root; // one person joining: everybody else has them already
+    const text = JSON.stringify({ t: "seals", hand, root: proof.root, seals: proof.seals });
+    for (const m of [...to]) m.send(text);
+  }
+
+  commit() {
+    if (this.deleted) return;
+    if (this.game.phase === "wait") this.finishRemovals();
+    const here = new Set(this.game.players.map((p) => p.id));
+    if (this.game.phase !== "pay") for (const id of Object.keys(this.gone)) if (!here.has(id)) delete this.gone[id];
+    if (this.game.phase === "wait") this.settleSeats();
+    this.sendSeals();
+    super.commit();
+  }
+
+  // ---- seats ----
+  seated(seat) {
+    const used = new Set(this.game.players.map((p) => p.spot));
+    const out = addPlayer(this.game, seat.id, ORDER.find((s) => !used.has(s)));
+    if (!out.ok) throw new Error(`could not seat a player: ${out.error}`);
+    delete this.gone[seat.id];
+  }
+
+  /** Why this chair cannot be taken, or null. Asked before anything changes. */
+  cannotSit(id) {
+    if (this.game.players.some((p) => p.id === id)) return "Your last hand is still being played. Sit down again when it is over.";
+    return this.game.players.length >= SPOTS ? "The table is full until this hand is over." : null;
+  }
+
+  /** The hand is over: whoever the host removed during it goes now. */
+  finishRemovals() {
+    for (const id of [...this.leaving.keys()]) {
+      const name = this.nameOf(id);
+      if (this.seat(id)) this.removeSeat(id);
+      this.leaving.delete(id);
+      this.addLog(`${name} was removed by the host.`);
+    }
+  }
+
+  removeSeat(id) {
+    if (this.leaving.delete(id)) for (const m of [...this.members]) if (m.id === id) m.send(JSON.stringify({ t: "kicked" }));
+    this.gone[id] = this.nameOf(id);
+    const out = this.change((t, ctx) => removePlayer(t, id, ctx));
+    if (!out.ok) console.error(`room ${this.id}: could not remove a player: ${out.error}`);
+    this.seats = this.seats.filter((s) => s.id !== id);
+    this.photos.delete(id);
+    if (this.hostId === id) this.passHost();
+  }
+
+  /** Between hands: bots only play while a person does, and they buy in again by themselves. */
+  settleSeats() {
+    const table = new Map(this.game.players.map((p) => [p.id, p]));
+    const person = this.seats.some((s) => !s.bot && table.get(s.id) && !table.get(s.id).sittingOut && table.get(s.id).chips > 0);
+    for (const s of this.seats) {
+      const p = table.get(s.id);
+      if (!s.bot || !p) continue;
+      if (p.chips < this.game.settings.boot * 4 && person) this.change((t) => rebuy(t, s.id));
+      if (p.sittingOut === person) this.change((t, ctx) => sitOut(t, s.id, !person, ctx));
+    }
+  }
+
+  // ---- messages ----
+  handle(member, msg) {
+    const me = this.seat(member.id);
+    let out;
+    switch (msg.t) {
+      case "sit":
+        if (!me && !this.kicked.includes(member.id) && this.seats.length < this.maxSeats) { const no = this.cannotSit(member.id); if (no) return no; }
+        return super.handle(member, msg);
+      case "addBot":
+        if (me && me.id === this.hostId && this.seats.length < this.maxSeats) { const no = this.cannotSit("bot-new"); if (no) return no; }
+        return super.handle(member, msg);
+      case "act": {
+        if (!me) return "You are not in this hand.";
+        if (!MOVES.includes(msg.move) || !Number.isInteger(msg.hand) || !Number.isInteger(msg.seq)) return "That move is not valid.";
+        const priced = !["pack", "accept", "decline"].includes(msg.move);
+        if (priced && !Number.isSafeInteger(msg.amount)) return "That amount is not valid.";
+        // A doubled or late tap was meant for a decision that is over. Never apply it to a new one.
+        if (msg.hand !== this.game.hand || msg.seq !== this.game.actionSeq) { this.sendState(member); return; }
+        out = this.change((t, ctx) => act(t, me.id, priced ? { move: msg.move, amount: msg.amount } : { move: msg.move }, ctx));
+        break;
+      }
+      case "look": // lifting your own cards
+        if (!me) return "Sit down first.";
+        if (msg.hand !== this.game.hand || this.game.players.find((p) => p.id === me.id)?.seen) { this.sendState(member); return; }
+        out = this.change((t, ctx) => look(t, me.id, ctx));
+        break;
+      case "rebuy":
+        if (!me) return "Sit down first.";
+        out = this.change((t) => rebuy(t, me.id));
+        if (out.ok) this.addLog(`${me.name} buys more chips.`);
+        break;
+      case "sitout":
+        if (!me) return "Sit down first.";
+        if (typeof msg.on !== "boolean") return "That message is not valid.";
+        if (this.game.players.find((p) => p.id === me.id)?.sittingOut === msg.on) return;
+        out = this.change((t, ctx) => sitOut(t, me.id, msg.on, ctx));
+        break;
+      case "show":
+        if (!me) return "Sit down first.";
+        out = this.change((t) => show(t, me.id));
+        break;
+      case "kick": {
+        const target = typeof msg.id === "string" ? this.seat(msg.id) : null, p = this.game.players.find((x) => x.id === target?.id);
+        if (!me || this.hostId !== me.id || !p || target === me || !(live(p, this.game.phase) || this.leaving.has(p.id))) return super.handle(member, msg);
+        // Nobody can win a pot by sending an opponent away: they play this hand to its end.
+        if (this.leaving.has(p.id)) return `${target.name} already leaves after this hand.`;
+        this.leaving.set(p.id, this.gameNow());
+        if (!target.bot) this.kicked = [...this.kicked, p.id].slice(-200);
+        this.addLog(`${target.name} will be removed after this hand.`);
+        return this.commit();
+      }
+      case "makeHost":
+        if (me && this.hostId === me.id && this.leaving.has(msg.id)) return "That player leaves after this hand.";
+        return super.handle(member, msg);
+      case "settings":
+        if (!me || this.hostId !== me.id) return "Only the host can do that.";
+        if (!isObject(msg.patch)) return "Those settings are not valid.";
+        out = this.change((t) => setSettings(t, msg.patch));
+        if (out.ok) this.addLog(`${me.name} changed the settings. They count from the next hand.`);
+        break;
+      case "start": case "endGame": case "pause": return "This table has no such setting.";
+      default: return super.handle(member, msg);
+    }
+    if (!out.ok) { this.sendState(member); return out.error; }
+    this.commit();
+  }
+
+  // ---- connections ----
+  join(member, token) {
+    member.id = this.idFor(token);
+    const waking = this.members.size === 0, now = this.clock.now();
+    this.members.add(member);
+    // Nobody was here, so nobody was "away": everyone gets the full grace again.
+    if (waking) for (const s of this.seats) if (!s.bot) s.offlineSince = now;
+    const seat = this.seat(member.id);
+    if (seat) seat.offlineSince = null;
+    // Do not greet a returning player with a turn that has half a second left.
+    const end = waking ? this.turnEnd(this.look().turn) : null;
+    if (typeof end === "number") this.gameAt = Math.min(this.gameAt, end - Math.min(WAKE_GRACE, this.game.settings.turnTime * 1000 || WAKE_GRACE));
+    member.send(JSON.stringify({ t: "welcome", id: member.id, token, now }));
+    this.sendSeals([member]);
+    this.commit();
+  }
+
+  // ---- one timer for everything ----
+  /** Whose turn it is, and when it began in engine time. Being asked for a side show is a turn as well. */
+  planTurn() {
+    const { turn, hand } = this.look();
+    // Looking changes the prices but starts no new turn: a bot does not begin to think all over again.
+    const key = turn ? `${hand}|${this.game.actionSeq}|${turn.id}` : "";
+    if (key !== this.turn.key) this.turn = { key, at: this.gameNow() };
+    return turn && { id: turn.id, key, deadline: turn.deadline };
+  }
+
+  /** Engine time when a player who is long gone is played for, or Infinity. */
+  absentAt(turn) {
+    const seat = turn && this.seat(turn.id);
+    if (!seat || seat.bot || seat.offlineSince == null) return Infinity;
+    return Math.max(this.gameNow() - (this.clock.now() - seat.offlineSince) + AWAY, this.turn.at + AWAY_TURN);
+  }
+
+  /** Engine time when somebody on their way out has used up a turn that has no other clock, or Infinity. */
+  leaverAt(turn) { return turn && turn.deadline === null ? (this.turnEnd(turn) ?? Infinity) + LATE : Infinity; }
+
+  planBot(turn) {
+    if (!turn || !this.seat(turn.id)?.bot) { this.botAt = null; return; }
+    if (this.botAt?.key === turn.key) return;
+    let wait = BOT_MIN, looks = false;
+    try {
+      const v = this.gameView(turn.id), looked = this.botAt?.looked === turn.id;
+      looks = !looked && !v.can?.answer && botLooks(v, turn.id, rng);
+      wait = looked ? BOT_LOOK + 400 : botDelay(v, turn.id, rng);
+    } catch (err) { console.error(`room ${this.id}: bot delay error`, err); }
+    if (!Number.isFinite(wait)) wait = BOT_MIN;
+    this.botAt = { ...turn, looks, looked: null, at: this.turn.at + Math.min(Math.max(wait, looks ? BOT_LOOK : BOT_MIN), BOT_MAX) };
+  }
+
+  engineDue() {
+    const due = nextDeadline(this.game);
+    return due === null ? Infinity : due + (this.look().turn ? LATE : 0);
+  }
+
+  plan() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    if (this.deleted || !this.members.size) return; // an empty table sleeps
+    const now = this.clock.now();
+    let due = Infinity;
+    for (const s of this.seats) {
+      if (s.bot || s.offlineSince == null) continue;
+      due = Math.min(due, s.offlineSince + GONE);
+      if (s.id === this.hostId && this.nextHost(true)) due = Math.min(due, s.offlineSince + HOST_GRACE);
+      if (this.canRest(s)) due = Math.min(due, s.offlineSince + AWAY);
+    }
+    const turn = this.planTurn();
+    this.planBot(turn);
+    due = Math.min(due, now + Math.min(this.engineDue(), this.absentAt(turn), this.leaverAt(turn), this.botAt?.at ?? Infinity) - this.gameNow());
+    if (due === Infinity) return;
+    // The floor keeps a deadline that will not clear from turning into a busy loop.
+    this.timer = this.clock.after(Math.min(Math.max(due - now, 20), 3600_000), () => this.wake());
+    this.timer.unref?.();
+  }
+
+  /** Not in the hand, not sitting out yet: can be sat out without touching a hand. */
+  canRest(seat) {
+    const p = this.game.players.find((x) => x.id === seat.id);
+    return !!p && !p.sittingOut && !live(p, this.game.phase);
+  }
+
+  /** Nothing that goes wrong at one table may stop its clock, or the other tables. */
+  wake() {
+    this.timer = null;
+    if (this.deleted) return;
+    try { this.runDue(); } catch (err) {
+      console.error(`room ${this.id}: hand ${this.game.hand} failed in ${this.game.phase}`, err);
+      this.recover();
+    }
+  }
+
+  sendSnapshots() {
+    try { super.sendSnapshots(); } catch (err) {
+      console.error(`room ${this.id}: hand ${this.game.hand} cannot be shown`, err);
+      if (this.playing()) this.recover();
+    }
+  }
+
+  runDue() {
+    const now = this.clock.now();
+    let changed = false;
+    for (const s of [...this.seats]) {
+      if (s.bot || s.offlineSince == null) continue;
+      const away = now - s.offlineSince;
+      if (away >= GONE) { this.removeSeat(s.id); this.addLog(`${s.name} was away too long.`); changed = true; continue; }
+      if (away >= HOST_GRACE && s.id === this.hostId && this.nextHost(true)) { this.passHost(); changed = true; }
+      if (away >= AWAY && this.canRest(s)) { this.change((t, ctx) => sitOut(t, s.id, true, ctx)); changed = true; }
+    }
+    const game = this.gameNow(), turn = this.planTurn();
+    if (game >= this.engineDue()) { this.runClock(); changed = true; }
+    else if (game >= this.leaverAt(turn)) { this.addLog(`${this.nameOf(turn.id)} ran out of time.`); this.playSafe(turn.id); changed = true; }
+    else if (game >= this.absentAt(turn)) { this.addLog(`${this.nameOf(turn.id)} is away.`); this.playSafe(turn.id); changed = true; }
+    else if (this.botAt && this.botAt.key === turn?.key && game >= this.botAt.at) { this.runBot(turn.id); changed = true; }
+    if (changed) this.commit(); else this.plan();
+  }
+
+  runClock() {
+    const late = this.look().turn;
+    if (late) this.addLog(`${this.nameOf(late.id)} ran out of time.`);
+    if (["wait", "pay"].includes(this.game.phase)) { // the next step may deal
+      this.finishRemovals();
+      this.settleSeats();
+    }
+    this.change((t, ctx) => { tick(t, ctx); });
+  }
+
+  /** Pack, or say no to a side show. */
+  playSafe(id) {
+    const move = choices(this.game, id)?.answer ? "decline" : "pack", out = this.change((t, ctx) => act(t, id, { move }, ctx));
+    if (!out.ok) throw new Error(`could not ${move} for ${id}: ${out.error}`);
+  }
+
+  runBot(id) {
+    const { looks } = this.botAt;
+    this.botAt = null;
+    if (looks) { // first the cards are lifted, for everybody to see; the move comes after
+      if (this.change((t, ctx) => look(t, id, ctx)).ok) { this.botAt = { looked: id, key: null, at: Infinity }; return; }
+    }
+    try {
+      const out = this.change((t, ctx) => act(t, id, botMove(this.gameView(id), id, rng), ctx));
+      if (out.ok) return;
+      console.error(`room ${this.id}: bot move refused: ${out.error}`);
+    } catch (err) { console.error(`room ${this.id}: bot error`, err); }
+    this.playSafe(id);
+  }
+
+  // ---- saving ----
+  toJSON() { return { ...super.toJSON(), gone: this.gone, leaving: [...this.leaving] }; }
+
+  /** Throws if a saved table cannot be used. */
+  static checkGame(g) {
+    if (!isObject(g) || !Array.isArray(g.players) || !isObject(g.settings)) throw new Error("not a Teen Patti table");
+    if (!cleanSettings({}, g.settings).ok) throw new Error("the settings are not valid");
+    viewFor(g, null);
+    for (const p of g.players) viewFor(g, p.id);
+    nextDeadline(g);
+  }
+
+  static fromJSON(manager, data) {
+    const room = super.fromJSON(manager, data);
+    room.game ??= createTable();
+    room.gone = isObject(data.gone) ? data.gone : {};
+    for (const e of Array.isArray(data.leaving) ? data.leaving : []) if (Array.isArray(e) && room.seat(e[0]) && Number.isFinite(e[1])) room.leaving.set(e[0], e[1]);
+    // Seats and table always agree when we write them. If a file says otherwise, the seats win.
+    const known = new Set(room.seats.map((s) => s.id));
+    room.game.players = room.game.players.filter((p) => known.has(p.id) || p.left);
+    for (const s of room.seats) if (!room.game.players.some((p) => p.id === s.id)) room.seated(s);
+    return room;
+  }
+}
