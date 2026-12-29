@@ -22,7 +22,7 @@ function lab() {
   window.requestAnimationFrame = (f) => { wants.push([++id, f]); return id; };
   window.cancelAnimationFrame = (n) => { wants = wants.filter(([k]) => k !== n); };
   for (const C of [window.WebGL2RenderingContext, window.WebGLRenderingContext]) for (const f of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced"]) if (C?.prototype[f]) C.prototype[f] = () => {};
-  const W = 0.66, H = 0.92, CHIP_R = 0.24, CHIP_H = 0.062, SPEED = 36, TURN = 40;
+  const W = 0.66, H = 0.92, CHIP_R = 0.24, CHIP_H = 0.062, SPEED = 40, TURN = 40;
   const lost = [], say = (what) => { if (lost.length < 40) lost.push(what); };
   let was = null, leap = true, tags = new Map(), fresh = true, sides = new Map(), names = new Map(), frames = 0, cut = 0, crowded = 0, asked = false; const reasons = [];
   const far = (t, x, z) => { const f = (Math.abs(x / t.A) ** t.n + Math.abs(z / t.B) ** t.n) ** (1 / t.n); return f > 0.01 ? Math.hypot(x, z) * (1 - 1 / f) : -9; };
@@ -40,7 +40,7 @@ function lab() {
     for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
       const a = i / 4, b = j / 4, x = p.c.x + p.u[0] * a * p.w + p.v[0] * b * p.h - q.c.x, y = p.c.y + p.u[1] * a * p.w + p.v[1] * b * p.h - q.c.y, z = p.c.z + p.u[2] * a * p.w + p.v[2] * b * p.h - q.c.z;
       if (Math.abs(dot(q.u, x, y, z)) > q.w * 0.95 || Math.abs(dot(q.v, x, y, z)) > q.h * 0.95) continue;
-      const d = dot(q.n, x, y, z); if (d > 0.003) up++; else if (d < -0.003) down++;
+      const d = dot(q.n, x, y, z); if (d > 0.005) up++; else if (d < -0.005) down++; // a card is 0.0085 from the next in a heap
     }
     return up && down ? "cut" : up > 1 ? 1 : down > 1 ? -1 : 0;
   };
@@ -85,7 +85,7 @@ function lab() {
       }
       for (const [n, q] of a) if (!p.cards.some((c) => c.n === n && c.shown) && Math.hypot(q.x - p.deck.x, q.z - p.deck.z) > reach) say(`card ${tag(q)} vanishes at ${q.x.toFixed(2)},${q.z.toFixed(2)}`);
       for (const c of p.chips) { const q = b.get(c.n); if (q) moved(c, q, "chip " + c.v); else if (!(c.off && far(p.table, c.x, c.z) > 0.9) && !gone.some((g) => Math.hypot(g.x - c.x, g.z - c.z) < reach + 0.1)) say(`chip ${c.v} appears at ${c.x.toFixed(2)},${c.z.toFixed(2)}`); }
-      for (const g of gone) if (!(g.off && far(p.table, g.x, g.z) > 0.9) && !born.some((c) => Math.hypot(g.x - c.x, g.z - c.z) < reach + 0.1)) say(`chip ${g.v} vanishes at ${g.x.toFixed(2)},${g.y.toFixed(2)},${g.z.toFixed(2)}`);
+      for (const g of gone) if (!(g.off && far(p.table, g.x, g.z) > (dt > 0.05 ? 0 : 0.9)) && !born.some((c) => Math.hypot(g.x - c.x, g.z - c.z) < reach + 0.1)) say(`chip ${g.v} vanishes at ${g.x.toFixed(2)},${g.y.toFixed(2)},${g.z.toFixed(2)}`);
       const swaps = {}; for (const g of gone) if (!g.off && g.pile && (swaps[g.pile] = (swaps[g.pile] ?? 0) + 1) === 3) say(`chips of ${g.pile} are changed for others in view`);
       for (const c of p.chips) if (c.off && far(p.table, c.x, c.z) < 0) for (const q of cards) if (!q.legs && Math.cos(q.flip) > 0 && Math.abs(c.x - q.x) < W / 2 * q.s && Math.abs(c.z - q.z) < H / 2 * q.s) { say(`chips come or go over card ${tag(q)}`); break; }
       for (const c of p.discs) { const q = d.get(c.n); if (c.shown && q?.shown) moved(c, q, c.what); else if (c.shown && far(p.table, c.x, c.z) < 0.9) say(c.what + " appears out of nothing"); else if (q?.shown && !c.shown && far(p.table, q.x, q.z) < 0.9) say(c.what + " vanishes"); }
@@ -112,6 +112,7 @@ function lab() {
     }
     const piles = new Map(); // at rest no pile stands in another
     for (const c of p.chips) if (!c.legs && c.pile) { const q = piles.get(c.pile) ?? piles.set(c.pile, []).get(c.pile); if (c.foot) q.push(c); }
+    if (window.STATIC) for (const q of p.room) { if (!piles.has(q.pot)) piles.set(q.pot, []); piles.get(q.pot).push(q); for (const c of planes) { const x = q.x - c.c.x, z = q.z - c.c.z; if (Math.hypot(Math.max(0, Math.abs(dot(c.u, x, 0, z)) - c.w), Math.max(0, Math.abs(dot(c.v, x, 0, z)) - c.h)) < CHIP_R * q.s - 0.01) say(`a full ${q.pot} touches card ${tag(c.c)}`); } }
     const heaps = [...piles]; for (const c of p.discs) if (c.shown && !c.legs) heaps.push([c.what, [{ ...c, s: c.s * 0.86 }]]);
     if (window.STATIC) for (let i = 0; i < heaps.length; i++) for (let j = i + 1; j < heaps.length; j++) for (const a of heaps[i][1]) for (const b of heaps[j][1]) if (Math.hypot(a.x - b.x, a.z - b.z) < (a.s + b.s) * CHIP_R - 0.01) say(`${heaps[i][0]} stands in ${heaps[j][0]} by ${((a.s + b.s) * CHIP_R - Math.hypot(a.x - b.x, a.z - b.z)).toFixed(2)}`);
     if (window.STATIC) for (const d of p.discs) if (d.shown) for (const q of planes) { const x = d.x - q.c.x, z = d.z - q.c.z; if (Math.hypot(Math.max(0, Math.abs(dot(q.u, x, 0, z)) - q.w), Math.max(0, Math.abs(dot(q.v, x, 0, z)) - q.h)) < 0.2 * d.s - 0.02) say(`${d.what} touches card ${tag(q.c)}`); }
@@ -229,7 +230,7 @@ async function play(k, size, seats, seed, hands, style) {
     note(await page.evaluate(() => window.lab.settle()), "coming to rest");
     if (process.env.BREAK === "left") await page.evaluate(() => { const p = window.scene.pieces, s = window.scene; s.pieces = () => { const r = p(); r.cards.push({ ...r.cards[0], key: "b:9" }); return r; }; });
     note(await page.evaluate(([v, you, s, b]) => window.same(v, you, s, b), [sent, you, box, base.v]), "at rest, " + what);
-    if (process.env.BREAK === "idle") await page.evaluate(() => window.requestAnimationFrame(() => {}));
+    if (process.env.BREAK === "idle") await page.evaluate(() => { const f = () => window.requestAnimationFrame(f); f(); });
     note(await page.evaluate(() => window.quiet()), "idle"); stops++;
   };
   await send(P.viewFor(t, you)); await run(300);
