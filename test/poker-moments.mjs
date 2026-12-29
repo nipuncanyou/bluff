@@ -1,6 +1,6 @@
 // The big moments at the Poker table, filmed frame by frame: all in, the last card, the pot going to its winner.
 //   node test/poker-moments.mjs film [laptop|phone] [part,part]    contact sheets in test/shots/poker-moments/
-// Parts: allin-them allin-me call river quiet win win-top split side unseen
+// Parts: flop allin-them allin-me call river quiet win win-top split side unseen
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setup, watch, SHOTS } from "./ui-kit.mjs";
@@ -63,7 +63,7 @@ const F = ["fold"], X = ["check"], C = ["call"];
 const STORIES = [
   { chips: [1500, 1000, 990, 1500, 800, 1000], hands: { 0: ["AS", "AH"], 2: ["KD", "KC"] }, board: ["KS", "8H", "2D", "5D", "3H"], moves: [F, F, F, F, ["raise", 40], ["raise", 990, "allin-them"], ["call", 0, "call"]], river: "river", pay: "win-top" },
   { chips: [1500, 990, 990], hands: { 0: ["AS", "KH"], 2: ["QD", "QC"] }, board: ["KS", "7H", "2D", "QH", "KD"], moves: [["raise", 60], F, C, X, X, X, X, X, ["raise", 1440, "allin-me"], C], pay: "win" },
-  { chips: [1000, 1000, 1000, 1000], hands: { 0: ["AS", "KH"], 2: ["QD", "JC"] }, board: ["KS", "7H", "2D", "4H", "9D"], moves: [F, C, C, X, X, X, X, X, X], quiet: "quiet" },
+  { chips: [1000, 1000, 1000, 1000], hands: { 0: ["AS", "KH"], 2: ["QD", "JC"] }, board: ["KS", "7H", "2D", "4H", "9D"], moves: [F, C, C, X, X, X, X, X, X], quiet: "quiet", flop: "flop" },
   { chips: [1000, 1000, 1000], hands: { 0: ["AS", "KH"], 1: ["AD", "KC"], 2: ["2C", "7D"] }, board: ["QS", "JH", "10D", "3S", "4D"], moves: [["raise", 200], C, F, X, X, X, X, X, X], pay: "split" },
   { chips: [1000, 300, 640, 1000], hands: { 0: ["AS", "AH"], 1: ["KD", "KC"], 2: ["10H", "9H"] }, board: ["KS", "8H", "2D", "AD", "3H"], moves: [F, ["raise", 1000], C, C], pay: "side" },
   { chips: [1000, 1000, 1000, 1000], hands: {}, board: ["KS", "8H", "2D", "AD", "3H"], moves: [F, C, C, X, ["raise", 200], F, F], pay: "unseen" },
@@ -78,7 +78,7 @@ async function film(k, name, only) {
   }
   let hand = 0;
   for (const s of STORIES) {
-    const parts = [...s.moves.map((m) => m[2]), s.river, s.quiet, s.pay].filter(want);
+    const parts = [...s.moves.map((m) => m[2]), s.river, s.quiet, s.flop, s.pay].filter(want);
     if (!parts.length) continue;
     const G = game(s.chips.length, s.chips, s.hands, s.board), moves = [...s.moves];
     hand += 5; G.tick(); G.tick(); G.tick();
@@ -87,11 +87,12 @@ async function film(k, name, only) {
       await T.show({ ...G.view(), hand });
       done = 0;
       const { phase, step, street } = G.t;
-      if (want(next)) await shoot(next, 12, 90);
-      else if (phase === "street" && step === "cards" && street === "river" && want(s.river ?? s.quiet)) await shoot(s.river ?? s.quiet, 18, 100);
-      if (phase === "pay") { paid = true; if (want(s.pay)) await shoot(s.pay, G.t.results.length > 1 ? 48 : 24, G.t.results.length > 1 ? 150 : 110); }
+      if (want(next)) await shoot(next, 12, 150);
+      else if (phase === "street" && step === "cards" && street === "river" && want(s.river ?? s.quiet)) await shoot(s.river ?? s.quiet, 18, 150);
+      else if (phase === "street" && step === "cards" && street === "flop" && want(s.flop)) await shoot(s.flop, 24, 130);
+      if (phase === "pay") { paid = true; if (want(s.pay)) await shoot(s.pay, G.t.results.length > 1 ? 48 : 24, G.t.results.length > 1 ? 290 : 190); }
       next = null;
-      if (phase === "bet") { if (done < 900) await T.run(900 - done); const [move, to, tag] = moves.shift() ?? X; G.act(move, to); next = tag; } else if (!paid) { const ms = G.due(); if (done < ms) await T.run(ms - done); G.tick(); }
+      if (phase === "bet") { if (done < 1900) await T.run(1900 - done); const [move, to, tag] = moves.shift() ?? X; G.act(move, to); next = tag; } else if (!paid) { const ms = G.due(); if (done < ms) await T.run(ms - done); G.tick(); }
     }
     await T.run(4000);
   }

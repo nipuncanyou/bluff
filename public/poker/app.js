@@ -261,13 +261,14 @@ function handName() {
 }
 
 const MOVES = { check: "Check", call: "Call", bet: "Bet", raise: "Raise" };
-const SAID = 1800;
+const SAID = 3200;
 /** What somebody just did stands on their plate for a moment, then their chips are back. */
 function noteMove(old, g) {
   const a = g.lastAct;
   if (!a || !old || old.hand !== g.hand || old.actionSeq === g.actionSeq || !MOVES[a.move]) return;
   clearTimeout(S.did.get(a.id)?.timer);
-  S.did.set(a.id, { word: MOVES[a.move], timer: setTimeout(() => { S.did.delete(a.id); render(); }, SAID) });
+  const now = g.players.find((p) => p.id === a.id)?.bet, was = old.players.find((p) => p.id === a.id)?.bet ?? 0;
+  S.did.set(a.id, { word: MOVES[a.move] + (a.move === "check" || !(now > was) ? "" : " " + stack(now)), timer: setTimeout(() => { S.did.delete(a.id); render(); }, SAID) });
 }
 /** One plate a player: who, and one line under it. White is to act, or has just won. */
 function plate(p, up) {

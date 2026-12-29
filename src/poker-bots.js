@@ -229,8 +229,8 @@ export function botMove(view, id, rng) {
 export function botDelay(view, id, rng) {
   const luck = rng();
   const me = view.players.find((p) => p.id === id);
-  if (!view.can || !me) return 900 + Math.round(luck * 600);
+  if (!view.can || !me) return 1900 + Math.round(luck * 700);
   const t = read(view, id);
   const hard = t.price ? 0.2 + 0.4 * Math.min(1, t.price / t.pot) + 0.4 * Math.min(1, t.price / Math.max(1, me.chips)) : 0;
-  return Math.round(900 + hard * 1200 + luck * (400 + hard * 500));
+  return Math.round(1900 + hard * 1300 + luck * (600 + hard * 700)); // the move before has to be seen first
 }

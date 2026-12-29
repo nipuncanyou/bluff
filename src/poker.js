@@ -14,8 +14,8 @@ export const UNIT = 5; // smallest chip, and every amount is a multiple of it
 export const SPOTS = 8;
 /** Milliseconds. `payTime` and the deal use them the same way the page does. */
 export const TIME = {
-  card: 170, land: 500, gather: 550, flop: 1300, turn: 1000, river: 1100, runout: 900,
-  showdown: 700, show: 900, pay: 2600, potsShown: 3, between: 900,
+  card: 260, land: 2600, gather: 1900, settle: 1000, flop: 3300, turn: 2100, river: 2300, runout: 1500,
+  showdown: 1300, show: 1800, pay: 4800, unseen: 3200, potsShown: 3, between: 1300,
 };
 export const DEFAULTS = Object.freeze({ smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true });
 export const DEFAULT_BUY = 1000;
@@ -412,9 +412,8 @@ function endStreet(t, now) {
   t.aggressor = null;
   if (t.faceUp) for (const p of liveOnes(t)) p.shown = true;
   t.phase = "street";
-  if (!bets && !t.faceUp) return turnCards(t, now);
   t.step = "gather";
-  t.deadline = now + (bets ? TIME.gather : 0) + (t.faceUp ? TIME.runout : 0);
+  t.deadline = now + (bets ? TIME.gather : TIME.settle) + (t.faceUp ? TIME.runout : 0); // the last move is seen before the next card comes
 }
 
 function turnCards(t, now) {
@@ -526,7 +525,7 @@ function winUnseen(t, now) {
   capLeft(t);
   const amount = sum(t.players, (x) => x.total) + sum(t.dead, (d) => d.total);
   t.results = [{ pot: 0, amount, winners: [{ id: p.id, amount, name: null, best: [] }] }];
-  finishPaying(t, now + (bets ? TIME.gather : 0) + payTime(1));
+  finishPaying(t, now + (bets ? TIME.gather : 0) + TIME.unseen + TIME.between);
 }
 
 function finishPaying(t, deadline) {

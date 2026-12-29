@@ -74,12 +74,12 @@ test("the choice never changes when hidden things change, and nobody else's card
   }
 });
 
-test("thinking time: 900 to 3000 ms, longer for dear decisions, and the same whatever the bot holds", () => {
+test("thinking time: 1900 to 4600 ms, longer for dear decisions, and the same whatever the bot holds", () => {
   const rng = seeded(4), free = [], dear = [];
   for (let i = 0; i < 5000; i++) {
     const { view, id } = oddView(rng);
     const ms = botDelay(view, id, seeded(i));
-    assert.ok(Number.isInteger(ms) && ms >= 900 && ms <= 3000, String(ms));
+    assert.ok(Number.isInteger(ms) && ms >= 1900 && ms <= 4600, String(ms));
     const me = view.players.find((p) => p.id === id);
     if (view.can.check) free.push(ms); else if (view.can.callAmount === me.chips) dear.push(ms);
     me.cards = deal(rng, 2);

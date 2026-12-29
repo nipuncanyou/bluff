@@ -519,7 +519,7 @@ test("everybody folds: the winner takes it without showing, the unmatched part g
   assert.equal(seeP(g, "p0", "p1").handName, "6 high");
   refuse(g, (t) => show(t, "p0"), /already/);
   assert.equal(see(g, "p0").canShow, false);
-  assert.equal(nextDeadline(g.t), g.now + TIME.gather + payTime(1));
+  assert.equal(nextDeadline(g.t), g.now + TIME.gather + TIME.unseen + TIME.between);
 });
 
 test("side pots: every all-in level, folded chips stay where they were put", () => {
