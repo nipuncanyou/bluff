@@ -1,4 +1,4 @@
-// Real hands on the real server, played by tapping: a laptop, a phone and bots. node test/poker-play.mjs [url] [seconds]
+// Real hands on the real server, played by tapping: a laptop, a phone and bots. node test/poker-play.mjs [url] [seconds] [--flat]
 // First the taps that must never count: doubled, late, early, and on a button that has just changed.
 import { readFileSync } from "node:fs";
 import { setup, watch } from "./ui-kit.mjs";
@@ -100,6 +100,7 @@ const OTHER = process.argv.find((a) => a.startsWith("--scene="))?.slice(8); // a
 const open = async (name, width, height) => {
   const ctx = await k.browser.newContext({ viewport: { width, height }, isMobile: width < 1000, hasTouch: width < 1000, deviceScaleFactor: 1 }), p = await ctx.newPage();
   Object.assign(p, { n: name, logs: watch(p), hands: new Set(), wins: new Set(), moves: {}, sizes: 0 });
+  if (process.argv.includes("--flat")) await p.addInitScript(() => localStorage.setItem("bluff.poker.flat", "1")); // the table without 3D
   if (OTHER) await p.route(/poker\/(scene|kit)\.js$/, (r) => r.fulfill({ body: readFileSync(`${OTHER}/${r.request().url().split("/").at(-1)}`), contentType: "text/javascript" }));
   await p.goto(`${base}/p/${id}`); await p.waitForFunction(() => window.__scene, null, { timeout: 60000 });
   await p.fill("#name", name); await p.click(".sit .go"); await p.waitForSelector(".head");

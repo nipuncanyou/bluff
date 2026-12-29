@@ -184,6 +184,7 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 36px; background: var
 .win strong { max-width: 100%; overflow: hidden; font-size: 32px; line-height: 34px; font-weight: 900; }
 .win .with { flex-basis: 100%; font-size: 18px; line-height: 22px; font-weight: 600; white-space: normal; }
 .many .win b { font-size: 18px; line-height: 24px; } .many .win strong { font-size: 20px; line-height: 24px; } .many .win .with { flex-basis: auto; font-size: 15px; }
+.many:not(.slender) .win { flex-wrap: nowrap; } .many .win :is(strong, .with) { flex: none; }
 .slender .win { flex-direction: column; flex-wrap: nowrap; align-items: center; } .slender .win b { font-size: 19px; line-height: 23px; } .slender .win strong { font-size: 32px; line-height: 35px; } .slender .win .with { flex-basis: auto; font-size: 15px; line-height: 18px; }
 .slender.many .win b { font-size: 15px; line-height: 17px; } .slender.many .win strong { font-size: 19px; line-height: 21px; }
 .lasthand { display: grid; min-height: 44px; align-content: center; padding: 4px 14px; background: var(--ink); text-align: center; font-size: 17px; line-height: 21px; font-weight: 800; }
@@ -282,6 +283,7 @@ input:focus-visible { outline-color: var(--ink); }
   :root { --head: 44px; --gap: 6px; --move: 64px; --pad: 8px; --plate: 106px; --tall: 36px; --face: 26px; }
   .bar { min-height: 44px; height: 44px; }
   .dock { left: auto; right: 0; top: 48px; width: clamp(268px, 34vw, 320px); padding: 0 8px 8px 0; margin: 0; grid-template: var(--head) 60px 44px var(--move) / minmax(0, 1fr); align-content: end; }
+  .dock.now::before { left: -6px; }
   .row1 { height: auto; align-items: end; } .tell { flex: 1; align-self: end; min-height: 48px; padding: 8px 12px; } .sizes { height: 60px; } .btn.size small { font-size: 17px; }
   .early { height: 60px; padding: 0 8px; gap: 6px; font-size: 14px; } .early small { display: none; } .exact { grid-row: 3; }
   .moves { grid-row: 4; } .moves .btn { font-size: 17px; } .moves .btn b { font-size: 21px; }

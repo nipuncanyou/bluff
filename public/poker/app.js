@@ -294,7 +294,7 @@ function labels() {
     const many = g.pots.length > 1, inside = [h("small", null, many ? `${g.pots.length} pots` : "Pot"), h("b", null, money(allChips()))];
     list.push(many ? btn(inside, () => open("pots"), "pot", { key: "pot", "data-kind": "pot", "aria-label": `${g.pots.length} pots, ${money(allChips())} together. Show each.` }) : h("div", { key: "pot0", class: "pot", "data-kind": "pot" }, inside));
   }
-  const rows = result(), room = rows && !S.last.off && middle(rows.length), before = lastHand();
+  const rows = result(), room = rows && !S.last.off && spot(rows.length), before = lastHand();
   if (room) list.push(banner(rows, room));
   if (before) list.push(before);
   // An empty chair asks for somebody to sit in it. One is enough.
@@ -346,10 +346,16 @@ function middle(lines) {
   }
   return half >= 50 && bottom - top >= (half < 115 ? 34 + lines * 38 : 28 + lines * 30) ? { x: b.x, y: top, w: Math.round(half * 2), h: bottom - top } : null;
 }
+/** Chosen once for a result: cards that rise or a camera that leans in must not push it about. */
+function spot(n) {
+  const k = [n, innerWidth, innerHeight, S.plain].join();
+  if (S.last.k !== k || !S.last.room) Object.assign(S.last, { k, room: middle(n) });
+  return S.last.room;
+}
 function banner(rows, room) {
   const slender = room && room.w < 230;
   return h("button", { key: "result", type: "button", class: `result n${rows.length}${rows.some((r) => r.mine) ? " good" : ""}${rows.length > 1 ? " many" : ""}${slender ? " slender" : ""}`, "data-kind": room ? "result" : null, "aria-label": `${rows.map((r) => `${r.pot ? r.pot + ": " : ""}${r.who} ${r.sum}${r.with ? ", " + r.with : ""}`).join(". ")}. Close`, onclick: () => { S.last.off = true; render(); }, style: room ? { width: room.w + "px" } : null },
-    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, rows.length > 1 ? r.who.replace(/ wins?$/, "") : r.who), h("strong", { class: "fit" }, r.sum), r.with && (rows.length < 2 || !slender && rows.length < 3) ? h("small", { class: "with" }, r.with) : null)));
+    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, rows.length > 1 ? r.who.replace(/ wins?$/, "") : r.who), h("strong", { class: "fit" }, r.sum), r.with && (rows.length < 2 || room?.w >= 420 || !slender && rows.length < 3) ? h("small", { class: "with" }, r.with) : null)));
 }
 const past = (r) => `${r.who.replace(/ wins?$/, " won")} ${r.sum}`;
 /** The next hand has begun: what the last one came to stays readable where the shared cards will lie, until they come or it is tapped. After that it stands in the menu. */
@@ -466,7 +472,7 @@ function dock() {
       : act2(a && !only(c) ? raiseWord() : g.toCall === 0 && g.phase === "bet" ? "Bet" : "Raise", a && !only(c) ? money(a.to) : null, a && !only(c), confirmRaise, "green", "raise", S.raise?.touched ? "Enter" : "R", "raise" + (S.raise?.fixed ? "." + a.to : "")));
 
   if (done) {
-    if (!S.last.off && !middle(done.length)) return [banner(done, null), moves];
+    if (!S.last.off && !spot(done.length)) return [banner(done, null), moves];
     return [head("Hand over"), row(g.canShow ? btn("Show my cards", () => send({ t: "show" }), "line show", { key: "show", "data-do": `${g.hand}.show` }) : wentBack(g) ? text(wentBack(g) + ".") : null), moves];
   }
   const host = S.room.hostId === S.you;
@@ -640,7 +646,7 @@ function render() {
 const widths = new Map(), WIDTHS = ["100%", "88%", "75%", "62%"], SMALLER = ["14px", "13px"];
 document.fonts?.ready.then(() => { widths.clear(); if (S.room) render(); });
 const line = document.createRange();
-function fits(el) { line.selectNodeContents(el); return line.getBoundingClientRect().width <= el.clientWidth + (el.closest(".name, .head, .result") ? -0.2 : 0.6) && el.scrollWidth <= el.clientWidth; }
+function fits(el) { line.selectNodeContents(el); return line.getBoundingClientRect().width <= el.clientWidth + (el.closest(".name, .head") ? -0.2 : 0.6) && el.scrollWidth <= el.clientWidth; }
 function squeeze() {
   const els = [...document.querySelectorAll(".fit")], room = els.map((el) => [el.clientWidth, el.textContent, el.closest(".name") ? "" : getComputedStyle(el).fontSize]);
   els.forEach((el, i) => {
@@ -701,7 +707,7 @@ function place() {
       if (at && table.wherePlate) at = { ...at, x: at.x + (table.where(id)?.edge === "right" ? -1 : 1) * Math.max(0, w - 42) / 2 };
     }
     else if (kind === "hand") { at = table.where(id); order = 0; }
-    else if (kind === "result") { const r = middle(1) ?? { x: b.x, y: b.y + b.h / 2, h: h2 }; at = { x: r.x, y: r.y + h2 / 2 + Math.max(0, r.h - h2) * 0.3 }; order = 1; }
+    else if (kind === "result") { const r = S.last?.room; at = r && { x: r.x, y: r.y + h2 / 2 + Math.max(0, r.h - h2) * 0.3 }; order = 1; }
     else if (kind === "last") { at = b?.w ? { x: b.x, y: b.y } : null; order = -1; }
     else if (kind === "empty") { order = 8; at = chair(w, h2); }
     // Your hand is named right under your cards. When the camera leans in and they touch by a few pixels, it stays there.
