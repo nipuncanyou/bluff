@@ -535,7 +535,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       else { const deepOne = y1(r.low.shown, s.shown) - lowTop + P.h + 1; r.mid = lowSeat((highEnd + lowTop + deepOne) / 2); }
       const midTop = y0(r.mid.shown, s.shown), topEnd = Math.max(y1(r.top.shown, s.shown), tall ? y1(r.top.hidden, s.hidden) + gap + rb * 2 + 5 : 0), highBet = tall ? y1(r.high.hidden, s.hidden) + gap + rb * 2 + 5 : 0;
       const heap = rp * 4.4;
-      const boardTop = (tall ? Math.max(topEnd, highEnd, highBet) : topEnd + (under ? 5 : 2)) + gap; // on a wide table winning cards need room to rise
+      const boardTop = (tall ? Math.max(topEnd, highEnd, highBet) : topEnd + (under ? 5 : 11)) + gap; // on a wide table winning cards need room to rise
       r.board = row(boardTop, s.board, 1);
       const boardEnd = y1(r.board, s.board);
       r.pot = boardEnd + gap + heap / 2;
@@ -547,7 +547,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       r.boardEnd = boardEnd; r.mineTop = mineTop; r.lowTop = lowTop; r.midTop = midTop;
       return r;
     }
-    const k = halve(0.4, 1.15, (k) => rows(k).spare >= 0), r = rows(k), s = r.s;
+    const k = halve(0.34, 1.15, (k) => rows(k).spare >= 0), r = rows(k), s = r.s;
     if (tall && r.spare > 0) { // room to spare is shared out between the rows
       const e = r.spare, down = (z, d) => ground(cx, project(0, 0, z).y + d).z;
       r.board = down(r.board, e * 0.4); r.pot += e * (L.full ? 0.5 : 0.42);
