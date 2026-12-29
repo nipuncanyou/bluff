@@ -19,7 +19,7 @@ export const SUITS = {
 };
 const Geometry = Object.getPrototypeOf(T.PlaneGeometry); // the plain geometry class, without another export
 
-export async function createKit(renderer, scene, redraw) {
+export async function createKit(renderer, scene, redraw, simple = Math.min(screen.width, screen.height) < 600) {
   const load = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
   const loose = []; // everything that must be given back when the table is taken down
   const keep = (x) => (loose.push(x), x);
@@ -52,12 +52,20 @@ export async function createKit(renderer, scene, redraw) {
   const sharp = renderer.capabilities.getMaxAnisotropy();
   const cardSheet = (draw) => { const t = sheet(CW, CH, draw); t.anisotropy = sharp; return t; };
   const faces = new Map(), courts = {};
-  for (const r of "KQJ") for (const x of "SHDC") courts[r + x] = load(`/cards/${r + x}.svg`); // ready before they are dealt
+  if (!simple) for (const r of "KQJ") for (const x of "SHDC") courts[r + x] = load(`/cards/${r + x}.svg`); // ready before they are dealt
   function face(id) {
     const r = id.slice(0, -1), s = id.at(-1), key = r + s;
     if (faces.has(key)) return faces.get(key);
     const paint = (court) => (c, w, h) => {
       cut(c, w, h);
+      if (simple) { // one big rank and one big suit: read at arm's length on a phone, also where the next card covers half of it
+        c.fillStyle = PAPER; c.fillRect(0, 0, w, h);
+        c.fillStyle = s === "H" || s === "D" ? RED : INK;
+        c.font = font(w * 0.78, 800, r === "10" ? "extra-condensed" : "condensed"); c.textAlign = "left"; c.textBaseline = "alphabetic";
+        const m = c.measureText(r);
+        c.fillText(r, w * 0.09 + m.actualBoundingBoxLeft, w * 0.67, w * 0.62);
+        return pip(c, s, w * 0.62, h * 0.735, w * 0.62);
+      }
       c.fillStyle = PAPER; c.fillRect(0, 0, w, h);
       // Court figures keep their own shape and frame, between the two corner marks.
       if (court) { const cw = w * 0.61, ch = cw * 262.8 / 166.8; c.drawImage(court, (w - cw) / 2, (h - ch) / 2, cw, ch); }
@@ -74,7 +82,7 @@ export async function createKit(renderer, scene, redraw) {
     };
     const t = cardSheet(paint(null));
     faces.set(key, t);
-    if (!PIPS[r]) (courts[key] ??= load(`/cards/${key}.svg`)).then((img) => { if (!img || faces.get(key) !== t) return; const c = t.image.getContext("2d"); c.setTransform(1, 0, 0, 1, 0, 0); paint(img)(c, CW, CH); t.needsUpdate = true; redraw(); });
+    if (!PIPS[r] && !simple) (courts[key] ??= load(`/cards/${key}.svg`)).then((img) => { if (!img || faces.get(key) !== t) return; const c = t.image.getContext("2d"); c.setTransform(1, 0, 0, 1, 0, 0); paint(img)(c, CW, CH); t.needsUpdate = true; redraw(); });
     return t;
   }
   /** Faces nobody is holding are let go, so a long evening does not fill the memory. */

@@ -6,11 +6,14 @@
 //
 // For the page:
 //   resize(w, h, top, bottom)  all optional; top and bottom are the pixels the bars take
-//   where(id)      -> {x, y, edge, cards}  middle of a name label; edge is "left", "right", "top" or "bottom", the
-//                     side of the screen it sits by; cards is the box {x, y, w, h} (left, top) of that player's cards
-//   whereBet(id), wherePot(i) -> {x, y}    middle of the amount under those chips
-//   whereBoard(), whereCards(id) -> {x, y, w, h}   middle and size of the board, or of one hand
+//   where(id)      -> {x, y, w, h, edge, cards}  middle and size of the place kept free for a player's plate, which
+//                     covers no card, chip or neighbour; edge is "left", "right", "top" or "bottom", the side of the
+//                     screen it sits by; cards is the box {x, y, w, h} (left, top) of that player's cards, against the plate
+//   wherePlate(id) -> the same without the cards. Chips and folded cards go under the plate: it must be drawn over the table
+//   whereBet(id)   -> {x, y}  middle of the number beside or under a bet
+//   whereTotal()   -> {x, y}  middle of the one number for everything in the middle; wherePot(i) for a single pot
 //                     null while no chips lie there yet, so that no amount is named before it is there
+//   whereBoard(), whereCards(id) -> {x, y, w, h}   middle and size of the board, or of one hand
 //   landed(card)   -> that card is lying face up, or all is at rest. landed() with nothing: every card has come to rest
 //   finish()       puts everything where it belongs at once      dispose()  takes the table down
 import * as T from "../blackjack/three.js";
@@ -32,7 +35,7 @@ const shove = (t) => (t < 0.3 ? t * t / 0.3 : 1 - (1 - t) ** 2 / 0.7);
 export const TIMES = {
   deal: { gap: 170, pitch: 430, look: 110, turn: 560, lift: 0.3 },
   bet: { push: 560, raked: 520, returned: 620 },
-  allIn: { push: 720, plateWait: 780, plate: 520 },
+  allIn: { push: 720 },
   fold: { turn: 300, slide: 620 },
   flop: { after: 180, slide: 360, wait: 20, tense: 300, turn: 360, spread: 440 },
   turn: { slide: 370, beat: 140, turn: 420, tense: 420, tenseTurn: 640 },
@@ -40,7 +43,6 @@ export const TIMES = {
   show: { turn: 640 },
   win: { pot: 2600, read: 850, unseen: 420, swept: 120, cut: 360, push: 900, round: 1200, stop: 40, draw: 400, share: 130, rise: 120, lift: 480 },
   next: { flip: 300, gather: 320, far: 75, posted: 300, deal: 340, button: 820, along: 520 },
-  camera: { push: 0.03, more: 0.018, ms: 1500, back: 1000 },
 };
 const late = (t) => both(clamp((t - 0.6) / 0.4));
 /** A pile pushed with both hands: the higher a chip, the later it follows, and the further it slips on when the pile stops. `high` is 0 to 1, `far` the way it goes. */
@@ -51,8 +53,6 @@ const shoved = (high, far) => (t) => {
 };
 /** The slow turn of a last card: one long side is peeled up, held for a beat, then the card goes over. Gives [how far over, 0 to 1, and how bent]. */
 const peeled = (t) => { const up = t < 0.46 ? both(t / 0.46) : 1, on = both(clamp((t - 0.62) / 0.38)); return [mix(0.135 * up, 1, on), up * 0.5 * (1 - on) + Math.sin(Math.PI * on) * 0.3]; };
-/** Drawn into a stack, a heap opens into columns of one colour, changes height, and closes again: which part of the way each takes. */
-const APART = 0.3;
 const glide = (t) => 1 - (1 - t) ** 2;
 const jitter = (i, k) => Math.sin(i * 12.9 + k * 7.3);
 const DIA = CHIP_R * 2.07, FACE_DOWN = Math.PI;
@@ -64,7 +64,7 @@ function chipsFor(n) {
   return list;
 }
 const SMALLER = { 100000: [25000, 4], 25000: [5000, 5], 5000: [1000, 5], 1000: [500, 2], 500: [100, 5], 100: [50, 2], 50: [10, 5], 10: [5, 2] };
-/** The same amount in enough chips to look like a player's stack. */
+/** The same amount in enough chips to look like something. */
 function rich(n, least = 13) {
   const list = chipsFor(n);
   while (list.length < least) {
@@ -81,68 +81,19 @@ const sum = (list) => { let n = 0; for (const c of list) n += c.v; return n; };
 // ---- where everything goes ----
 // Seats go round clockwise from your left: 0 low left, 1 left, 2 high left, 3 top, 4 high right, 5 right, 6 low right.
 const SLOTS = [[], [3], [2, 4], [1, 3, 5], [1, 2, 4, 5], [1, 2, 3, 4, 5], [0, 1, 2, 4, 5, 6], [0, 1, 2, 3, 4, 5, 6]];
-const TAG = 36; // pixels kept for a name label above the top cards and below yours
-const FAN = 0.3; // how far apart two unseen cards lie; shown ones lie `fan` apart, so that both corners can be read
+const FAN = 0.3, OPEN = 0.64; // how far apart two unseen cards lie; shown ones hardly cover each other
 /** Half the width of two cards of size s. */
 const halfWide = (s, fan = FAN) => (fan + W) / 2 * s;
-/**
- * A seat: where its cards lie unseen (x, z, size s), how big they are once shown, where the name goes ("over" or "under"
- * the cards, or "out" beside them), and its stack, bet and button as steps [in towards the middle, down] from the cards.
- * Shown cards grow inwards and away from the name, so the name never has to move.
- */
-function seatAt(edge, x, z, s, big, tag, stack, bet, button, fan = 0.62) {
-  const dir = x > 0.01 ? -1 : 1, grow = (big - s) * H / 2, at = ([a, b]) => ({ x: x + a * dir, z: z + b });
-  return {
-    edge, tag, dir, fan, cards: { x, z, s }, stack: at(stack), bet: at(bet), button: at(button),
-    shown: { x: edge === "top" ? x : x + dir * (halfWide(big, fan) - halfWide(s)), z: tag === "under" ? z - grow : tag === "over" ? z + grow : z, s: big },
-  };
-}
-const all7 = (row) => [...row(-1, "left"), null, ...row(1, "right").reverse()];
-function plan(w, room) {
-  const high = Math.max(80, room - TAG * 2), ratio = w / high, step = (n, by) => Math.round(n / by) * by;
-  if (ratio < 1.45) {
-    const q = ratio >= 0.88, tall = q ? 5.3 : 6.95, u = high / (tall * 0.962), A = step(Math.min(q ? 3.9 : 2.7, Math.max(q ? 2.45 : 2.05, w / u / 2 - 0.2)), 0.05), X = A - 0.44;
-    const z = q ? { top: -2.33, up: -1.88, board: -0.72, mid: 0.5, low: 1.95, me: 2.02, pot: 0.26, bet: 1.06, deck: -1.54 } : { top: -3.18, up: -2.26, board: -0.82, mid: 0.46, low: 1.82, me: 2.78, pot: 0.2, bet: 1.5, deck: -1.73 };
-    const big = q ? 0.8 : 0.9, s = 0.6, side = all7((d, edge) => [
-      seatAt(edge, d * X, z.low, s, big, "under", [q ? 0.7 : 0.86, 0.04], q ? [1.14, -0.71] : [1.2, -0.52], [q ? 0.78 : 0.86, -0.5], 0.42),
-      seatAt(edge, d * X, z.mid, s, big, "under", [q ? 0.76 : 0.86, 0.04], [1.2, 0.46], q ? [0.78, 0.45] : [0.82, 0.67], 0.42),
-      seatAt(edge, d * X, z.up, s, big, "over", [q ? 0.76 : 0.86, -0.02], [q ? 1.17 : 0.86, 0.41], q ? [0.76, 0.42] : [0.1, 0.74], 0.42),
-    ]);
-    side[3] = seatAt("top", 0, z.top, s, q ? 0.8 : big, "over", [0.74, 0.02], q ? [0.76, 0.44] : [0, 0.6], [-0.66, 0.1], 0.42);
-    const b = q ? 1.16 : Math.min(1.14, A * 0.475), mine = q ? 1.24 : 1.42, myX = q ? -0.19 : -0.32;
-    return {
-      kind: q ? "squat" : "tall", key: (q ? "q" : "t") + A, A, B: q ? 2.74 : 3.56, n: q ? 6.5 : 4.8, tilt: 0.28, fit: { x: A + 0.2, z0: z.top - 0.3, z1: z.me + mine * H / 2 + 0.02 }, side,
-      me: { edge: "bottom", tag: "under", dir: 1, tip: 0.12, fan: q ? 0.52 : 0.66, cards: { x: myX, z: z.me, s: mine }, shown: { x: myX, z: z.me, s: mine }, stack: q ? { x: 0.72, z: z.me + 0.3 } : { x: 1.06, z: z.me + 0.22 }, bet: { x: 0, z: z.bet }, button: q ? { x: -0.445, z: 1.2 } : { x: -1.52, z: z.me + 0.3 } },
-      other: q ? 0.5 : 0.58, mine: q ? 0.56 : 0.84, board: { x: 0, z: z.board, s: b, gap: q ? 0.815 : (A * 2 - 0.24) / 5 }, pot: { x: 0, z: z.pot, s: 0.7, wide: 0.6 },
-      deck: { x: q ? 0.37 : 0.27, z: z.deck, s: q ? 0.4 : 0.48 }, muck: { x: q ? -0.37 : -0.27, z: z.deck, s: q ? 0.4 : 0.48 }, line: { a: A - 0.12, b: q ? 2.52 : 3.34, z: 0, n: q ? 6 : 4.5 }, print: { z: 0.4, size: 2.5 },
-    };
-  }
-  if (ratio > 5) {
-    const u = (room - 8) / (3.95 * 0.94), A = step(Math.min(8.2, Math.max(7, w / u / 2 - 0.35)), 0.1), X = A - 1.7, side = all7((d, edge) => [
-      seatAt(edge, d * X * 0.68, 1.36, 0.7, 0.95, "out", [1.1, 0.1], [0.98, -0.62], [0.5, -0.64]),
-      seatAt(edge, d * X, 0, 0.7, 0.95, "out", [1.1, 0.1], [1.35, -0.42], [0.5, -0.64]),
-      seatAt(edge, d * X * 0.68, -1.36, 0.7, 0.95, "out", [1.1, 0], [0.98, 0.7], [0.5, 0.64]),
-    ]);
-    side[3] = seatAt("top", 0, -1.4, 0.7, 0.95, "out", [1.1, -0.02], [0, 0.68], [-0.84, 0.1]);
-    return {
-      kind: "strip", key: "s" + A, A, B: 1.98, n: 3.2, tilt: 0.34, fit: { x: A + 0.3, z0: -1.98, z1: 1.98 }, side,
-      me: { edge: "bottom", tag: "out", dir: 1, tip: 0.16, fan: 0.66, cards: { x: 0, z: 1.3, s: 1.22 }, shown: { x: 0, z: 1.3, s: 1.22 }, stack: { x: 1.25, z: 1.5 }, bet: { x: 1.15, z: 0.74 }, button: { x: -1.02, z: 0.9 } },
-      other: 0.62, mine: 0.78, board: { x: 0, z: -0.06, s: 1.16, gap: 0.82 }, pot: { x: 2.86, z: 0, s: 0.66, wide: 0.6 },
-      deck: { x: 1.75, z: -0.98, s: 0.55 }, muck: { x: -2.6, z: 0, s: 0.55 }, line: { a: A - 2.6, b: 1.0, z: 0, n: 3 }, print: { z: 0, size: 2.6 },
-    };
-  }
-  const u = high / (5.1 * 0.9), A = step(Math.min(6.2, Math.max(4.2, w / u / 2 - 0.5)), 0.1), X = A - 0.76, snug = A < 4.8, big = snug ? 0.96 : 1, fan = snug ? 0.44 : 0.54, by = snug ? 0.88 : 1.16, side = all7((d, edge) => [
-    seatAt(edge, d * X * (snug ? 0.8 : 0.83), 1.72, 0.74, big, "under", [by + (snug ? 0 : 0.06), snug ? -0.02 : 0.1], [0.92, -0.8], [0.36, -0.78], fan),
-    seatAt(edge, d * X, 0.1, 0.74, big, "under", [by + 0.02, 0.2], [snug ? 1.25 : 1.6, snug ? -0.5 : -0.4], [0.36, -0.8], fan),
-    seatAt(edge, d * X * (snug ? 0.78 : 0.82), -1.62, 0.74, big, "over", [by, 0], snug ? [0.86, 0.84] : [1.06, 0.68], [0.2, 0.8], fan),
-  ]);
-  side[3] = seatAt("top", 0, -2.12, 0.74, big, "over", [by, -0.02], [0, 0.82], [-0.84, 0], fan);
-  return {
-    kind: "wide", snug, key: "w" + A, A, B: 2.74, n: 2.7, tilt: 0.5, fit: { x: A + 0.5, z0: -2.5, z1: 2.62 }, side,
-    me: { edge: "bottom", tag: "under", dir: 1, tip: 0.24, fan: 0.66, cards: { x: 0, z: 2.02, s: 1.32 }, shown: { x: 0, z: 2.02, s: 1.32 }, stack: { x: snug ? 1.3 : 1.36, z: snug ? 2.34 : 2.28 }, bet: { x: snug ? 0.88 : 0.95, z: 1 }, button: { x: -1.16, z: 1.5 } },
-    other: snug ? 0.58 : 0.68, mine: snug ? 0.74 : 0.86, board: { x: 0, z: -0.34, s: snug ? 1.14 : 1.24, gap: snug ? 0.8 : 0.88 }, pot: { x: -0.35, z: 0.6, s: snug ? 0.7 : 0.8, wide: 0.74 },
-    deck: { x: snug ? 0.96 : 1.24, z: -1.36, s: snug ? 0.52 : 0.56 }, muck: { x: snug ? -0.96 : -1.24, z: -1.36, s: snug ? 0.52 : 0.56 }, line: { a: A - 1.3, b: 1.62, z: -0.1, n: 2.8 }, print: { z: 0.1, size: 3.6 },
-  };
+/** The plate kept free for every player, in pixels: the same for all of them. */
+const plateSize = (w, room) => (w >= 700 && room >= 420 ? { w: 150, h: 52 } : { w: Math.min(120, Math.floor((w - 16) / 3)), h: room < 400 && w < 360 ? 40 : 44 });
+// Where room is short the shared cards give way last, then your own; the others' hands first.
+const GIVE = { board: 0.55, mine: 0.75 };
+/** The shape of the table for a screen: upright, or wide. A and B are half its width and depth. */
+function shape(w, room) {
+  const plate = plateSize(w, room), tall = w / room < 1.25, under = room >= (tall ? 420 : 400); // on a low screen your own plate stands beside your cards
+  return tall
+    ? { kind: "tall", plate, under, tilt: 0.28, lean: 0.1, n: 4.8, A: 2.45, B: 3, unit: w / 5.07, size: { hidden: 0.098 * w, shown: 0.128 * w, board: 0.236 * w, mine: 0.29 * w, bet: 0.056 * w, pot: 0.056 * w } }
+    : { kind: "wide", plate, under, tilt: 0.5, lean: 0.16, n: under ? 2.9 : 4, A: 5, B: 2.74, unit: 0, size: { hidden: 0.118 * room, shown: 0.15 * room, board: 0.235 * room, mine: 0.262 * room, bet: under ? 0.052 * room : 0.058 * room, pot: under ? 0.056 * room : 0.058 * room } };
 }
 
 export async function createScene(canvas, { onFrame = () => {}, onChange = () => {}, sound = () => {} } = {}) {
@@ -152,7 +103,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   renderer.toneMapping = T.NeutralToneMapping;
   const scene = new T.Scene();
   scene.background = new T.Color("#0A0807");
-  const camera = new T.PerspectiveCamera(32, 1, 1, 60);
+  const camera = new T.PerspectiveCamera(32, 1, 1, 90);
 
   scene.add(new T.AmbientLight("#F2EFE8", 0.5));
   const lamp = new T.SpotLight("#FFF4E2", 260, 0, 0.62, 0.75, 1.7);
@@ -190,7 +141,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   function time() {
     const real = performance.now(), gap = real - seen;
     seen = real;
-    if (!moving.length && !cam.ms && !glideEnd) behind = 0;
+    if (!moving.length && !glideEnd) behind = 0;
     else if (gap > LATE) behind += gap - LATE;
     else behind = Math.max(0, behind - gap * 0.12);
     return real - behind;
@@ -201,13 +152,13 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   const CATCH = 3200, LAG = 4000;
   const endOf = (o) => (o.legs.length ? o.legs[o.legs.length - 1].at + o.legs[o.legs.length - 1].ms : 0);
   /** Adds a leg to a thing's path. It starts after `wait`, and never before the legs already there are done. */
-  function go(o, to, { at = 0, ms = 500, ease = soft, lift = 0, curl = 0, spin = 0, via = null, rail = 0, pack = 0, team = null, flock = team, turn = null, path = null, sort = null, block = null, rise = 0, big = 0, snd = null, how, end = null, endHow, done = null } = {}) {
+  function go(o, to, { at = 0, ms = 500, ease = soft, lift = 0, curl = 0, spin = 0, via = null, rail = 0, pack = 0, team = null, flock = team, turn = null, path = null, block = null, rise = 0, big = 0, snd = null, how, end = null, endHow, done = null } = {}) {
     const now = time();
     let begin = Math.max(at, now);
     const busy = endOf(o);
     if (busy > begin) begin = busy; // what is in the air lands first
     o.rest = to;
-    o.legs.push({ o, to, at: begin, ms, ease, lift, curl, spin, via, rail, pack, team, flock, turn, path, sort, block, rise, big, snd, how, end, endHow, done, on: false, bumps: null, hold: 0, lvl: 0, seen: 0, turnTo: 0, x: 0, y: 0, z: 0, r: 0, flip: 0, tip: 0, s: 1, dim: 0 });
+    o.legs.push({ o, to, at: begin, ms, ease, lift, curl, spin, via, rail, pack, team, flock, turn, path, block, rise, big, snd, how, end, endHow, done, on: false, bumps: null, lvl: 0, seen: 0, turnTo: 0, x: 0, y: 0, z: 0, r: 0, flip: 0, tip: 0, s: 1, dim: 0 });
     if (!o.on) { o.on = true; moving.push(o); }
     poke();
     team?.push(o.legs[o.legs.length - 1]);
@@ -220,8 +171,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     o.rest = to;
     if (!end.on) { end.to = to; return; }
     if (Math.abs(was.x - to.x) + Math.abs(was.y - to.y) + Math.abs(was.z - to.z) + Math.abs(was.s - to.s) < 0.0005) return;
-    const now = time();
-    o.legs[o.legs.length - 1] = { ...end, to, at: now, ms: Math.max(260, end.at + end.ms - now), ease: glide, lift: 0, curl: 0, spin: 0, via: null, path: null, sort: null, block: null, snd: null, on: false, bumps: null };
+    const now = time(), u = end.ease(clamp((now - end.at) / end.ms)), via = end.via && { x: mix(end.via.x, was.x, u), z: mix(end.via.z, was.z, u) }; // what is left of the same curve
+    o.legs[o.legs.length - 1] = { ...end, to, at: now, ms: Math.max(260, end.at + end.ms - now), ease: glide, lift: 0, curl: 0, spin: 0, via, path: null, block: null, snd: null, on: false, bumps: null };
   }
   function put(o, to) { o.legs.length = 0; o.rest = to; place(o, to); }
   function place(o, p) {
@@ -279,12 +230,12 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       const r = mix(g.r - g.spin, to.r, u), s = mix(g.s, to.s, u);
       if (o.g) {
         const [turned, bend] = g.turn ? g.turn(t) : [both(clamp((t - 0.1) / 0.8)), arc * g.curl], flip = mix(g.flip, g.turnTo, turned), low = mix(g.y, to.y - clear(to.flip, to.s), !g.rise ? u : to.y > g.y ? 1 - w ** 3 : u ** 3);
-        const y = fall(g, now, o.y, low + Math.max(g.team ? together(g.team, u) - (g.rise ? low - g.rise : 0) : over(g, x, z, low, g.spin ? 0.24 * s * w : 0), arc * g.lift) + clear(flip, Math.max(s, g.big)) + (g.turn ? Math.max(0, -Math.cos(flip) * bend) * W * W / 4 * s : 0)); // bent, its edge hangs lower
+        const y = fall(g, now, o.y, Math.max(low + Math.max(g.team ? together(g.team, u) - (g.rise ? low - g.rise : 0) : over(g, x, z, g.spin ? 0.24 * s * w : 0), arc * g.lift) + clear(flip, Math.max(s, g.big)) + (g.turn ? Math.max(0, -Math.cos(flip) * bend) * W * W / 4 * s : 0), g.rail && !g.team ? edge(g, x, z, s) : 0)); // bent, its edge hangs lower
         // Cards turned together as one packet: each keeps its distance from the middle one.
         if (g.pack) setCard(o, x - Math.sin(flip) * g.pack * LAYER, y + (Math.cos(flip) - mix(-1, 1, u)) * g.pack * LAYER, z, r, flip, mix(g.tip, to.tip, u), s, 0, arc * g.curl);
         else setCard(o, x, y, z, r, flip, mix(g.tip, to.tip, u), s, mix(g.dim, to.dim, u), bend);
       } else {
-        const y = g.rail ? g.lvl + overRail(x, z, over(g, x, z)) : fall(g, now, o.v ? o.y : o.m.position.y, mix(g.y, to.y, g.sort ? soft(clamp(((u - g.sort.from) / (1 - g.sort.from) - APART) / (1 - 2 * APART))) : u) + Math.max(g.block ? block(g, now, t) : over(g, x, z), arc * g.lift));
+        const y = g.rail ? g.lvl + overRail(x, z, over(g, x, z), clamp((g.rail > 0 ? Math.hypot(x - g.x, z - g.z) : Math.hypot(x - g.to.x, z - g.to.z)) / 0.35)) : fall(g, now, o.v ? o.y : o.m.position.y, mix(g.y, to.y, u) + Math.max(g.block ? block(g, now, t) : over(g, x, z), arc * g.lift));
         if (o.v) setChip(o, x, y, z, r, s);
         else { o.x = x; o.z = z; o.r = r; o.m.position.set(x, y, z); o.m.rotation.y = r; o.m.scale.setScalar(s); }
       }
@@ -299,12 +250,11 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     const w = 1 - u, to = g.to;
     if (g.path) { const p = g.path, k = u * (p.length / 2 - 1), n = Math.min(p.length / 2 - 2, k | 0) * 2, f = k - n / 2; px = mix(p[n], p[n + 2], f) + mix(g.x - p[0], to.x - p[p.length - 2], u); pz = mix(p[n + 1], p[n + 3], f) + mix(g.z - p[1], to.z - p[p.length - 1], u); return; }
     if (g.via) { px = w * w * g.x + 2 * w * u * g.via.x + u * u * to.x; pz = w * w * g.z + 2 * w * u * g.via.z + u * u * to.z; } else { px = mix(g.x, to.x, u); pz = mix(g.z, to.z, u); }
-    if (g.sort) { const q = g.sort, v = clamp((u - q.from) / (1 - q.from)), k = soft(Math.min(1, Math.min(v, 1 - v) / APART)); px += k * (q.x - mix(g.x - q.x0, to.x - q.x1, u)); pz += k * (q.z - mix(g.z - q.z0, to.z - q.z1, u)); }
   }
   /** Low things are slid over, a tall pile is slid round. What travels together takes the same way round. */
   function round(g) {
     const dx = g.to.x - g.x, dz = g.to.z - g.z, long = Math.hypot(dx, dz), b = g.bumps, mx = (g.x + g.to.x) / 2, mz = (g.z + g.to.z) / 2;
-    if (long < 0.6 || g.path || g.sort) return false;
+    if (long < 0.6 || g.path) return false;
     if (g.flock && g.flock.off !== undefined) { if (g.flock.off) g.via = { x: mx - dz / long * g.flock.off, z: mz + dx / long * g.flock.off }; return !!g.flock.off; }
     const highest = () => { let top = 0; for (let i = 1; i < 20; i++) { along(g, i / 20); for (let k = 0; b && k < b.length; k += 6) if (apart(px - b[k], pz - b[k + 1], b[k + 2], b[k + 3]) < 0.02) top = Math.max(top, b[k + 4]); } return top; };
     let least = highest(), best = 0;
@@ -335,10 +285,6 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       for (let i = 1; i < 16; i++) { along(g, i / 16); close = Math.min(close, apart(px - x, pz - z, w + hx, h + hz)); }
       if (close < (near < 0.06 ? 0.004 : room + 0.2)) list.push(x, z, w + hx, h + hz, top + 0.03, near < 0.06 ? -room : room);
     };
-    // A card leaves the pack level, and only comes down once it is clear of it.
-    g.hold = o.g && g.s === L.deck.s && apart(g.x - L.deck.x, g.z - L.deck.z, W / 2 * L.deck.s + hx, H / 2 * L.deck.s + hz) === 0 ? Math.min(0.25, apart(to.x - L.deck.x, to.z - L.deck.z, W / 2 * L.deck.s + hx, H / 2 * L.deck.s + hz)) : 0;
-    g.hx = g.spin ? 0.57 * s : hx; g.hz = g.spin ? 0.57 * s : hz;
-    add(L.deck.x, L.deck.z, W / 2 * L.deck.s, H / 2 * L.deck.s, deckTop);
     // What is on its way takes up all the cloth between where it is and where it will lie.
     for (const c of cards.values()) if (c !== o && c.g.visible && !(o.g && c.mate === o.mate && o.mate)) {
       const q = c.rest, m = c.mate === "b" ? 0.05 : 0, lift = c.mate === "b" ? 0.14 : 0.01; // the board may be about to lift
@@ -366,21 +312,29 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   const waits = (o) => !o.legs.length || !o.legs[0].on;
   const apart = (dx, dz, w, h) => Math.hypot(Math.max(0, Math.abs(dx) - w), Math.max(0, Math.abs(dz) - h));
   /** How high a path runs here to pass over what lies below it. */
-  function over(g, x, z, low = 0, more = 0) {
+  function over(g, x, z, more = 0) {
     const b = g.bumps;
     let y = 0;
-    if (g.hold) { const d = apart(x - L.deck.x, z - L.deck.z, W / 2 * L.deck.s + g.hx, H / 2 * L.deck.s + g.hz) / g.hold; if (d < 1) y = Math.max(0, g.y - low) * soft(1 - d); }
     if (b) for (let i = 0; i < b.length; i += 6) { const d = apart(x - b[i], z - b[i + 1], b[i + 2] + more, b[i + 3] + more) / Math.abs(b[i + 5]); if (d < 1) y = Math.max(y, b[i + 4] * soft(1 - d) * (b[i + 5] < 0 ? soft(clamp(Math.min(Math.hypot(x - g.x, z - g.z), Math.hypot(x - g.to.x, z - g.to.z)) / Math.max(0.14, b[i + 4] * 0.3))) : 1)); }
     return y;
   }
   /** Cards that travel together rise together, as high as any of them must. */
-  function together(team, u) { let y = 0; for (const g of team) if (g.on) { along(g, u); y = Math.max(y, over(g, px, pz, mix(g.y, g.to.y, u))); } return y; }
+  function together(team, u) {
+    let y = 0, up = 0, low = 9;
+    for (const g of team) if (g.on) { along(g, u); y = Math.max(y, over(g, px, pz)); low = Math.min(low, g.rise ? 0 : mix(g.y, g.to.y, u)); if (g.rail) up = Math.max(up, edge(g, px, pz, mix(g.s, g.to.s, u))); }
+    return Math.max(y, up - low);
+  }
   /** How far outside the cloth a spot is; below nothing on it. */
   const beyond = (x, z) => { const f = (Math.abs(x / L.A) ** L.n + Math.abs(z / L.B) ** L.n) ** (1 / L.n); return f > 0.01 ? Math.hypot(x, z) * (1 - 1 / f) : -9; };
   /** Over the padded rail and down on the far side, for chips that come to the table or leave it. */
-  function overRail(x, z, least) {
+  function overRail(x, z, least, near) {
     const d = beyond(x, z);
-    return Math.max(least, 0.38 * soft(clamp((d + 0.6) / 0.5))) - 2.1 * soft(clamp((d - 0.95) / 0.65));
+    return Math.max(least, 0.38 * soft(clamp((d + 0.6) / 0.5)) * soft(near)) - 2.1 * soft(clamp((d - 0.95) / 0.65));
+  }
+  /** The same for a card, which is wide: up before its corner reaches the leather, down once all of it is past. */
+  function edge(g, x, z, s) {
+    const d = beyond(x, z) + 0.57 * s, near = g.rail > 0 ? Math.hypot(x - g.x, z - g.z) : Math.hypot(x - g.to.x, z - g.to.z);
+    return 0.3 * soft(clamp((d + 0.25) / 0.3)) * soft(clamp(near / 0.2));
   }
   function frame() {
     raf = 0;
@@ -389,7 +343,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     advance(time());
     renderer.render(scene, camera);
     onFrame();
-    if (moving.length || cam.ms || clock < glideEnd) poke();
+    if (moving.length || clock < glideEnd) poke();
   }
   let drawn = true, cuts = 0, clock = 0; // whether the last news has been seen, how often it had to catch up, the time shown
   const gliding = new Map(); // names on their way to another chair: id -> {from, at, ms}
@@ -400,17 +354,9 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     if (gliding.size && now >= glideEnd) { gliding.clear(); glideEnd = 0; }
     for (let i = 0; i < moving.length; i++) ready(moving[i], now);
     for (let i = 0; i < moving.length;) if (step(moving[i], now)) i++; else { moving[i] = moving[moving.length - 1]; moving.pop(); }
-    if (cam.ms) {
-      const t = Math.min(1, (now - cam.at) / cam.ms), u = both(t);
-      cam.push = mix(cam.p0, cam.p1, u); cam.z = mix(cam.z0, cam.z1, u);
-      if (t === 1) cam.ms = 0;
-      aim();
-    }
     if (before && !moving.length) {
-      for (const [k, c] of cards) if (k[0] === "m") blank(c);
-      if (inPack !== packed) setDeck(packed);
       if (later) { later = false; if (size.w) relayout(); }
-      tidy(); onChange();
+      onChange();
     }
   }
   /** Everything to its place, now. */
@@ -498,8 +444,6 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       c.fillStyle = FELT; c.fillRect(0, 0, S, S);
       c.translate(S / 2, S / 2); c.scale(k, k);
       c.fillStyle = PRINT; kit.pip(c, "S", 0, L.print.z, L.print.size);
-      c.strokeStyle = "rgba(240,232,212,.62)"; c.lineWidth = 0.034; c.lineJoin = "round";
-      c.beginPath(); outline(L.line.a, L.line.b, L.line.n).forEach(([x, z], i) => (i ? c.lineTo(x, z + L.line.z) : c.moveTo(x, z + L.line.z))); c.closePath(); c.stroke();
       c.setTransform(1, 0, 0, 1, 0, 0);
       for (let i = 0; i < 42000; i++) { c.fillStyle = i % 2 ? "rgba(255,255,255,.035)" : "rgba(0,0,0,.07)"; c.fillRect(Math.random() * S, Math.random() * S, i % 3 ? 5 : 2, i % 3 ? 2 : 5); }
     });
@@ -523,31 +467,12 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     lamp.angle = Math.atan((big + 2) / 11.4) * 1.2;
     lamp.intensity = 300;
     lamp.shadow.camera.updateProjectionMatrix();
-    deck.position.set(L.deck.x, 0, L.deck.z); deck.scale.setScalar(L.deck.s);
   }
 
-  // The pack the dealer deals from, on its cut card.
-  const deck = new T.Group(), PER = 0.0052;
-  const packEdge = kit.keep(sheet(8, 64, (c, w, h) => { c.fillStyle = "#EFEDE6"; c.fillRect(0, 0, w, h); c.fillStyle = "#B9B6AD"; for (let y = 0; y < h; y += 8) c.fillRect(0, y, w, 2); }));
-  packEdge.wrapS = packEdge.wrapT = T.RepeatWrapping;
-  const packSkin = new T.MeshStandardMaterial({ map: packEdge, roughness: 0.8 }), topSkin = new T.MeshStandardMaterial({ map: kit.back, roughness: 0.6, alphaTest: 0.5 });
-  const packBox = kit.keep(new T.BoxGeometry(W - 0.04, 1, H - 0.04).translate(0, 0.5, 0));
-  const pack = new T.Mesh(packBox, packSkin), packTop = new T.Mesh(kit.flat, topSkin);
-  pack.castShadow = pack.receiveShadow = packTop.receiveShadow = packTop.castShadow = true;
-  deck.add(pack, packTop); deck.rotation.y = 0.06;
-  scene.add(deck);
-  function setDeck(n) {
-    inPack = packed = n;
-    const high = Math.max(0.001, n * PER);
-    pack.scale.y = high; packTop.position.y = high + 0.002;
-    packEdge.repeat.set(1, Math.max(1, Math.round(n / 5)));
-    deckTop = high * L.deck.s;
-  }
-  let deckTop = 0.2, shift = 0, packed = 52, inPack = 52;
-  const back1 = (c) => { kit.dropCard(c); setDeck(packed); };
+  let shift = 0;
   const moved = new Set();
 
-  // The dealer's button and the plates for players who are all in: turned plastic, engraved.
+  // The dealer's button: turned plastic, engraved.
   const discShape = kit.keep(new T.CylinderGeometry(0.2, 0.205, 0.055, 48)), discs = [];
   function disc(text, size, ground, ink) {
     const map = kit.keep(sheet(256, 256, (c) => {
@@ -559,62 +484,186 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     const side = new T.MeshStandardMaterial({ color: ground, roughness: 0.6 }), face = new T.MeshStandardMaterial({ map, roughness: 0.75, envMapIntensity: 0.4 });
     return () => { const m = new T.Mesh(discShape, [side, face, side]); m.castShadow = m.receiveShadow = true; m.visible = false; scene.add(m); const o = { m, legs: [], rest: null, on: false, x: 0, z: 0, r: 0 }; discs.push(o); return o; };
   }
-  const button = (Math.min(innerWidth, innerHeight) < 600 ? disc(["D"], 150, "#F4F1E8", "#14110F") : disc(["DEALER"], 50, "#F4F1E8", "#14110F"))(), newPlate = disc(["ALL", "IN"], 82, "#B31419", "#FFFFFF"), plates = new Map();
+  const button = disc(["D"], 150, "#F4F1E8", "#14110F")();
 
-  // ---- the camera ----
+  // ---- the camera and the places ----
   let L = null, size = { w: 1, h: 1, top: 0, bottom: 0 };
-  const cam = { push: 0, z: 0, at: 0, ms: 0, p0: 0, p1: 0, z0: 0, z1: 0 }, eye = new T.Vector3(), v3 = new T.Vector3();
-  let far = 12, later = false;
-  function aim() {
-    const d = far * (1 - cam.push), n = Math.hypot(1, L.tilt);
-    eye.set(0, d / n, cam.z + d * L.tilt / n);
-    camera.position.copy(eye);
-    camera.lookAt(0, 0, cam.z);
+  const v3 = new T.Vector3();
+  let later = false, cloth = "", full = false, laying = false; // full: more than five others play, and an upright table needs all three rows
+  function aim(far) { const n = Math.hypot(1, L.tilt); camera.position.set(0, far / n, far * L.tilt / n); camera.lookAt(0, 0, 0); camera.updateMatrixWorld(); }
+  const project = (x, y, z) => { v3.set(x, y, z).project(camera); return { x: (v3.x + 1) / 2 * size.w, y: (1 - v3.y) / 2 * size.h }; };
+  /** The spot at this height above the cloth that is seen at this pixel. */
+  function ground(px, py, y = 0) { v3.set(px / size.w * 2 - 1, 1 - py / size.h * 2, 0.5).unproject(camera); const o = camera.position, k = (y - o.y) / (v3.y - o.y); return { x: o.x + (v3.x - o.x) * k, z: o.z + (v3.z - o.z) * k }; }
+  const halve = (lo, hi, test) => { for (let i = 0; i < 26; i++) { const m = (lo + hi) / 2; if (test(m)) lo = m; else hi = m; } return lo; };
+  /** Puts the camera where the edge of the cloth runs under the plates at the top and at the bottom. */
+  function look() {
+    const { w, h, top, bottom } = size, y0 = top + L.plate.h * 0.55, y1 = h - bottom - (L.under ? L.plate.h * 0.4 : -8), deep = (b) => project(0, 0, b).y - project(0, 0, -b).y;
+    camera.aspect = w / h; camera.clearViewOffset(); camera.updateProjectionMatrix();
+    if (L.unit) { aim(halve(3, 60, (far) => { aim(far); return project(0.5, 0, 0).x - project(-0.5, 0, 0).x > L.unit; })); L.B = halve(1, 9, (b) => deep(b) < y1 - y0); }
+    else { aim(halve(3, 60, (far) => { aim(far); return deep(L.B) > y1 - y0; })); L.A = Math.min(8, Math.max(3.4, w / 2 / (project(1, 0, 0).x - project(0, 0, 0).x) - (L.under ? 0.85 : 0.3))); }
+    camera.setViewOffset(w, h, 0, (project(0, 0, L.B).y + project(0, 0, -L.B).y) / 2 - (y0 + y1) / 2, w, h);
     camera.updateMatrixWorld();
   }
-  function focus(push, z, ms) {
-    if (cam.p1 === push && cam.z1 === z) return;
-    cam.p0 = cam.push; cam.z0 = cam.z; cam.p1 = push; cam.z1 = z; cam.at = time(); cam.ms = ms;
-    if (!ms) { cam.push = push; cam.z = z; aim(); }
-    poke();
+  /**
+   * Works out every place in pixels and then looks up where that is on the cloth, so that plates of a fixed size always
+   * have their room. A seat is one block: its plate at the edge of the table and its cards against it, towards the middle.
+   */
+  function lay() {
+    const { w, h, top: t } = size, b = h - size.bottom, { plate, under, size: want } = L, P = plate, cx = w / 2, tall = L.kind === "tall", wide = !tall;
+    const deep = project(0, 0, 0.5).y - project(0, 0, -0.5).y, units = (px) => px / H / deep, across = (z) => project(1, 0, z).x - project(0, 0, z).x;
+    const row = (py, s, down) => ground(cx, py).z + (down ? 1 : -1) * H / 2 * s, y0 = (z, s) => project(0, 0, z - H / 2 * s).y, y1 = (z, s) => project(0, 0, z + H / 2 * s).y;
+    const gap = tall ? Math.max(6, P.h * 0.2) : Math.max(6, P.h * 0.18), open = OPEN;
+    const inside = (x, z, m) => (Math.abs(x) / (L.A - m)) ** L.n + (Math.abs(z) / (L.B - m)) ** L.n <= 1;
+    /** All rows for cards this large; `spare` is what is left over between them. */
+    function rows(k) {
+      const s = Object.fromEntries(Object.entries(want).map(([n, px]) => [n, units(px * k ** (GIVE[n] ?? 1))])), r = { s };
+      const rb = r.rb = want.bet * k / 2, rp = r.rp = want.pot * k / 2;
+      const high = (py) => ({ plate: py, hidden: row(py + P.h + 1, s.hidden * 1.1, 1), shown: row(py + P.h + 1, s.shown * 1.02, 1) }), lowSeat = (py) => ({ plate: py - P.h, hidden: row(py - P.h - 1, s.hidden * 1.1), shown: row(py - P.h - 1, s.shown * 1.02) });
+      const reach = halfWide(s.shown, open);
+      r.top = high(t);
+      const drop = tall ? P.h * 0.2 : 0;
+      r.high = high(t + drop);
+      if (tall) for (let d = drop; d < 60 && !inside((P.w + 3) / across(r.high.shown) + reach, r.high.shown - H / 2 * s.shown, 0.02); d += 2) r.high = high(t + d);
+      r.x = wide ? L.A * 0.74 : 0;
+      if (wide) { // the corners of the table are round: the seats there move in until their cards lie on it
+        const far = across(r.high.hidden); r.x = Math.max(Math.min(r.x, (w / 2 - 4 - P.w / 2) / far), (P.w + gap) / far);
+        for (let d = 0; d < 180 && !inside(r.x + reach, r.high.shown - H / 2 * s.shown, 0.02); d += 2) r.high = high(t + d);
+      }
+      r.mine = row(b - (under ? P.h + 1 : 4), s.mine);
+      const lean = L.lean, mineTop = project(0, H * s.mine * Math.sin(lean), r.mine - H / 2 * s.mine * Math.cos(lean)).y;
+      r.low = lowSeat(tall ? mineTop - gap : b);
+      if (wide) for (let d = 0; d < 180 && !inside(r.x + reach, r.low.shown + H / 2 * s.shown, 0.02); d += 2) r.low = lowSeat(b - d);
+      const highEnd = y1(r.high.shown, s.shown), lowTop = y0(r.low.shown, s.shown);
+      if (tall) r.mid = L.full ? lowSeat(lowTop - gap) : r.low;
+      else { const deepOne = y1(r.low.shown, s.shown) - lowTop + P.h + 1; r.mid = lowSeat((highEnd + lowTop + deepOne) / 2); }
+      const midTop = y0(r.mid.shown, s.shown), topEnd = Math.max(y1(r.top.shown, s.shown), tall ? y1(r.top.hidden, s.hidden) + gap + rb * 2 + 5 : 0), highBet = tall ? y1(r.high.hidden, s.hidden) + gap + rb * 2 + 5 : 0;
+      const heap = rp * 4.4;
+      const boardTop = (tall ? Math.max(topEnd, highEnd, highBet) : topEnd + (h - top - bottom) * 0.016) + gap; // on a wide table winning cards need room to rise
+      r.board = row(boardTop, s.board, 1);
+      const boardEnd = y1(r.board, s.board);
+      r.pot = boardEnd + gap + heap / 2;
+      r.mineBet = mineTop - gap - rb;
+      const wideBoard = across(r.board) * W * s.board * 5.44, middle = r.mineBet - rb - gap - r.pot - heap / 2;
+      r.spare = tall ? Math.min(midTop - boardEnd - gap, middle - (L.full ? 18 : 24 + rb * 2)) : Math.min(middle, y0(r.mid.shown, s.shown) - highEnd - gap, lowTop - (r.mid.plate + P.h) - gap);
+      if (wideBoard > w - 24 || (wide && wideBoard > w - (P.w + 14) * 2)) r.spare = Math.min(r.spare, -1);
+      if (!inside(W * s.board * 2.72, Math.abs(r.board) + H / 2 * s.board, 0.03)) r.spare = Math.min(r.spare, -1);
+      r.boardEnd = boardEnd; r.mineTop = mineTop; r.lowTop = lowTop; r.midTop = midTop;
+      return r;
+    }
+    const k = halve(0.34, 1.15, (k) => rows(k).spare >= 0), r = rows(k), s = r.s;
+    if (tall && r.spare > 0) { // room to spare is shared out between the rows
+      const e = r.spare, down = (z, d) => ground(cx, project(0, 0, z).y + d).z;
+      r.board = down(r.board, e * 0.4); r.pot += e * (L.full ? 0.5 : 0.42);
+      r.mid = { plate: r.mid.plate - e * 0.3, hidden: down(r.mid.hidden, -e * 0.3), shown: down(r.mid.shown, -e * 0.3) };
+    }
+    // ---- the seats ----
+    const taken = [], rect = (x, y, w, h) => ({ l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2 }), hit = (p, q, m = 3) => p.l < q.r + m && q.l < p.r + m && p.t < q.b + m && q.t < p.b + m;
+    const cardBox = (x, z, size, fan) => { const c = across(z), a = project(x, 0, z); return { l: a.x - halfWide(size, fan) * c, r: a.x + halfWide(size, fan) * c, t: y0(z, size), b: y1(z, size) }; };
+    const count = wide && under ? { w: 54, h: 20 } : { w: 40, h: 16 }, lift = (n, s) => project(0, 0, 0).y - project(0, n * CHIP_H * s, 0).y;
+    const chip = { bet: r.rb * 2 / across(0) / (CHIP_R * 2), pot: r.rp * 2 / across(0) / (CHIP_R * 2) };
+    const seat = (edge, px, at, tag, twice = false) => {
+      const z = at.hidden, x = (px - cx) / across(z), dir = edge === "right" ? -1 : 1, open2 = (px - cx) / across(at.shown);
+      const me = { edge, tag, dir, fan: open, cards: { x, z, s: s.hidden }, shown: { x: open2, z: at.shown, s: s.shown }, plate: { ...rect(px, at.plate + P.h / 2, P.w, P.h) }, px };
+      if (!twice) taken.push(me.plate, cardBox(x, z, s.hidden, FAN));
+      return me;
+    };
+    const edgeX = P.w / 2 + 4, xOf = (at) => {
+      if (wide) return Math.max(edgeX, cx - r.x * across(at.hidden));
+      for (let x = edgeX; x < cx - P.w - 3; x += 2) if (inside((cx - x) / across(at.shown) + halfWide(s.shown, open), Math.abs(at.shown) + H / 2 * s.shown, 0.04)) return x;
+      return Math.max(edgeX, Math.min(cx - P.w - 3, w * 0.2));
+    };
+    const left = [seat("left", xOf(r.low), r.low, "under", tall && !L.full), seat("left", wide ? Math.max(edgeX, cx - (L.A - halfWide(s.shown, open) - 0.24) * across(r.mid.hidden)) : edgeX, r.mid, "under"), seat("left", xOf(r.high), r.high, "over")];
+    const right = left.map((q, i) => seat("right", w - q.px, [r.low, r.mid, r.high][i], q.tag, tall && !L.full && !i)), topSeat = seat("top", cx, r.top, "over");
+    // You: your cards large in the middle, your plate under them, or beside them where the screen is low.
+    const fan = 0.68, mineW = halfWide(s.mine, fan) * 2 * across(r.mine), mx = under ? cx : tall ? Math.max(cx, 4 + P.w + 8 + mineW / 2) : cx + P.w / 2 + 4, mine = { x: (mx - cx) / across(r.mine), z: r.mine, s: s.mine };
+    const mineBox = { ...cardBox(mine.x, mine.z, s.mine, fan), t: r.mineTop };
+    const mePlate = under ? rect(cx, b - P.h / 2, P.w, P.h) : rect(mineBox.l - 6 - P.w / 2, b - 2 - P.h / 2, P.w, P.h);
+    const me = { edge: "bottom", tag: under ? "under" : "beside", dir: 1, tip: L.lean, fan, cards: mine, shown: mine, plate: mePlate, px: mx };
+    const board = { x: 0, z: r.board, s: s.board, gap: W * s.board * 1.11 }, boardBox = rect(cx, 0, (board.gap * 4 + W * s.board) * across(r.board), 0);
+    boardBox.t = y0(r.board, s.board); boardBox.b = y1(r.board, s.board);
+    taken.push(boardBox, mineBox, mePlate);
+    const potX = wide ? cx - 30 : cx, potBox = rect(potX, r.pot, r.rp * 5.6, r.rp * 4.4), total = wide ? { x: potBox.r + 8 + 32, y: r.pot } : { x: cx, y: potBox.b + 9 };
+    const pot = { ...ground(potX, r.pot), s: chip.pot };
+    taken.push(potBox, rect(total.x, total.y, 56, 20));
+    // Bets lie past the inner end of the plate, all as far from it; one that has no room there takes the nearest place that has.
+    const flip = (o) => ({ l: w - o.r, r: w - o.l, t: o.t, b: o.b });
+    const tallest = lift(13, chip.bet), betAt = (q, x, y, dir, beside) => { const pile = { l: x - r.rb, r: x + r.rb, t: y - r.rb - tallest, b: y + r.rb }, n = beside ? { x: x + dir * (r.rb + 5 + count.w / 2), y } : { x: x + dir * (dir * (x - q.px) > P.w / 2 ? Math.max(1, Math.min(14, (P.w + count.w) / 2 + 3.5 - dir * (x - q.px))) : 1), y: y + r.rb + 2 + count.h / 2 }; return { pile, n, x, y }; };
+    function place(q, x, y, beside, twin, most = 120) {
+      let best = null;
+      for (let dx = -most; dx <= most; dx += 2) for (let dy = -most; dy <= most; dy += 2) {
+        const c = betAt(q, x + dx, y + dy, q.dir, beside), cost = Math.hypot(dx, dy * 1.2);
+        if (best && cost >= best.cost) continue;
+        const g = ground(c.x, c.y), all = [c.pile, rect(c.n.x, c.n.y, count.w, count.h)];
+        if (!inside(g.x, g.z, CHIP_R * chip.bet + 0.03) || all.some((a) => taken.some((o) => hit(a, o)))) continue;
+        if (twin && all.some((a) => a.r > cx - 2 || taken.some((o) => hit(flip(a), o)))) continue;
+        best = { ...c, g, all, cost };
+      }
+      return best;
+    }
+    const set = (q, c, m = 1) => { q.bet = { x: c.g.x * m, z: c.g.z, s: chip.bet, dx: (c.n.x - c.x) * m, dy: c.n.y - c.y }; taken.push(...(m > 0 ? c.all : c.all.map(flip))); };
+    const middleOf = (q) => project(q.cards.x, 0, q.cards.z).y;
+    // The dealer's button stands against the plate, beside the cards.
+    const rd = Math.max(8.5, P.h * 0.21);
+    if (tall && !L.full) { left.shift(); right.shift(); } // nobody sits there: the seats beside you are the next ones
+    for (const [q, twin] of [[topSeat], ...left.map((q, i) => [q, right[i]]), [me]]) {
+      const y = q.tag === "over" ? q.plate.b + rd + 3 : q.tag === "under" ? q.plate.t - rd - 3 : q.plate.t - rd - 4;
+      const dir = q === topSeat && !under ? -1 : q.dir;
+      let best = null, from = q === me ? mineBox.l - rd - 5 : q.px + dir * (P.w / 2 - rd - 1);
+      const near = q === me ? [mineBox, mePlate] : [cardBox(q.shown.x, q.shown.z, s.shown, open), q.plate];
+      for (let dx = -40; dx <= 120; dx += 1) for (let dy = -30; dy <= 30; dy += 2) {
+        const x = from + dx * dir, a = rect(x, y + dy, rd * 2, rd * 2), g = ground(x, y + dy), cost = Math.abs(dx) + Math.abs(dy) * 1.5;
+        if ((!best || cost < best.cost) && inside(g.x, g.z, 0.1) && ![...taken, ...near].some((o) => hit(a, o, 4))) best = { g, a, cost };
+      }
+      best ??= { g: ground(from, y), a: rect(from, y, rd * 2, rd * 2) };
+      q.button = best.g; taken.push(best.a);
+      if (twin) { twin.button = { x: -best.g.x, z: best.g.z }; taken.push(flip(best.a)); }
+    }
+    { const c = place(me, cx, r.mineBet, true) ?? place(me, cx, r.mineBet, false); set(me, c ?? { g: ground(cx, r.mineBet), n: { x: cx + 30, y: 0 }, x: cx, y: 0, all: [] }); }
+    for (const [q, twin] of [[topSeat], ...left.map((q, i) => [q, right[i]]).reverse()]) {
+      const below = tall && q.tag === "over", edge = q.px + q.dir * halfWide(s.hidden) * across(q.cards.z); // on an upright table the three at the top bet below their cards
+      const x = below ? q.px : q === topSeat && !under ? edge + gap + r.rb : q.px + q.dir * (P.w / 2 + gap + r.rb + (wide && under ? rd * 2 : 0)), y = below ? y1(q.cards.z, s.hidden) + gap + r.rb + 3 : middleOf(q);
+      const c = place(q, x, y, wide || below, !!twin) ?? place(q, x, y, !(wide || below), !!twin) ?? { g: ground(x, y), n: { x, y: y + 20 }, x, y, all: [], lost: true };
+      if (c.lost) L.lost = (L.lost ?? 0) + 1;
+      set(q, c); if (twin) set(twin, c, -1);
+    }
+    // Where a player's chips come from and go to: under the plate, at the end nearer to the bet. Folded cards go under it too.
+    for (const q of [topSeat, ...left, ...right, me]) {
+      const p = q.plate, y = (p.t + p.b) / 2, x = q.px + q.dir * (P.w / 2 - r.rb * 0.5 - 2);
+      q.home = q !== me ? ground(x, y, 0.2) : under ? ground(mineBox.r + r.rb * 2 + 6, b + r.rb * 2 + 14, 0.3) : ground((p.l + p.r) / 2, y, 0.2);
+      q.tuck = q === me ? { ...ground(mx, b + (mineBox.b - mineBox.t) * 0.62, 0.3), s: s.mine } : { ...ground(q.px, y, 0.3), s: Math.min(s.hidden, units((P.h - 8) / 1.06)) };
+    }
+    for (const q of [topSeat, ...left, ...right, me]) q.at = project(q.cards.x, 0, q.cards.z);
+    Object.assign(L, { button: rd / across(0) / 0.2, side: [left[0], ...left.slice(-2), topSeat, ...right.slice(-2).reverse(), right[0]], me, board, pot, total: { x: total.x, y: total.y }, bet: chip.bet, k });
+    const deck = ground(cx, -14, 0.5); // out of the picture, behind the far side of the table
+    L.deck = { x: 0, z: deck.z - 0.3, s: 0.5, y: 0.5 };
+    L.print = { z: tall ? 0.4 : 0.1, size: tall ? 2.5 : 3.6 };
   }
-  const project = (x, y, z) => { v3.set(x, y, z).project(camera); return { x: (v3.x + 1) / 2 * size.w, y: (1 - v3.y) / 2 * size.h }; };
   function resize(w = innerWidth, h = innerHeight, top = 52, bottom = h < 480 ? 108 : h < 640 ? 164 : w < 700 ? 196 : 176) {
     if (L && size.w === w && size.h === h && size.top === top && size.bottom === bottom) return;
     // On a phone the browser's own bars come and go: while things are moving the table keeps its shape and only the camera
-    // makes room. The new shape comes once all is still.
+    // makes room. The new places come once all is still.
     const room = Math.max(120, h - top - bottom), keep = L && !still && moving.length > 0 && size.w === w && Math.abs(room - (size.h - size.top - size.bottom)) < 130;
-    later = keep && plan(w, room).key !== L.key;
-    const next = keep ? L : plan(w, room), high = room - (next.kind === "strip" ? 8 : TAG * 2), was = L?.key;
+    later = !!keep;
     size = { w, h, top, bottom };
-    L = next;
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     renderer.setSize(w, h); // also the size on the page: beside the buttons on a low, wide screen it is not the whole width
-    camera.aspect = w / h;
-    camera.clearViewOffset();
-    camera.updateProjectionMatrix();
-    const push = cam.push, z = cam.z;
-    cam.push = cam.z = 0;
-    // The nearest camera that still shows the whole table between the bars.
-    let lo = 3, hi = 60, mid = 0;
-    for (let i = 0; i < 24; i++) {
-      far = (lo + hi) / 2; aim();
-      const a = project(-L.fit.x, 0, L.fit.z0), b = project(L.fit.x, 0, L.fit.z1);
-      if (b.x - project(-L.fit.x, 0, L.fit.z1).x <= w && b.y - a.y <= high) hi = far; else lo = far;
-      mid = (a.y + b.y) / 2;
-    }
-    camera.setViewOffset(w, h, 0, mid - (top + room / 2), w, h);
-    cam.push = push; cam.z = z;
-    aim();
-    if (was !== L.key) { build(); if (last) { const l = last; last = null; sync(l.view, l.you); } }
+    if (keep) { const { A, B } = L; look(); L.A = A; L.B = B; return poke(); }
+    L = shape(w, room);
+    L.full = full;
+    look(); lay();
+    L.key = [w, h, top, bottom, L.kind === "tall" && full ? "full" : ""].join(" ");
+    L.A = Math.round(L.A * 20) / 20; L.B = Math.round(L.B * 20) / 20;
+    const next = [L.kind, L.under, L.A, L.B].join(" ");
+    if (next !== cloth) { cloth = next; build(); } // the cloth is only made anew for another shape
+    if (last) { const l = last; last = null; sync(l.view, l.you); }
     poke();
   }
   function relayout() { const { w, h, top, bottom } = size; size = { ...size, w: 0 }; resize(w, h, top, bottom); }
 
   // ---- what is lying where ----
   const cards = new Map(); // "p:id:0", "b:3", "m:5" -> card
-  const stacks = new Map(); // "stack:id", "bet:id", "pot:0" -> {list, at, s, kind}
-  let last = null, seats = new Map();
+  const stacks = new Map(); // "bet:id", "pot:0" -> {list, at, s, kind}
+  let last = null, seats = new Map(), sat = seats; // sat: who sat where before the newest view
 
   // Chairs are given out between hands. Whoever leaves during one leaves an empty chair; whoever comes gets one at the next deal.
   // Somebody with cards but no chair means another game altogether.
@@ -631,33 +680,23 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     return map;
   }
 
-  // Chips stand in columns by value, ten high as long as there is room, four columns at most, a few of the next value on top if they fit; a small bet is one pile; a pot is a crowd of short ones.
-  const COLS = [[0, 0], [1, 0], [0.5, -0.87], [1.5, -0.87]];
-  const HEAP = [[0, 0], [1, 0.1], [0.45, 0.92], [-0.55, 0.88], [-1.02, 0.08], [1.5, 0.98], [-1.55, 0.95]], HIGH = [5, 4, 6, 5, 5, 3, 4];
-  const crowd = [], lean = []; for (let k = 0; k < HEAP.length; k++) for (let j = 0; j < HIGH[k]; j++) { crowd.push([k, j]); if (k < 5) lean.push([k, j]); }
-  // Side by side, pots are narrower and higher.
-  const TIGHT = [[0, 0], [1, 0.1], [-1, 0.06], [0.45, 0.92], [-0.55, 0.9]], TALL = [7, 5, 6, 8, 6], beside = []; for (let k = 0; k < TIGHT.length; k++) for (let j = 0; j < TALL[k]; j++) beside.push([k, j]);
-  const many = (list, v) => { let n = 0; for (const c of list) if (c.v === v) n++; return n; };
+  // A bet is one pile; a pot is a few short ones close together, and side pots stand in the same group.
+  const POT = [[-0.75, -0.45], [0.25, -0.45], [-0.25, 0.45], [0.75, 0.45]], MAIN = [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]], SIDE = [[0, -0.5], [0, 0.5]], HIGH = [5, 4, 6, 4];
+  const TOWER = 14; // no pile is higher
   const SET = 200; // chips set straight as others join them
   /** Puts every chip of a pile in its place: `rest` is where, and the last leg of its path is made to end there. With `when`, chips already lying there wait until then. */
   function arrange(st, coming = null, when = 0) {
-    const { list, at, s, kind } = st;
+    const { list, at, s, kind, dir } = st;
     if (kind !== "pot") list.sort((a, b) => b.v - a.v);
-    let col = -1, j = 0, prev = 0;
-    const most = kind === "bet" ? 2 : L.kind === "tall" || L.kind === "squat" ? 2 : 4, high = Math.max(9, Math.ceil(list.length / most) + 1);
-    const single = kind === "bet" && list.length <= 10, dir = st.dir;
-    const cols = kind === "bet" && !single ? 2 : 1, mid = single ? 0 : kind === "bet" ? Math.min(cols, 2) / 2 - 0.5 : 0;
+    const cells = at.cells, all = cells?.reduce((n, _, k) => n + HIGH[k], 0), cols = kind === "pot" ? 1 : Math.ceil(list.length / TOWER), each = Math.ceil(list.length / cols);
     list.forEach((c, i) => {
-      let ox, oz;
+      let ox, oz, j;
       if (kind === "pot") {
-        const all = at.tight ? beside : L.kind === "tall" || L.kind === "squat" || L.snug ? lean : crowd, places = at.tight ? TIGHT : HEAP, [k, up] = all[i % all.length]; j = up + Math.floor(i / all.length) * (at.tight ? TALL : HIGH)[k];
-        ox = places[k][0] * 1.04 + jitter(k, 3) * 0.06; oz = (places[k][1] * 1.04 + jitter(k, 5) * 0.06) * (at.up ?? 1);
-      } else {
-        if (single) { if (!i) { col = 0; j = 0; } else j++; }
-        else if (col < 0 || (col < most - 1 && (j >= high || (c.v !== prev && j + many(list, c.v) > high)))) { col++; j = 0; } else j++;
-        prev = c.v;
-        const o = COLS[col]; ox = (o[0] - mid) * dir; oz = kind === "bet" ? 0 : o[1]; if (kind === "bet") ox = (col - mid) * dir;
-      }
+        let k = 0, n = i % all;
+        while (n >= HIGH[k]) n -= HIGH[k++];
+        j = n + Math.floor(i / all) * HIGH[k];
+        [ox, oz] = cells[k];
+      } else { ox = (Math.floor(i / each) - (cols - 1) / 2) * dir; oz = 0; j = i % each; }
       const loose = kind === "pot" ? 0.022 : 0.009;
       const to = { x: at.x + (ox * DIA + jitter(i, 1) * loose) * s, y: (CHIP_H / 2 + j * (CHIP_H + 0.002)) * s, z: at.z + (oz * DIA + jitter(i, 2) * loose) * s, r: jitter(i * 7.1, 4) * 3, s };
       kit.setFoot(c, j === 0);
@@ -669,8 +708,24 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       else if (Math.abs(c.x - to.x) + Math.abs(c.y - to.y) + Math.abs(c.z - to.z) + Math.abs(c.s - to.s) > 0.0005) go(c, { ...to }, shift ? { at: shift + 160, ms: TIMES.next.along, ease: soft } : { ms: 260 });
     });
   }
-  /** Chips go round your own cards, not over them. */
-  const way = (mine) => ({ via: mine ? { x: L.me.stack.x + (L.kind === "squat" ? 0.3 : 0), z: L.me.bet.z } : null });
+  /** Chips between a player's plate and a spot on the cloth go round that player's cards, not over them. `wide` is how far the outer ones stand from the middle one. */
+  function way(seat, { x, z }, wide = 0, deep = 0) {
+    const h = seat.home, own = seat === L.me ? seat.cards : seat.shown, mx = (x + h.x) / 2, mz = (z + h.z) / 2, lying = [{ x: own.x, z: own.z, w: halfWide(own.s, seat.fan) + 0.02, h: H / 2 * own.s + 0.02 }];
+    for (const c of cards.values()) if (c.g.visible) lying.push({ x: c.rest.x, z: c.rest.z, w: box2(c.rest.r, c.rest.s, W, H) + 0.03, h: box2(c.rest.r, c.rest.s, H, W) + 0.03 });
+    let least = Infinity, via = null, hit = 0;
+    for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) {
+      const vx = mx + i * 0.25, vz = mz + j * 0.25;
+      const long = (Math.hypot(vx - x, vz - z) + Math.hypot(h.x - vx, h.z - vz)) * 0.2; // the shortest one that is clear
+      let cost = long;
+      for (let k = 1; k < 16 && cost < least; k++) {
+        const u = k / 16, a = (1 - u) ** 2, b = 2 * u * (1 - u), px = a * x + b * vx + u * u * h.x, pz = a * z + b * vz + u * u * h.z, left = 1 - 0.6 * u, w = (wide + CHIP_R * L.bet) * left, d = (deep + CHIP_R * L.bet) * left;
+        for (const c of lying) cost += Math.max(0, Math.min(c.w + w - Math.abs(px - c.x), c.h + d - Math.abs(pz - c.z))) * 4;
+      }
+      if (cost < least) { least = cost; hit = cost - long; via = i || j ? { x: vx, z: vz } : null; }
+    }
+    way.hit = hit; // how much of a card it still goes over
+    return { via };
+  }
   /** Bets from the far side go to the pot round the end of the board, not over it, wherever there is an end to go round. */
   function aside(at) {
     const n = cards.has("b:4") ? 5 : cards.has("b:3") ? 4 : cards.has("b:0") ? 3 : 0;
@@ -678,6 +733,17 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     if (Math.abs(at.x) > L.board.gap * 1.6) return { via: { x: at.x, z: L.pot.z - 0.1 } };
     const end = L.board.x + (n - 3) * L.board.gap + W / 2 * L.board.s + 0.36;
     return n < 5 ? { via: { x: end * 2.1 - (at.x + L.pot.x) / 2, z: L.board.z + 0.05 }, ms: TIMES.bet.raked + (n - 2) * 90 } : null;
+  }
+  /** Chips that come out from under a player's plate, where all they own is only a number. They are seen once they set off. */
+  function minted(values, seat, s) { const list = []; mint(values, seat.home.x, -1.6, seat.home.z, s, list); return list; }
+  /** Chips pushed under a player's plate, in one piece. */
+  function home(chips, seat, opts) {
+    if (!chips.length) return 0;
+    const m = middle(chips), s = chips[0].s * 0.4, by = Math.max(...chips.map((c) => Math.abs(c.rest.x - m.x))), dy = Math.max(...chips.map((c) => Math.abs(c.rest.z - m.z)));
+    const about = way(seat, m, by, dy);
+    let end = 0;
+    chips.forEach((c, i) => { end = Math.max(end, go(c, { x: seat.home.x + (c.rest.x - m.x) * 0.4, y: c.rest.y * 0.4, z: seat.home.z + (c.rest.z - m.z) * 0.4, r: c.r, s }, { ease: soft, rail: 1, ...about, snd: i ? null : "slide", how: opts.ms / 1000, ...opts, end: i ? null : "clay", done: kit.dropChip })); });
+    return end;
   }
   function pile(key, kind, at, s, dir = 1) {
     let st = stacks.get(key);
@@ -733,45 +799,17 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     });
     return end;
   }
-  function recolour(st) {
-    const n = sum(st.list), least = st.kind === "stack" ? 13 : 24;
-    for (const c of st.list) kit.dropChip(c);
-    st.list = [];
-    mint(rich(n, least), st.at.x, 0, st.at.z, st.s, st.list);
-    const was = still; still = true; arrange(st); still = was;
-  }
-  /** A player changes the chips of a stack: the old ones go over the rail, the others come back. */
-  function exchange(st, lies = st.at) { // where the old ones lie: its owner may be about to move along
-    const seat = seats.get(st.key.slice(6)), n = sum(st.list), list = [];
-    if (!seat) return; // its owner is leaving
-    if (still) return recolour(st);
-    leaveTable(st.list, lies, time());
-    st.list = [];
-    const from = outside(st.at), least = 13;
-    mint(rich(n, least), from.x, -1.6, from.z, st.s, list);
-    carry(list, st, { at: Math.max(time() + 260, lies === st.at ? 0 : shift + 160), ms: 760, ease: soft, rail: -1 });
-  }
   /** When a player's cards have come to rest: chips wait for that before they are taken away. */
   function cleared(id) { let end = time(); for (const k of [0, 1]) { const c = cards.get(`p:${id}:${k}`); if (c) end = Math.max(end, endOf(c)); } return end; }
-  function leaveTable(list, at, when) {
-    const to = outside(at);
-    for (const c of list) go(c, { x: to.x + c.x - at.x, y: -1.6, z: to.z + c.z - at.z, r: c.r, s: c.s }, { at: when, ms: 760, ease: soft, rail: 1, done: kit.dropChip });
-  }
-  const MOST = 120;
-  /** Once all is still, a stack that has grown far too tall is changed for bigger chips. */
-  function tidy() { for (const st of stacks.values()) if (st.kind === "stack" && st.list.length > 64) { exchange(st); poke(); } }
-
-  const potSpots = (n) => { // the main pot, and side pots beside it
-    const p = L.pot, w = p.wide;
-    if (n <= 1) return [{ x: p.x, z: p.z, s: p.s }];
-    const slim = L.kind === "tall", low = slim || L.kind === "squat", strip = L.kind === "strip"; // on a phone they are small, and their second row stands behind the first
-    const full = p.s * (n === 2 ? (slim ? 0.74 : 0.84) : n === 3 ? (low ? 0.51 : 0.72) : low ? 0.43 : 0.52), gap = n === 2 ? w * (slim ? 1.34 : 1.5) : n === 3 ? w * (low ? 0.94 : 1.36) : Math.min(w, w * (low ? 3.07 : 4.2) / n), s = n > 3 ? Math.min(full, gap / 1.6) : full; // however many there are, they never stand in each other
-    return Array.from({ length: n }, (_, i) => ({ x: strip ? p.x - 0.26 + i * gap : p.x + (i - (n - 1) / 2) * gap, z: p.z, s, tight: true, up: low ? -1 : 1 }));
+  const potSpots = (n) => { // the main pot, and side pots right beside it
+    const { x, z, s } = L.pot;
+    if (n <= 1) return [{ x, z, s, cells: POT }];
+    const k = s * Math.min(1, 3.4 / (n * 1.12 + 1)), wide = (n * 1.12 + 1) * DIA * k;
+    return Array.from({ length: n }, (_, i) => ({ x: x - wide / 2 - (L.kind === "wide" ? Math.max(0, wide / 2 - 1.4 * DIA * s) : 0) + (i ? i * 1.12 + 1.5 : 1) * DIA * k, z, s: k, cells: i ? SIDE : MAIN }));
   };
   const buttonAt = (view) => view.players.find((p) => p.id === view.button)?.spot ?? view.buttonSpot ?? -1;
-  const burnt = (n) => (n >= 3 ? n - 2 : 0);
   const known = (p) => !!p.cards?.[0];
-  /** Which cards lie at a player's seat. Folded hands are in the muck, unless their owner turned them up. */
+  /** Which cards lie at a player's seat. Folded hands are gone, unless their owner turned them up. */
   const holds = (p) => !!p.cards && (p.state !== "folded" || (p.shown && known(p)));
 
   /** Every card the view puts on the table: name, face if it may be seen, and place. */
@@ -784,11 +822,9 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       return to;
     };
     view.board.forEach((id, i) => list.push({ key: "b:" + i, id, i, to: mark({ x: L.board.x + (i - 2) * L.board.gap, y: 0.004, z: L.board.z, r: 0, flip: 0, tip: 0, s: L.board.s, dim: 0 }, id) }));
-    let folded = 0;
     for (const p of view.players) {
       const seat = seats.get(p.id);
-      if (!holds(p)) { if (p.state === "folded" || p.state === "in" || p.state === "allin") folded += 2; continue; } // folded, or beaten and thrown away unseen
-      if (!seat) continue;
+      if (!seat || !holds(p)) continue; // folded, or beaten and thrown away unseen
       const up = known(p), mine = seat === L.me, at = up ? seat.shown : seat.cards, tip = mine ? seat.tip : 0;
       const side = mine || up ? seat.fan : FAN, off = jitter(p.spot, 2);
       p.cards.forEach((id, k) => {
@@ -796,7 +832,6 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
         list.push({ key: `p:${p.id}:${k}`, id, k, p, mine, up, to: mark({ x: at.x + (k - 0.5) * side * at.s, y: 0.005 + base + (mine || up ? k : 1 - k) * 0.016 * (at.s + tip), z: at.z + (mine || up ? 0 : k * 0.03), r: mine || up ? (0.5 - k) * 0.03 : off * 0.05 + (0.5 - k) * 0.16, flip: up ? 0 : FACE_DOWN, tip, s: at.s, dim: 0 }, up ? id : null, mine, seat.tag === "over" ? 1 : -1, up && k === 0 && !best.has(p.cards[1])) });
       });
     }
-    for (let j = 0, n = folded + burnt(view.board.length); j < n; j++) list.push({ key: "m:" + j, id: null, j, to: { x: L.muck.x + jitter(j, 1) * 0.1 * L.muck.s, y: 0.005 + j * 0.0085, z: L.muck.z + jitter(j, 8) * 0.1 * L.muck.s, r: jitter(j, 5) * 0.5, flip: FACE_DOWN, tip: 0, s: L.muck.s, dim: 0 } });
     return list;
   }
   const near = (a, b) => a && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z) + Math.abs(a.s - b.s) + Math.abs(a.flip - b.flip) + Math.abs(a.dim - b.dim) + Math.abs(a.tip - b.tip) + Math.abs(a.r - b.r) < 0.001;
@@ -832,13 +867,22 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
 
   function sync(view, you) {
     if (!L) { last = { view, you }; return; }
+    if (!laying) {
+      seatsOf(view, you);
+      const now = chairs.list.filter((p) => p.id !== you).length > 5;
+      if (now !== full) {
+        if (moving.length && L.kind === "tall") finish();
+        full = now;
+        if (L.kind === "tall") { laying = true; relayout(); laying = false; }
+      }
+    }
     const prev = last?.view, jump = !prev || last.you !== you || document.hidden || calm.matches || !follows(prev, view);
     if (!jump && facts(prev) !== facts(view)) {
       if (!drawn || tooLate(prev, view)) { finish(); cuts++; }
       drawn = false;
     }
     last = { view, you };
-    const sat = seats;
+    sat = seats;
     seats = seatsOf(view, you);
     // A chair more or less since the last hand: the others move along, once that hand is gathered in.
     shift = 0;
@@ -858,15 +902,13 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     const paying = !!view.results && !prev?.results && !jump, settled = moveChips(view, prev, now, fresh, jump, paying);
     moveCards(view, you, prev, now, settled, fresh, jump, paying);
     moveDiscs(view, now, jump);
-    const tense = runOut(view), step = view.board.length;
-    if (tense && !calm.matches) focus(TIMES.camera.push + TIMES.camera.more * Math.max(0, step - 2), L.board.z * 0.1, jump ? 0 : TIMES.camera.ms); else focus(0, 0, jump ? 0 : TIMES.camera.back);
-    if (jump) { still = false; tidy(); }
+    if (jump) still = false;
     onChange();
     poke();
   }
 
   // ---- chips ----
-  /** All in: the whole stack is shoved over the line as it stands. What already lay there is set on it as it stops. */
+  /** All in: a whole pile comes out in one hard shove. What already lay there is set on it as it stops. */
   function allIn(chips, st, opts) {
     const { at, ms } = opts, far = Math.hypot(st.at.x - chips[0].x, st.at.z - chips[0].z), flock = {};
     st.list.push(...chips);
@@ -878,25 +920,14 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   }
   function moveChips(view, prev, now, fresh, jump, payday) {
     const want = new Map(), pots = view.pots.map((p) => p.amount), spots = potSpots(pots.length), before = new Map(prev?.players.map((p) => [p.id, p]));
-    const lay = new Map([...stacks.values()].map((st) => [st, st.at]));
     for (const p of view.players) {
       const seat = seats.get(p.id);
       if (!seat) continue;
-      const s = seat === L.me ? L.mine : L.other;
-      want.set(pile("stack:" + p.id, "stack", seat.stack, s, seat.dir), p.chips);
-      want.set(pile("bet:" + p.id, "bet", seat.bet, s, seat.dir), p.bet);
+      want.set(pile("bet:" + p.id, "bet", seat.bet, seat.bet.s, seat.dir), p.bet);
     }
     pots.forEach((n, i) => want.set(pile("pot:" + i, "pot", spots[i], spots[i].s), n));
     for (const st of stacks.values()) if (!want.has(st)) want.set(st, 0);
 
-    // Between hands a player with a few big chips changes them for a proper stack, and one with too many small ones for bigger.
-    // All together they never hold more than one pot can take in, so nothing is changed while it lies there.
-    if (fresh && !jump) {
-      const own = [...stacks.values()].filter((st) => st.kind === "stack" && st.list.length && !st.list.some((c) => c.legs.length)).sort((a, b) => b.list.length - a.list.length);
-      let all = 0;
-      for (const st of own) all += st.list.length;
-      for (const st of own) if (st.list.length < 8 || st.list.length > 34 || (all > MOST && st.list.length > 14)) { all -= st.list.length; exchange(st, lay.get(st) && Math.hypot(lay.get(st).x - st.at.x, lay.get(st).z - st.at.z) > 0.01 ? lay.get(st) : st.at); all += st.list.length; }
-    }
     // What was still waiting to be paid when the next hand began goes now.
     const cleaned = fresh || (prev && view.board.length < prev.board.length);
     if (cleaned) for (const o of moving) if (o.v && o.legs.length && !o.legs[0].on && o.legs[0].at > now) { const d = o.legs[0].at - now; for (const g of o.legs) g.at -= d; }
@@ -904,7 +935,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       for (const [st, n] of want) {
         for (const c of st.list) kit.dropChip(c);
         st.list = [];
-        mint(rich(n, st.kind === "stack" ? 13 : st.kind === "pot" ? 9 : 1), 0, 0, 0, st.s, st.list);
+        mint(rich(n, st.kind === "bet" ? 1 : 9), 0, 0, 0, st.s, st.list);
         arrange(st); if (!st.list.length) stacks.delete(st.key);
       }
       return now;
@@ -913,62 +944,60 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     chipsDown = now;
     if (cleaned) for (const st of stacks.values()) for (const c of st.list) chipsDown = Math.max(chipsDown, endOf(c) - 120);
     betBy = 0;
-    let folding = 0; // a hand on its way to the muck is nearly there before the next chips cross its path
-    for (const [k, c] of cards) if (k[0] === "m") folding = Math.max(folding, endOf(c) - 220);
-    for (const c of moving) if (c.g && c.out) folding = Math.max(folding, endOf(c) - 220);
     let dealt = now, open = now; // when the board lies, and when every card lies
     for (const [k, c] of cards) { open = Math.max(open, endOf(c)); if (k[0] === "b") dealt = Math.max(dealt, endOf(c)); }
-    // 1. What each player put in since the last view goes over the line from their stack.
+    // 1. What each player put in since the last view comes out from under their plate.
     if (!fresh || view.phase === "deal" || view.phase === "bet") for (const p of view.players) {
-      const a = stacks.get("stack:" + p.id), b = stacks.get("bet:" + p.id), old = fresh ? 0 : before.get(p.id)?.total ?? 0, put = Math.min(p.total - old, a ? sum(a.list) : 0);
-      if (!a || put <= 0) continue;
-      const all = put === sum(a.list), ms = all ? TIMES.allIn.push : TIMES.bet.push;
-      pushed = Math.max(pushed, (all ? allIn : carry)(take(a, put), b, { at: fresh ? now : Math.min(now + LAG, Math.max(cleared(p.id), dealt, folding)), ms, ease: shove, ...way(seats.get(p.id) === L.me) }));
+      const seat = seats.get(p.id), b = stacks.get("bet:" + p.id), put = p.total - (fresh ? 0 : before.get(p.id)?.total ?? 0);
+      if (!b || put <= 0) continue;
+      const all = p.state === "allin" && !p.chips, ms = all ? TIMES.allIn.push : TIMES.bet.push, chips = minted(all ? rich(put, 13) : chipsFor(put), seat, b.s);
+      pushed = Math.max(pushed, (all ? allIn : carry)(chips, b, { at: fresh ? now : Math.min(now + LAG, Math.max(cleared(p.id), dealt)), ms, ease: shove, rail: -1, ...way(seat, b.at) }));
       betBy = pushed;
     }
     for (const [st] of want) if (st.kind === "bet") for (const c of st.list) pushed = Math.max(pushed, betBy = Math.max(betBy, Math.min(now + LAG, endOf(c))));
-    // Hands on their way to the muck, now or already, get there first.
-    let muck = 0;
-    for (const [k, c] of cards) if (k[0] === "m") muck = Math.max(muck, endOf(c));
-    if (!fresh) for (const p of prev.players) if (p.cards && p.state !== "folded" && (view.players.find((q) => q.id === p.id)?.state ?? "folded") === "folded") muck = Math.max(cleared(p.id), betBy, muck - TIMES.fold.slide + 240) + (p.id === last.you ? TIMES.fold.turn : 0) + TIMES.fold.slide;
-    pushed = Math.max(pushed, muck - 60);
     // 2. The part of a bet nobody matched comes back: whatever lies in front of a player beyond what they have in the pot.
     if (!fresh) for (const p of view.players) {
-      const a = stacks.get("bet:" + p.id), b = stacks.get("stack:" + p.id), old = before.get(p.id);
-      const extra = a && old ? sum(a.list) - (p.total - (old.total - old.bet)) : 0;
-      if (extra > 0 && p.total) carry(take(a, extra), b, { at: pushed + 120, ms: TIMES.bet.returned, ease: soft, ...way(seats.get(p.id) === L.me) });
+      const a = stacks.get("bet:" + p.id), seat = seats.get(p.id), old = before.get(p.id);
+      const extra = a && old ? sum(a.list) - (p.total - (old.total - old.bet)) : 0, how = { at: pushed + 120, ms: TIMES.bet.returned, ease: soft };
+      if (extra > 0 && p.total) home(take(a, extra), seat, how);
     }
     if (payday) payOut(view, pushed, Math.max(pushed, Math.min(open, now + LAG)));
     // 3. Whatever a pile has too much of goes to the piles that are short: bets into the pot, pots to the winners.
     let settled = now;
     const over = [], short = [];
     for (const [st, n] of want) { const d = sum(st.list) - n; if (d > 0) over.push([st, d]); else if (d < 0) short.push([st, -d]); }
-    const rank = { pot: 0, stack: 1, bet: 2 };
+    const rank = { pot: 0, bet: 1 };
     short.sort((a, b) => rank[a[0].kind] - rank[b[0].kind]);
     for (const to of short) {
       const [st] = to, own = st.key.slice(st.key.indexOf(":"));
       for (const from of [...over].sort((a, b) => (b[0].key.endsWith(own) && b[0].kind !== "pot") - (a[0].key.endsWith(own) && a[0].kind !== "pot"))) {
         const n = Math.min(from[1], to[1]);
-        if (n <= 0 || (from[0].kind === "stack" && st.kind !== "pot" && !from[0].key.endsWith(own))) continue; // nobody takes chips from another stack
+        if (n <= 0 || (from[0].kind === "bet" && st.kind === "bet")) continue; // nobody takes chips from another player
         from[1] -= n; to[1] -= n;
         const k = from[0].kind, chips = take(from[0], n);
         const how = st.kind === "pot" ? { at: pushed + 60, ms: TIMES.bet.raked, ease: soft } : k === "pot" ? { at: now + 700, ms: TIMES.win.push + TIMES.win.draw, ease: shove } : { at: k === "bet" ? pushed + 80 : now, ms: 600, ease: soft };
-        const end = carry(chips, st, { ...how, ...way(st.at === L.me.stack || from[0].at === L.me.stack) , ...(st.kind === "pot" && k === "bet" ? aside(from[0].at) : null) });
+        const end = carry(chips, st, { ...how, ...(st.kind === "pot" && k === "bet" ? aside(from[0].at) : null) });
         if (st.kind === "pot") settled = Math.max(settled, end);
       }
-      // Chips from off the table: somebody sat down or bought more.
+      // Chips that were not on the table yet.
       if (to[1] > 0) {
-        const seat = seats.get(st.key.slice(st.key.indexOf(":") + 1)), list = [], from = seat ? outside(st.at) : { x: L.pot.x, z: L.pot.z };
-        mint(st.list.length ? chipsFor(to[1]) : rich(to[1]), from.x, -1.6, from.z, st.s, list);
-        carry(list, st, { at: now, ms: 760, ease: soft, rail: seat ? -1 : 0 });
+        const seat = seats.get(st.key.slice(st.key.indexOf(":") + 1)), list = seat ? minted(chipsFor(to[1]), seat, st.s) : [];
+        if (!seat) mint(chipsFor(to[1]), L.pot.x, -1.6, L.pot.z, st.s, list);
+        carry(list, st, { at: now, ms: 760, ease: soft, rail: seat ? -1 : 0, ...(seat ? way(seat, st.at) : null) });
       }
     }
-    for (const [st, n] of over) if (n > 0) { // and off it again
-      leaveTable(take(st, n), st.at, cleared(st.key.slice(st.key.indexOf(":") + 1)) + TIMES.fold.slide);
+    // And what is over goes to whoever got richer, or back to whose bet it was.
+    const gains = view.players.filter((p) => seats.get(p.id) && before.has(p.id)).map((p) => [p, p.chips + (fresh ? p.total : 0) - before.get(p.id).chips]).sort((a, b) => b[1] - a[1]);
+    for (const [st, n] of over) {
+      if (!n) continue;
+      let left = n;
+      const own = st.kind === "pot" ? null : seats.get(st.key.slice(st.key.indexOf(":") + 1));
+      if (own) { home(take(st, n), own, { at: Math.max(now, pushed), ms: 600 }); continue; }
+      for (const g of gains) if (left > 0 && g[1] > 0) { const m = Math.min(left, g[1]), to = seats.get(g[0].id); g[1] -= m; left -= m; home(take(st, m), to, { at: now + 300, ms: TIMES.win.push }); }
+      if (left > 0) { const to = seats.get(gains[0]?.[0].id) ?? L.me; home(take(st, left), to, { at: now + 300, ms: TIMES.win.push }); }
     }
     for (const [st] of want) { arrange(st); if (!st.list.length) stacks.delete(st.key); }
     if (view.phase !== "pay" && !fresh) for (const o of moving) if (o.v) settled = Math.max(settled, Math.min(now + LAG, endOf(o)));
-    if (view.phase !== "pay" && !fresh) settled = Math.max(settled, muck - 150);
     return settled;
   }
 
@@ -985,8 +1014,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     for (const st of bets) end = Math.max(end, carry(take(st, sum(st.list)), main, { at: pushed + 60, ms: TIMES.bet.raked, ease: soft, ...aside(st.at) }));
     if (view.results.length === 1) for (const st of pots) if (st.list.length) carry(take(st, sum(st.list)), main, { at: pushed + 60, ms: 420, ease: soft });
     if (end) paidAt = Math.max(paidAt, end);
-    const lying = [{ x: L.deck.x, z: L.deck.z, w: W / 2 * L.deck.s, h: H / 2 * L.deck.s }], round = (c, by) => ({ x: c.x, z: c.z, w: W / 2 * c.s + by, h: H / 2 * c.s + by });
-    for (const x of wanted(view, last.you)) lying.push(round(x.to, x.key[0] === "m" ? 0.03 : 0.07));
+    const lying = [], round = (c, by) => ({ x: c.x, z: c.z, w: W / 2 * c.s + by, h: H / 2 * c.s + by });
+    for (const x of wanted(view, last.you)) lying.push(round(x.to, 0.07));
     if (button.m.visible) lying.push({ x: button.rest.x, z: button.rest.z, w: 0.2, h: 0.2 });
     view.results.forEach((r, i) => {
       const from = stacks.get("pot:" + i);
@@ -995,10 +1024,10 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       const at = seen ? potTime(i) + TIMES.win.read : Math.max(potTime(i) + (end ? TIMES.win.swept : TIMES.win.unseen), pushed), many = r.winners.length, taken = [];
       const shares = many > 1 ? cut(from, r.winners.map((w) => w.amount)) : [take(from, Math.min(r.winners[0].amount, sum(from.list)))];
       r.winners.forEach((w, k) => {
-        const to = stacks.get("stack:" + w.id), seat = seats.get(w.id);
-        if (!to || !seat || !shares[k].length) return void from.list.push(...shares[k]);
+        const seat = seats.get(w.id);
+        if (!seat || !shares[k].length) return void from.list.push(...shares[k]);
         if (many > 1) heapUp(shares[k], from, k - (many - 1) / 2, many, at - TIMES.win.cut - 40);
-        pushPot(shares[k], from, to, seat, at + k * Math.min(TIMES.win.share, 400 / many), time() + (Math.min(i, 2) + 1) * TIMES.win.pot - 100, lying, taken);
+        pushPot(shares[k], from, seat, at + k * Math.min(TIMES.win.share, 400 / many), time() + (Math.min(i, 2) + 1) * TIMES.win.pot - 100, lying, taken);
       });
     });
   }
@@ -1014,46 +1043,40 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     left.forEach((n, k) => { if (n > 0) shares[k].push(...take(from, Math.min(n, sum(from.list)))); });
     return shares;
   }
-  /** The places of a narrow heap, from its middle, one for each chip. Its columns stay as they are, and what stood further out goes on top of them. */
-  function narrow(chips, s, from, up) {
-    const cols = TIGHT.map(() => []), out = [], far = [], order = chips.map((_, i) => i).sort((a, b) => chips[a].rest.y - chips[b].rest.y);
+  /** The places of a small heap from its middle, one for each chip: columns stay as they are, and what stood elsewhere goes on top of them. */
+  function narrow(chips, s, from) {
+    const at = from.cells, cols = at.map(() => []), out = [], far = [], order = chips.map((_, i) => i).sort((a, b) => chips[a].rest.y - chips[b].rest.y);
     for (const i of order) {
-      const c = chips[i].rest, x = (c.x - from.x) / DIA / c.s, z = (c.z - from.z) / DIA / c.s * up, k = TIGHT.findIndex(([a, b]) => Math.hypot(a - x, b - z) < 0.3);
+      const c = chips[i].rest, x = (c.x - from.x) / DIA / c.s, z = (c.z - from.z) / DIA / c.s, k = at.findIndex(([a, b]) => Math.hypot(a - x, b - z) < 0.3);
       (k < 0 ? far : cols[k]).push(i);
     }
     for (const i of far) cols.reduce((a, b) => (b.length < a.length ? b : a)).push(i);
-    cols.forEach((col, k) => col.forEach((i, j) => out[i] = { x: TIGHT[k][0] * DIA * s, y: (CHIP_H / 2 + j * (CHIP_H + 0.002)) * s, z: TIGHT[k][1] * DIA * s * up }));
+    cols.forEach((col, k) => col.forEach((i, j) => out[i] = { x: at[k][0] * DIA * s, y: (CHIP_H / 2 + j * (CHIP_H + 0.002)) * s, z: at[k][1] * DIA * s }));
     return out;
   }
   /** One share of a pot is set beside the others. */
   function heapUp(chips, { at, s }, side, many, when) {
-    const x = at.x + side * Math.min(3.2 * DIA * s, 3.4 / many), to = narrow(chips, s, at, at.up ?? 1);
+    const x = at.x + side * Math.min(2.8 * DIA * s, 3.4 / many), to = narrow(chips, s, at);
     chips.forEach((c, i) => go(c, { x: x + to[i].x, y: to[i].y, z: at.z + to[i].z, r: c.r, s }, { at: when, ms: TIMES.win.cut, ease: soft, snd: i ? null : "slide", how: 0.3 }));
   }
-  /** A pot, or one share of it, is pushed over in one piece, stops on free cloth by the winner, and is drawn in to their stack. */
-  function pushPot(chips, from, to, seat, at, end, lying, taken) {
-    chips.sort((a, b) => a.rest.y - b.rest.y); // of one colour, the lower chip lies lower in the stack too
-    const k = to.s / from.s, mid = middle(chips);
-    const stops = [chips.map((c) => ({ x: (c.rest.x - mid.x) * k, y: c.rest.y * k, z: (c.rest.z - mid.z) * k })), narrow(chips, to.s, from.at, from.at.up ?? 1)];
+  /** A pot, or one share of it, is pushed over in one piece, stops on free cloth in front of the winner, and goes under their plate. */
+  function pushPot(chips, from, seat, at, end, lying, taken) {
+    chips.sort((a, b) => a.rest.y - b.rest.y);
+    const mid = middle(chips), s = from.s, heap = chips.map((c) => ({ x: c.rest.x - mid.x, y: c.rest.y, z: c.rest.z - mid.z }));
     const piles = [...stacks.values()].filter((st) => st !== from).flatMap((st) => st.list.map((c) => ({ x: c.rest.x, z: c.rest.z, w: CHIP_R * c.s, h: CHIP_R * c.s }))), all = [...lying, ...piles, ...taken];
-    let heap = null, spot = null;
-    for (const clear of [true, false]) for (heap of stops) if (spot ??= freeSpot(heap, seat, to.s, all, clear ? mid : null)) break;
-    if (spot && Math.hypot(spot.x - mid.x, spot.z - mid.z) < 0.7) spot = null; // it lies beside the winner already
-    const push = spot?.path ? Math.max(TIMES.win.push, Math.min(TIMES.win.round, end - at - TIMES.win.draw - TIMES.win.stop)) : TIMES.win.push, draw = at + push + TIMES.win.stop, mine = seat === L.me, flock = {}, back = {}, one = { legs: [] }, two = { legs: [] };
-    to.list.push(...chips);
+    let spot = freeSpot(heap, seat, s, all, mid), k = 1;
+    // Otherwise over what lies between, and smaller where there is little room. The way on from there has to be clear as well.
+    if (!spot || spot.hit > 0.01) for (const less of [1, 0.85, 0.7, 0.55]) { const other = freeSpot(heap, seat, s, all, null, less); if (other && (!spot || other.hit < spot.hit - 0.01)) { spot = other; k = less; } if (spot?.hit <= 0.01) break; }
+    way(seat, mid, Math.max(...heap.map((h) => h.x)), Math.max(...heap.map((h) => h.z)));
+    if (spot && way.hit <= 0.01 && Math.hypot(spot.x - mid.x, spot.z - mid.z) < 0.7) spot = null; // it lies beside the winner already
+    const push = spot?.path ? Math.max(TIMES.win.push, Math.min(TIMES.win.round, end - at - TIMES.win.draw - TIMES.win.stop)) : TIMES.win.push, draw = at + push + TIMES.win.stop, flock = {}, one = { legs: [] };
     if (spot) {
       const top = Math.max(...heap.map((h) => h.y)), far = Math.hypot(spot.x - mid.x, spot.z - mid.z);
       taken.push(spot.room);
-      chips.forEach((c, i) => go(c, { x: spot.x + heap[i].x, y: heap[i].y, z: spot.z + heap[i].z, r: c.rest.r, s: to.s }, { at, ms: push, flock, block: one, path: spot.path, ease: shoved(heap[i].y / top, far), snd: i ? null : "slide", how: 0.9, end: i ? null : "stack" }));
+      chips.forEach((c, i) => go(c, { x: spot.x + heap[i].x * k, y: heap[i].y * k, z: spot.z + heap[i].z * k, r: c.rest.r, s: s * k }, { at, ms: push, flock, block: one, path: spot.path, ease: shoved(heap[i].y / top, far), snd: i ? null : "slide", how: 0.9, end: i ? null : "stack" }));
     }
-    const a = spot ?? mid, ms = spot ? TIMES.win.draw : draw + TIMES.win.draw - at, when = spot ? draw : at, lanes = new Map();
-    arrange(to, new Set(chips), when + ms * (spot ? 0.63 : 0.68) - SET); // room is made before the heap closes over it
-    const b = middle(chips);
-    for (const c of chips) { const n = lanes.get(c.v) ?? lanes.set(c.v, []).get(c.v); n.push(c); }
-    const columns = [...lanes.values()].flatMap((n) => Array.from({ length: Math.ceil(n.length / 12) }, (_, i) => n.slice(i * 12, i * 12 + 12)));
-    columns.forEach((n, i) => { const [x, z] = HEAP[i % HEAP.length], q = { x: (x + (mine ? 0 : seat.dir * 0.7)) * DIA * to.s, z: z * DIA * to.s, x0: a.x, z0: a.z, x1: b.x, z1: b.z, from: spot ? 0 : 0.55 }; // without a stop on the way it stays one heap until it is nearly there
-      for (const c of n) c.sort = columns.length > 1 ? q : null; });
-    chips.forEach((c, i) => go(c, c.rest, { at: when, ms, ease: spot ? soft : shove, sort: c.sort, ...way(mine && !spot), flock: back, block: two, end: i ? null : "clay" }));
+    const how = { at: spot ? draw : at, ms: spot ? TIMES.win.draw : TIMES.win.push + TIMES.win.draw, ease: spot ? soft : shove, flock: {} };
+    home(chips, seat, how);
   }
   const middle = (chips) => { const xs = chips.map((c) => c.rest.x), zs = chips.map((c) => c.rest.z); return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 }; };
   /** The way round an end of the board from one place to another, as points at equal steps, if a heap this wide passes everything there. */
@@ -1069,6 +1092,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
           const l = Math.hypot(p[0] - x, p[1] - z) || 1, m = Math.hypot(q[0] - x, q[1] - z) || 1, u = Math.min(0.5, l / 2) / l, v = Math.min(0.5, m / 2) / m;
           for (let t = 0; t <= 1; t += 0.125) line.push((1 - t) ** 2 * mix(x, p[0], u) + 2 * t * (1 - t) * x + t * t * mix(x, q[0], v), (1 - t) ** 2 * mix(z, p[1], u) + 2 * t * (1 - t) * z + t * t * mix(z, q[1], v));
         });
+        if (length(line) > 1.7 * Math.hypot(b.x - a.x, b.z - a.z)) continue; // nobody pushes a pot the long way round
         const path = even(line, 40);
         let free = true;
         for (let i = 0; free && i < path.length; i += 2) free = open(path[i] + dx, path[i + 1] + dz, w, h, lying, 0.02);
@@ -1077,6 +1101,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     }
     return null;
   }
+  const length = (line) => { let sum = 0; for (let i = 2; i < line.length; i += 2) sum += Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]); return sum; };
   function even(line, n) {
     const far = [0], out = [];
     for (let i = 2; i < line.length; i += 2) far.push(far[far.length - 1] + Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]));
@@ -1086,143 +1111,107 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   /** A heap here is on the cloth and touches nothing. */
   const open = (x, z, w, h, lying, by = 0) => (Math.abs((Math.abs(x) + w) / L.A)) ** L.n + ((Math.abs(z) + h) / L.B) ** L.n < 1 && !lying.some((b) => Math.abs(b.x - x) < b.w + w + by && Math.abs(b.z - z) < b.h + h + by);
   /** The place nearest to a player's bet where a heap stands clear of every card and pile, or nothing. With `start`, only one it can be pushed to without crossing a thing. */
-  function freeSpot(heap, seat, s, lying, start) {
-    const r = CHIP_R * s + 0.03, xs = heap.map((h) => h.x), zs = heap.map((h) => h.z), x0 = Math.min(...xs) - r, x1 = Math.max(...xs) + r, z0 = Math.min(...zs) - r, z1 = Math.max(...zs) + r, w = (x1 - x0) / 2, h = (z1 - z0) / 2, dx = (x0 + x1) / 2, dz = (z0 + z1) / 2;
+  function freeSpot(heap, seat, s, lying, start, k = 1) {
+    const r = CHIP_R * s * k + 0.03, xs = heap.map((h) => h.x * k), zs = heap.map((h) => h.z * k), x0 = Math.min(...xs) - r, x1 = Math.max(...xs) + r, z0 = Math.min(...zs) - r, z1 = Math.max(...zs) + r, w = (x1 - x0) / 2, h = (z1 - z0) / 2, dx = (x0 + x1) / 2, dz = (z0 + z1) / 2;
     const places = [];
     for (let i = -10; i <= 10; i++) for (let j = -10; j <= 10; j++) {
-      const x = seat.bet.x + i * 0.12, z = seat.bet.z + j * 0.12, far = Math.hypot(i, j) * 0.12 + Math.hypot(x - seat.stack.x, z - seat.stack.z) * 0.4;
+      const x = seat.bet.x + i * 0.12, z = seat.bet.z + j * 0.12, far = Math.hypot(i, j) * 0.12 + Math.hypot(x - seat.home.x, z - seat.home.z) * 0.4;
       if (far < (start ? 2.1 : 1.6) && open(x + dx, z + dz, w, h, lying)) places.push({ x, z, far, path: null, room: { x: x + dx, z: z + dz, w, h } });
     }
     places.sort((a, b) => a.far - b.far);
-    if (!start) return places[0] ?? null;
+    const clear = (p) => { way(seat, { x: p.x + dx, z: p.z + dz }, w - r, h - r); p.hit = way.hit; return p; };
+    if (!start) { let best = null; for (let i = 0; i < places.length && i < 24; i += 3) { const p = clear(places[i]); if (!best || p.hit < best.hit - 0.01) best = p; if (best.hit <= 0.01) break; } return best; }
     for (let i = 0; i < places.length && i < 40; i += i < 6 ? 1 : 3) {
       const p = places[i];
       let straight = true;
       for (let k = 1; straight && k < 20; k++) straight = open(mix(start.x, p.x, k / 20) + dx, mix(start.z, p.z, k / 20) + dz, w, h, lying);
-      if (straight || (p.path = roundBoard(start, p, w, h, dx, dz, lying))) return p;
+      if (straight || (p.path = roundBoard(start, p, w, h, dx, dz, lying))) return clear(p);
     }
     return null;
   }
   const spread = (n) => { const at = potSpots(n); for (let i = 0; i < n; i++) { const st = stacks.get("pot:" + i); if (st) pile(st.key, "pot", at[i], at[i].s); } };
-  /** Where chips for this spot come over the rail, or leave: the nearest way that crosses no cards and no other chips. */
-  function outside(at) {
-    let best = null, least = 1e9, dir = 0;
-    for (const q of seats.values()) if (q.stack === at) dir = q.dir;
-    for (let k = 0; k < 48; k++) {
-      const a = k / 48 * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
-      let far = 0.2, out = 0;
-      while (beyond(at.x + dx * far, at.z + dz * far) < 0) far += 0.1;
-      while (beyond(at.x + dx * (far + out), at.z + dz * (far + out)) < 1.65 && out < 4) out += 0.1;
-      let cost = far * 0.5;
-      for (let d = 0.3; d < far + 0.5; d += 0.12) {
-        const x = at.x + dx * d + dir * 0.18, z = at.z + dz * d - 0.1; // the middle of the columns
-        for (const c of cards.values()) { const q = c.rest; if (apart(x - q.x, z - q.z, box2(q.r, q.s, W, H) + 0.42, box2(q.r, q.s, H, W) + 0.3) === 0) cost += 1; }
-        for (const st of stacks.values()) if (st.at !== at && st.list.length && Math.hypot(x - st.at.x, z - st.at.z) < 0.7) cost += 0.6;
-        for (const o of discs) if (o.m.visible && Math.hypot(x - o.x, z - o.z) < 0.45) cost += 0.3;
-      }
-      if (cost < least) { least = cost; best = { x: at.x + dx * (far + out), z: at.z + dz * (far + out) }; }
-    }
-    return best;
-  }
-
   // ---- cards ----
   const { pitch: PITCH, gap: GAP } = TIMES.deal;
-  const fromDeck = (c, high = 0) => { setCard(c, L.deck.x, Math.max(deckTop, packed * PER * L.deck.s) + 0.01 + high, L.deck.z, 0.06, FACE_DOWN, 0, L.deck.s, 0, 0); c.g.visible = false; };
+  const fromDeck = (c, high = 0) => { setCard(c, L.deck.x, L.deck.y + high, L.deck.z, 0.06, FACE_DOWN, 0, L.deck.s, 0, 0); c.g.visible = false; };
+  /** The two cards of a hand leave the cloth together, face down, under their owner's plate. Gives the time they are gone. */
+  function leave(hand, seat, at) {
+    const up = hand.some((c) => Math.cos(c.flip) > -0.99), team = [];
+    hand.forEach((c, i) => {
+      c.out = true;
+      if (up) go(c, { x: c.x, y: (seat === L.me ? 0.2 : 0.008) + (1 - i) * 0.014, z: c.z - (seat === L.me ? 0.1 : 0), r: c.turn, flip: FACE_DOWN, tip: 0, s: c.s, dim: 0 }, { at, ms: TIMES.fold.turn, ease: both, lift: 0.05 });
+      go(c, { x: seat.tuck.x + (i - 0.5) * 0.3 * seat.tuck.s, y: 0.3 + (1 - i) * 0.014, z: seat.tuck.z, r: c.turn, flip: FACE_DOWN, tip: 0, s: seat.tuck.s, dim: 0 }, { at: at + (up ? TIMES.fold.turn : 0), ms: TIMES.fold.slide, ease: soft, team, rail: 1, snd: i ? null : "swish", done: kit.dropCard });
+    });
+    return at + (up ? TIMES.fold.turn : 0) + TIMES.fold.slide;
+  }
   function moveCards(view, you, prev, now, settled, fresh, jump, paying) {
     const list = wanted(view, you), keys = new Map(list.map((x) => [x.key, x]));
     if (jump) {
       for (const [k, c] of [...cards]) if (!keys.has(k) || (c.id && c.id !== keys.get(k).id)) { cards.delete(k); kit.dropCard(c); }
       for (const x of list) { let c = cards.get(x.key); if (!c) cards.set(x.key, c = kit.makeCard()); kit.print(c, x.id); put(c, x.to); }
-      setDeck(52 - list.length);
       return faces();
     }
-    packed = 52 - list.length;
     let t0 = now + (fresh ? TIMES.next.deal : 0);
-    // The last hand is gathered in to the dealer.
+    // The last hand is cleared away: every player's cards go under their plate, the board goes back over the far side.
     for (const [k, c] of [...cards]) if ((fresh || !keys.has(k)) && !c.g.visible) { cards.delete(k); kit.dropCard(c); } // never left the pack
     const old = fresh ? [...cards] : view.board.length < prev.board.length ? [...cards].filter(([k]) => !keys.has(k)) : [];
-    if (packed < inPack) setDeck(packed); // it grows once cards are back on it
     if (old.length) {
-      // Turned face down where they lie, then swept in all together: the nearest on top, the folded ones lowest, each keeping its height, so no two ever cross.
-      const heaps = new Map(), face = old.some(([, c]) => Math.cos(c.flip) > -0.99);
-      for (const [k, c] of old) { cards.delete(k); c.out = true; const h = k[0] === "p" ? k.slice(0, k.lastIndexOf(":")) : k[0]; heaps.get(h)?.push(c) ?? heaps.set(h, [c]); }
-      const away = ([h, [c]]) => (h === "m" ? 99 : Math.hypot(c.x - L.deck.x, c.z - L.deck.z));
-      const first = Math.max(now, Math.min(now + 2000, chipsDown - 150)), team = [], last = old.reduce((d, [, c]) => Math.max(d, Math.hypot(c.x - L.deck.x, c.z - L.deck.z)), 1), ms = TIMES.next.gather + TIMES.next.far * (last - 1), flip = face || old.length > 0 ? TIMES.next.flip : 0;
-      let height = old.length * 0.013 + heaps.size * 0.02, floor = deckTop + 0.035; // high enough for all of them to pass over the chips beside the pack
-      for (const st of stacks.values()) for (const { rest: q } of st.list) if (Math.abs(q.x - L.deck.x) < 1 && Math.abs(q.z - L.deck.z) < 0.7) floor = Math.max(floor, q.y + 0.05);
-      const order = [...heaps].sort((a, b) => away(a) - away(b)), lifts = [];
-      for (let n = order.length - 1, low = 0; n >= 0; n--) { const heap = order[n][1], h = order[n][0] === "m" ? 0 : Math.max(held(heap), low); lifts[n] = h; if (h > 0.05) low = h + heap.length * 0.014 + 0.02; }
-      order.forEach(([h, heap], n) => {
-        heap.sort((a, b) => (h === "m" || a.flip > 1 ? b.y - a.y : a.x - b.x));
-        const start = first + flip;
-        height -= heap.length * 0.013 + 0.02;
-        t0 = Math.max(t0, start + ms + TIMES.next.deal - TIMES.next.gather);
-        heap.forEach((c, i) => {
-          const high = heap.length - i, up = Math.cos(c.flip) > -0.99 && c.g.visible;
-          c.legs.length = 0;
-          if (up || (lifts[n] > 0.05 && c.g.visible)) go(c, { x: c.x, y: lifts[n] + high * 0.014, z: c.z, r: c.turn, flip: FACE_DOWN, tip: 0, s: c.s, dim: 0 }, { at: first, ms: TIMES.next.flip, ease: both, lift: 0.05, big: heap.reduce((m, q) => Math.max(m, q.s), 0) });
-          go(c, { x: L.deck.x, y: floor + height + high * 0.013, z: L.deck.z, r: 0.06, flip: FACE_DOWN, tip: 0, s: L.deck.s, dim: 0 }, { at: start, ms, lift: 0.02, rise: height + high * 0.013, team, ease: soft, snd: i ? null : "swish", done: back1 });
-        });
+      const first = Math.max(now, Math.min(now + 2000, chipsDown - 150)), hands = new Map(), board = [], team = [];
+      for (const [k, c] of old) { cards.delete(k); c.legs.length = 0; if (k[0] === "b") board.push(c); else { const id = k.slice(2, k.lastIndexOf(":")); hands.get(id)?.push(c) ?? hands.set(id, [c]); } }
+      let gone = first;
+      for (const [id, hand] of hands) gone = Math.max(gone, leave(hand.sort((a, b) => a.x - b.x), sat.get(id) ?? L.me, first));
+      const { flip, gather } = TIMES.next;
+      board.forEach((c, i) => {
+        c.out = true;
+        go(c, { x: c.x, y: 0.008 + i * 0.013, z: c.z, r: c.turn, flip: FACE_DOWN, tip: 0, s: c.s, dim: 0 }, { at: first, ms: flip, ease: both, lift: 0.05 });
+        go(c, { x: L.deck.x, y: L.deck.y + i * 0.013, z: L.deck.z, r: 0.06, flip: FACE_DOWN, tip: 0, s: L.deck.s, dim: 0 }, { at: first + flip, ms: gather, rise: 0.008 + i * 0.013, team, rail: 1, ease: soft, snd: i ? null : "swish", done: kit.dropCard });
+        gone = Math.max(gone, first + flip + gather);
       });
-      const late = shift ? first + flip + ms - shift - 100 : 0; // the chairs move once the pack is whole
-      if (late > 0) { for (const o of moving) if (o.v) for (const g of o.legs) if (g.at >= shift) g.at += late; shift += late; glideEnd += late; }
+      t0 = Math.max(t0, gone - 60);
+      const late = shift ? gone - shift - 100 : 0; // the chairs move once the cards are away
+      if (late > 0) { shift += late; glideEnd += late; }
     }
-    if (fresh) for (const c of moving) if (c.g && c.out) t0 = Math.max(t0, endOf(c) + TIMES.next.deal - TIMES.next.gather); // some may be on their way since the last hand
+    if (fresh) for (const c of moving) if (c.g && c.out) t0 = Math.max(t0, endOf(c) - 60); // some may be on their way since the last hand
     if (shift) t0 = Math.max(t0, shift + 700);
     // The blinds are posted once the last hand is out of the way.
     if (fresh) for (const st of stacks.values()) if (st.kind === "bet") for (const c of st.list) if (c.legs.length && !c.legs[0].on) { const g = c.legs[c.legs.length - 1], d = t0 - TIMES.next.posted - g.at; if (d > 0) g.at += d; else t0 -= d; }
-    // Hands that were folded slide to the muck, face down.
-    const loose = [...cards].filter(([k]) => k[0] === "p" && !keys.has(k)).sort((a, b) => (a[0] < b[0] ? 1 : -1)), spare = list.filter((x) => x.key[0] === "m" && !cards.has(x.key));
-    let team = null, whole = true, begin = now, lastFold = 0;
-    const folds = () => { for (const [k, c] of cards) if (k[0] === "m") lastFold = Math.max(lastFold, endOf(c)); for (const c of moving) if (c.g && c.out) lastFold = Math.max(lastFold, endOf(c)); };
-    folds();
-    loose.forEach(([k, c], i) => {
-      cards.delete(k);
-      if (i % 2 === 0) { // both cards of a hand go together, once both have arrived
-        team = [];
-        begin = Math.max(now, i ? begin + 300 : 0, Math.min(now + LAG, lastFold - TIMES.fold.slide + 300), Math.min(betBy, now + LAG), endOf(c), loose[i + 1] ? endOf(loose[i + 1][1]) : 0);
-        if (begin > now + LAG + 1) { begin = now; c.legs.length = 0; if (loose[i + 1]) loose[i + 1][1].legs.length = 0; }
-      }
-      if (i % 2 === 0) whole = spare.length > 1; // a hand is never torn apart
-      const x = whole ? spare.shift() : null, up = Math.cos(c.flip) > -0.99, opts = { at: begin + (up ? TIMES.fold.turn : 0), ms: TIMES.fold.slide, ease: soft, lift: 0.03, team, snd: i % 2 ? null : "swish", end: i % 2 ? null : "card" };
-      if (up) go(c, { x: c.x, y: 0.008 + (i % 2) * 0.014, z: c.z, r: c.turn, flip: FACE_DOWN, tip: 0, s: c.s, dim: 0 }, { at: begin, ms: TIMES.fold.turn, ease: both, lift: 0.05 });
-      c.out = !x;
-      if (x) { cards.set(x.key, c); go(c, x.to, { ...opts, rise: x.to.y, done: blank }); } else go(c, { x: L.deck.x, y: deckTop + 0.02 + (i % 2) * 0.013, z: L.deck.z, r: 0.06, flip: FACE_DOWN, tip: 0, s: L.deck.s, dim: 0 }, { ...opts, rise: 0.008 + (i % 2) * 0.013, lift: 0.09, done: back1 });
-    });
-    folds();
-    // Burnt cards leave the pack before the street is dealt.
+    // A folded hand goes at once, as soon as both its cards have arrived.
+    const loose = new Map();
+    for (const [k, c] of [...cards]) if (k[0] === "p" && !keys.has(k)) { cards.delete(k); const id = k.slice(2, k.lastIndexOf(":")); loose.get(id)?.push(c) ?? loose.set(id, [c]); }
+    let lastFold = 0;
+    for (const [id, hand] of loose) {
+      let begin = Math.max(now, ...hand.map(endOf));
+      if (begin > now + LAG + 1) { begin = now; for (const c of hand) c.legs.length = 0; }
+      lastFold = Math.max(lastFold, leave(hand.sort((a, b) => a.x - b.x), seats.get(id) ?? sat.get(id) ?? L.me, begin));
+    }
     let street = Math.max(now, settled) + (settled > now ? 60 : 0);
     for (const [k, c] of cards) if (k[0] === "b") street = Math.max(street, Math.min(now + LAG, endOf(c)));
     for (const x of list) if (x.up && x.p && !x.mine && cards.has(x.key)) street = Math.max(street, Math.min(now + LAG, endOf(cards.get(x.key))));
     if (list.some((x) => x.up && x.p && cards.get(x.key)?.rest?.flip)) street = Math.max(street, Math.max(now, settled) + TIMES.show.turn + 40); // hands are turned up first
     const dealt = list.filter((x) => x.key[0] === "b" && !cards.has(x.key));
-    for (const x of spare) { const c = kit.makeCard(); cards.set(x.key, c); fromDeck(c); go(c, x.to, { at: fresh ? Math.max(street, t0) : street, ms: 340, ease: pitch, lift: 0.05, snd: "deal", done: blank }); }
-    // The muck gives back a hand its owner decided to show.
-    const extra = [...cards].filter(([k]) => k[0] === "m" && !keys.has(k)).map(([k, c]) => { cards.delete(k); c.out = true; return c; });
-
     // Two cards each, one at a time, starting left of the button.
     const b0 = buttonAt(view), turnOf = (p) => (p.spot - b0 + 7) % 8, hole = list.filter((x) => x.key[0] === "p" && !cards.has(x.key)).sort((a, b) => b.k - a.k || turnOf(a.p) - turnOf(b.p));
     let mine = 0;
     const back = {};
     const gap = Math.max(150, GAP - (t0 - now) / Math.max(1, hole.length)); // time spent on gathering is made up for here
     hole.forEach((x, n) => {
-      const c = (extra.length > 1 && x.k ? extra.splice(-2, 1)[0] : extra.pop()) ?? kit.makeCard(), again = c.rest;
-      c.out = false;
+      const c = kit.makeCard();
       cards.set(x.key, c);
+      c.out = false;
       c.mate = x.p.id;
       kit.print(c, x.id);
-      if (again) { // back out of the muck: slid to its place as it lay, then turned over like any other hand
-        const q = seats.get(x.p.id).cards, two = back[x.p.id] ??= [[], []];
-        go(c, { x: q.x + (x.k - 0.5) * FAN * q.s, y: 0.005 + (1 - x.k) * 0.016 * q.s, z: q.z + x.k * 0.03, r: (0.5 - x.k) * 0.16, flip: FACE_DOWN, tip: 0, s: q.s, dim: 0 }, { at: now, ms: TIMES.fold.slide, ease: soft, lift: 0.03, team: two[0], snd: x.k ? null : "swish" });
-        return void go(c, x.to, { at: now, ms: TIMES.show.turn, ease: both, team: two[1], lift: 0.14, curl: 0.4, end: x.k ? null : "flip", done: onChange });
+      if (!fresh && view.phase !== "deal") { // a hand thrown away and shown after all: out from under the plate as it lay, then turned over like any other
+        const q = seats.get(x.p.id), two = back[x.p.id] ??= [[], []], at = Math.max(now, lastFold), k = x.k;
+        setCard(c, q.tuck.x + (k - 0.5) * 0.3 * q.tuck.s, 0.3 + k * 0.014, q.tuck.z, 0, FACE_DOWN, 0, q.tuck.s, 0, 0); c.g.visible = false;
+        go(c, { x: q.cards.x + (k - 0.5) * FAN * q.cards.s, y: 0.005 + (1 - k) * 0.016 * q.cards.s, z: q.cards.z + k * 0.03, r: (0.5 - k) * 0.16, flip: FACE_DOWN, tip: 0, s: q.cards.s, dim: 0 }, { at, ms: TIMES.fold.slide, ease: soft, team: two[0], rail: -1, snd: k ? null : "swish" });
+        return void go(c, x.to, { at, ms: TIMES.show.turn, ease: both, team: two[1], lift: 0.14, curl: 0.4, end: k ? null : "flip", done: onChange });
       }
       fromDeck(c);
       const at = t0 + n * gap;
       if (x.up) { // it lands face down in front of you, and waits for the other
         const seat = seats.get(x.p.id), s = seat.cards.s * (x.mine ? 0.86 : 1), landing = { x: seat.cards.x + (x.k - 0.5) * 0.36 * s, y: 0.006 + (1 - x.k) * 0.014, z: seat.cards.z - (x.mine ? 0.12 : 0), r: (0.5 - x.k) * 0.2, flip: FACE_DOWN, tip: 0, s, dim: 0 };
-        go(c, landing, { at, ms: PITCH + 40, ease: pitch, lift: 0.13, spin: Math.PI, snd: "deal", end: "card" });
+        go(c, landing, { at, ms: PITCH + 40, ease: pitch, lift: 0.13, spin: Math.PI, rail: -1, snd: "deal", end: "card" });
         mine = Math.max(mine, at + PITCH + 40);
-      } else go(c, x.to, { at, ms: PITCH, ease: pitch, lift: 0.13, spin: Math.PI, snd: "deal", end: "card" });
+      } else go(c, x.to, { at, ms: PITCH, ease: pitch, lift: 0.13, spin: Math.PI, rail: -1, snd: "deal", end: "card" });
     });
     for (const x of hole) if (x.up) { const c = cards.get(x.key); if (c.legs.length === 1 && c.rest !== x.to) go(c, x.to, { at: mine + TIMES.deal.look, ms: TIMES.deal.turn, ease: both, lift: TIMES.deal.lift * x.to.s, curl: 0.45, snd: x.k ? null : "swish", end: "flip", done: onChange }); }
 
@@ -1238,11 +1227,11 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       const F = TIMES.flop, R = x.i === 4 ? TIMES.river : TIMES.turn, down = (p, y) => ({ ...p, y, flip: FACE_DOWN, dim: 0 });
       if (n === 3) {
         const first = list.find((q) => q.key === "b:0").to, y = 0.005 + i * LAYER, wait = tense ? F.tense : F.wait, up = street + F.after + 10 + F.slide + wait;
-        go(c, down(first, 0.005 + (2 - i) * LAYER), { at: street + F.after, ms: F.slide, ease: pitch, lift: 0.05, team: packet, snd: i ? null : "deal", end: i ? null : "card" });
+        go(c, down(first, 0.005 + (2 - i) * LAYER), { at: street + F.after, ms: F.slide, ease: pitch, lift: 0.05, rail: -1, team: packet, snd: i ? null : "deal", end: i ? null : "card" });
         go(c, { ...first, y, flip: 0 }, { at: up, ms: F.turn, ease: both, lift: 0.05, curl: 0.25, pack: i - 1, end: i ? null : "flip" });
         go(c, B, { at: up + F.turn + 10, ms: F.spread, ease: both, snd: i ? null : "slide", how: 0.35, done: onChange });
       } else {
-        go(c, down(B, 0.006), { at: street + F.after, ms: R.slide, ease: pitch, lift: 0.05, snd: "deal", end: "card" });
+        go(c, down(B, 0.006), { at: street + F.after, ms: R.slide, ease: pitch, lift: 0.05, rail: -1, snd: "deal", end: "card" });
         if (tense && x.i === 4) go(c, B, { at: street + F.after + R.slide, ms: R.peel, ease: late, lift: 0.03, turn: peeled, end: "flip", done: onChange });
         else go(c, B, { at: street + F.after + R.slide + R.beat + (tense ? R.tense : 0), ms: tense ? R.tenseTurn : R.turn, ease: both, lift: 0.1, curl: 0.5, end: "flip", done: onChange });
       }
@@ -1263,48 +1252,21 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     }
     // With side pots, the five that count change as each pot is pushed.
     for (let i = 1; i < pots; i++) for (const x of wanted(view, you, i)) { const c = cards.get(x.key); if (!near(c.rest, x.to)) go(c, x.to, { at: potTime(i) + 60, ms: 460, ease: both }); }
-    extra.sort((a, b) => a.y - b.y).forEach((c, i) => go(c, { ...c.rest, x: L.deck.x, y: deckTop + 0.02 + i * 0.012, z: L.deck.z, s: L.deck.s }, { at: Math.max(now, lastFold), ms: 400, rise: 0.01 + i * 0.012, lift: 0.09, done: back1 }));
     if (fresh) faces();
   }
-  /** How high a hand is held while it is turned, so that it clears the chips and the pack right next to it. */
-  function held(hand) {
-    let top = 0.008;
-    for (const c of hand) if (apart(c.x - L.deck.x, c.z - L.deck.z, (W * c.s + W * L.deck.s) / 2, (H * c.s + H * L.deck.s) / 2) < 0.14) top = Math.max(top, deckTop + 0.02);
-    for (const c of hand) for (const st of stacks.values()) for (const { rest: q } of st.list) if (q.y > 0 && Math.abs(q.x - c.x) < W / 2 * c.s + CHIP_R * q.s + 0.12 && Math.abs(q.z - c.z) < H / 2 * c.s + CHIP_R * q.s + 0.12) top = Math.max(top, q.y + 0.06);
-    return top;
-  }
-  /** Face down for good: nobody may turn it over and find something printed there. */
-  function blank(c) { if (c.rest?.flip === FACE_DOWN && c.id) { c.id = null; c.top.material.map = c.top.material.emissiveMap = kit.back; } }
   function faces() { const held = new Set(); for (const c of cards.values()) if (c.id) held.add(c.id); for (const o of moving) if (o.g && o.id) held.add(o.id); kit.tidyFaces(held); }
 
-  // ---- the button and the all-in plates ----
+  // ---- the dealer's button ----
   function moveDiscs(view, now, jump) {
     const spot = buttonAt(view), seat = seats.get(chairs.list.find((p) => p.spot === spot)?.id);
     if (!seat || !view.hand) { // whoever had it has left: it goes back to the house
-      if (jump || !button.m.visible) { button.legs.length = 0; button.m.visible = false; } else if (button.rest.y > 0) go(button, { x: L.muck.x, y: -1.6, z: -L.B - 1.6, r: 1.45, s: button.rest.s }, { at: now, ms: 900, ease: soft, rail: 1, done: () => { button.m.visible = false; } });
+      if (jump || !button.m.visible) { button.legs.length = 0; button.m.visible = false; } else if (button.rest.y > 0) go(button, { x: 0, y: -1.6, z: -L.B - 1.6, r: 1.45, s: button.rest.s }, { at: now, ms: 900, ease: soft, rail: 1, done: () => { button.m.visible = false; } });
     }
     else {
-      const mine = seat === L.me, to = { x: seat.button.x, y: 0.028, z: seat.button.z, r: 1.45, s: Math.max(0.74, mine ? L.mine : L.other) };
+      const to = { x: seat.button.x, y: 0.028, z: seat.button.z, r: 1.45, s: L.button };
       if (jump) put(button, to);
-      else if (!button.m.visible) { put(button, { ...to, x: L.muck.x, y: -1.6, z: -L.B - 1.6 }); button.m.visible = false; go(button, to, { at: now, ms: 900, ease: soft, rail: -1, end: "clay" }); }
+      else if (!button.m.visible) { put(button, { ...to, x: 0, y: -1.6, z: -L.B - 1.6 }); button.m.visible = false; go(button, to, { at: now, ms: 900, ease: soft, rail: -1, end: "clay" }); }
       else if (Math.abs(button.rest.x - to.x) + Math.abs(button.rest.z - to.z) > 0.001) go(button, to, { at: now, ms: TIMES.next.button, rail: button.rest.y < 0 ? -1 : 0, ease: soft, snd: "slide", how: 0.5, end: "clay" });
-    }
-    const live = new Set();
-    for (const p of view.players) {
-      const at = seats.get(p.id);
-      if (p.state !== "allin" || p.chips || !at) continue;
-      live.add(p.id);
-      const to = { x: at.stack.x + at.dir * 0.12, y: 0.028, z: at.stack.z, r: Math.PI / 2 + jitter(p.spot, 3) * 0.12, s: (at === L.me ? L.mine : L.other) * 1.15 };
-      let o = plates.get(p.id);
-      if (!o) { plates.set(p.id, o = discs.find((d) => d.free) ?? newPlate()); o.free = false; if (jump) put(o, to); else { const e = outside(at.stack); put(o, { ...to, x: e.x, y: -1.6, z: e.z }); o.m.visible = false; go(o, to, { at: now + TIMES.allIn.plateWait, ms: TIMES.allIn.plate, ease: soft, rail: -1, end: "clay" }); } }
-      else if (Math.abs(o.rest.x - to.x) + Math.abs(o.rest.z - to.z) > 0.001) { if (jump) put(o, to); else go(o, to, { at: shift ? shift + 160 : now, ms: TIMES.next.along, ease: soft }); }
-    }
-    for (const [pid, o] of plates) if (!live.has(pid)) {
-      plates.delete(pid);
-      const gone = () => { o.m.visible = false; o.free = true; }, side = Math.abs(o.x) / L.A > Math.abs(o.z) / L.B;
-      const unseen = !o.m.visible;
-      o.legs.length = 0;
-      if (jump || unseen) gone(); else go(o, { ...o.rest, x: side ? Math.sign(o.x) * (L.A + 1.6) : o.x, y: -1.6, z: side ? o.z : Math.sign(o.z || 1) * (L.B + 1.6) }, { at: now, ms: 700, ease: soft, rail: 1, done: gone });
     }
   }
 
@@ -1319,34 +1281,31 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     return { ...at, x: mix(was.x, at.x, u), y: mix(was.y, at.y, u), moving: true }; // the name goes with the chips
   }
   function standing(id, seat) {
-    const p = last?.view.players.find((q) => q.id === id), up = p && known(p) && holds(p), mine = seat === L.me;
-    const small = box(seat.cards.x, seat.cards.z, halfWide(seat.cards.s, mine ? seat.fan : FAN) * 2, H * seat.cards.s), large = mine ? small : box(seat.shown.x, seat.shown.z, halfWide(seat.shown.s, seat.fan) * 2, H * seat.shown.s);
-    let x = small.x + small.w / 2, y = small.y + small.h / 2;
-    if (seat.tag === "under") y = small.y + small.h + TAG / 2 + (mine ? 0 : 1);
-    else if (seat.tag === "over") y = small.y - TAG / 2 - 1;
-    else x = seat.edge === "right" ? Math.max(small.x + small.w, large.x + large.w) + 46 : Math.min(small.x, large.x) - 46;
-    return { x, y, edge: seat.edge, cards: up ? large : small };
+    const p = last?.view.players.find((q) => q.id === id), up = p && known(p) && holds(p), mine = seat === L.me, at = up ? seat.shown : seat.cards;
+    const c = project(seat.cards.x, 0, seat.cards.z), { l, r, t, b } = seat.plate;
+    return { x: c.x + (l + r) / 2 - seat.at.x, y: c.y + (t + b) / 2 - seat.at.y, w: r - l, h: b - t, edge: seat.edge, cards: box(at.x, at.z, halfWide(at.s, mine || up ? seat.fan : FAN) * 2, H * at.s) };
   }
   // An amount is named once chips lie there.
   const told = new Set(), lies = (st) => { for (const c of st?.list ?? []) { const g = c.legs[c.legs.length - 1]; if (!g || (g.on && clock > g.at + g.ms * 0.6)) return true; } return false; };
-  function whereBet(id) { const seat = seats.get(id); if (!L || !seat) return null; const s = seat === L.me ? L.mine : L.other;
-    // Beside the chips: towards the middle, or on a wide or small table towards the player, where it can cover neither the board nor a stack.
-    const dir = (seat.edge === "right" ? -1 : 1) * ((L.kind === "wide" || L.kind === "squat") && seat.edge !== "top" && seat !== L.me ? -1 : 1);
-    let wide = 0;
+  function whereBet(id) {
+    const seat = seats.get(id);
+    if (!L || !seat) return null;
     if (stacks.get("bet:" + id)?.list.length && !told.has(id)) { if (lies(stacks.get("bet:" + id))) told.add(id); else return null; }
-    for (const c of stacks.get("bet:" + id)?.list ?? []) wide = Math.max(wide, (c.rest.x - seat.bet.x) * dir);
-    const at = project(seat.bet.x + (wide + CHIP_R * s) * dir, 0, seat.bet.z);
-    at.x += dir * 18;
-    return at;
+    const at = project(seat.bet.x, 0, seat.bet.z);
+    return { x: at.x + seat.bet.dx, y: at.y + seat.bet.dy };
   }
   function whereBoard() { if (!L) return null; const b = box(L.board.x, L.board.z, L.board.gap * 4 + W * L.board.s, H * L.board.s); return { x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h }; }
   function wherePot(i = 0) {
     if (!L) return null;
-    if (stacks.size && !told.has(i)) { let any = last.view.pots.length > 1 && lies(stacks.get("pot:" + i)); if (last.view.pots.length < 2) for (const st of stacks.values()) if (st.kind !== "stack" && lies(st)) any = true; if (any) told.add(i); else return null; }
+    if (stacks.size && !told.has(i)) { let any = last.view.pots.length > 1 && lies(stacks.get("pot:" + i)); if (last.view.pots.length < 2) for (const st of stacks.values()) if (lies(st)) any = true; if (any) told.add(i); else return null; }
     const s = potSpots(last?.view.pots.length || 1)[i]; return s ? project(s.x, 0, s.z + DIA * 1.5 * s.s + 0.1) : null;
   }
+  /** The middle of the one amount for everything in the middle: under the pile, or to the right of it on a wide table. */
+  function whereTotal() { return wherePot(0) && { ...L.total }; }
   /** The middle and size of a player's cards. */
   function whereCards(id) { const c = where(id)?.cards; return c ? { x: c.x + c.w / 2, y: c.y + c.h / 2, w: c.w, h: c.h } : null; }
+  /** The room kept for a player's plate, in pixels: its middle and size. The same size for everybody. */
+  function wherePlate(id) { const p = where(id); return p ? { x: p.x, y: p.y, w: p.w, h: p.h, edge: p.edge } : null; }
   function landed(id) {
     if (!moving.length) return true;
     if (!id) { for (const o of moving) if (o.g) return false; return true; }
@@ -1364,7 +1323,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     return {
       chips, moving: moving.length,
       cards: scene.children.filter((g) => g.isGroup && g.rotation.order === "YXZ").map((g) => { const map = g.children[0].material.map, c = [...cards.values()].find((q) => q.g === g); return { id: c?.id ?? null, stray: !c, printed: map !== kit.back, up: Math.cos(g.rotation.z) > 0, shown: g.visible, x: g.position.x, y: g.position.y, z: g.position.z, s: g.scale.x, dim: c?.dim ?? 0 }; }),
-      button: button.m.visible ? { x: button.m.position.x, z: button.m.position.z } : null, plates: discs.filter((d) => d !== button && d.m.visible).map((d) => ({ x: d.m.position.x, z: d.m.position.z })),
+      button: button.m.visible ? { x: button.m.position.x, z: button.m.position.z } : null,
       seats: Object.fromEntries([...seats].map(([id, s]) => [id, s])), plan: L, pots: potSpots(last?.view.pots.length || 1), counts: kit.counts(),
     };
   }
@@ -1377,11 +1336,11 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     const chips = [...all].map((c) => ({ ...way(c), v: c.v, foot: c.foot >= 0, pile: pileOf.get(c) ?? null })), key = new Map([...cards].map(([k, c]) => [c, k])), held = new Set(cards.values());
     for (const o of moving) if (o.g) held.add(o);
     const room = []; // where a full pot may stand
-    if (last) potSpots(last.view.pots.length || 1).forEach((at, i) => { const places = at.tight ? TIGHT : HEAP.slice(0, L.kind === "wide" && !L.snug || L.kind === "strip" ? 7 : 5); if (last.view.pots.length) places.forEach(([a, b], k) => room.push({ pot: "pot:" + i, x: at.x + (a * 1.04 + jitter(k, 3) * 0.06) * DIA * at.s, z: at.z + (b * 1.04 + jitter(k, 5) * 0.06) * (at.up ?? 1) * DIA * at.s, s: at.s })); });
+    if (last?.view.pots.length) potSpots(last.view.pots.length).forEach((at, i) => { for (const [a, b] of at.cells) room.push({ pot: "pot:" + i, x: at.x + a * DIA * at.s, z: at.z + b * DIA * at.s, s: at.s }); });
     return {
       room, chips, cards: [...held].map((c) => ({ ...way(c), key: key.get(c) ?? null, id: c.id, printed: c.top.material.map !== kit.back, r: c.turn, flip: c.g.rotation.z, tip: c.g.rotation.x, dim: c.dim, bend: c.bend.value, shown: c.g.visible })),
-      discs: discs.map((d) => ({ ...way(d), y: d.m.position.y, s: d.m.scale.x, r: d.r, shown: d.m.visible, what: d === button ? "button" : "plate" })),
-      cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z, push: cam.push }, key: L.key, deck: { ...L.deck, top: deckTop }, table: { A: L.A, B: L.B, n: L.n },
+      discs: discs.map((d) => ({ ...way(d), y: d.m.position.y, s: d.m.scale.x, r: d.r, shown: d.m.visible, what: "button" })),
+      cam: { x: camera.position.x, y: camera.position.y, z: camera.position.z }, key: L.key, deck: { ...L.deck }, homes: [...L.side, L.me].flatMap((q) => [q.home, q.tuck]), table: { A: L.A, B: L.B, n: L.n },
     };
   }
   function dispose() {
@@ -1389,11 +1348,11 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     cancelAnimationFrame(raf);
     document.removeEventListener("visibilitychange", onHide);
     for (const m of furniture.children) m.geometry.dispose();
-    for (const m of [feltSkin, leather, trim, floorSkin, packSkin, topSkin]) { m.map?.dispose(); m.dispose(); }
+    for (const m of [feltSkin, leather, trim, floorSkin]) { m.map?.dispose(); m.dispose(); }
     for (const d of discs) for (const m of d.m.material) m.dispose();
     kit.dispose(); glow.dispose(); lamp.shadow.map?.dispose(); renderer.dispose();
     moving.length = 0; cards.clear(); stacks.clear();
   }
 
-  return { sync, resize, where, whereCards, whereBet, whereBoard, wherePot, landed, finish, dispose, audit, pieces, sums: () => Object.fromEntries([...stacks].map(([k, st]) => [k, sum(st.list)])), tall: () => L?.kind === "tall" || L?.kind === "squat", idle: () => !moving.length && !cam.ms && !glideEnd, cuts: () => cuts, stats: () => renderer.info.render, project };
+  return { sync, resize, where, whereCards, whereBet, whereBoard, wherePot, whereTotal, wherePlate, landed, finish, dispose, audit, pieces, sums: () => Object.fromEntries([...stacks].map(([k, st]) => [k, sum(st.list)])), tall: () => L?.kind === "tall", idle: () => !moving.length && !glideEnd, cuts: () => cuts, stats: () => renderer.info.render, project };
 }

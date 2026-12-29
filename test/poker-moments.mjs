@@ -16,7 +16,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
 @font-face{font-family:"Archivo Variable";src:url(/fonts/archivo-latin-standard-normal.woff2);font-weight:100 900;font-stretch:62% 125%}
 body{margin:0;background:#0a0807;overflow:hidden;font:600 12px "Archivo Variable"}canvas{display:block;position:fixed;left:0;top:0}
 b{position:fixed;left:0;top:0;color:#f4f1e8;font-weight:600;white-space:nowrap;text-align:center;line-height:1.2}
-b.tag{background:#0a0807;padding:2px 6px}i{font-style:normal;opacity:.75;display:block}#dock{position:fixed;left:0;right:0;bottom:0;background:#14110f}</style><canvas></canvas><div id="dock"></div><div id="l"></div>`;
+b.tag{background:#0a0807;box-sizing:border-box;padding:6px 4px;overflow:hidden}b.out{background:#0a080788;color:#f4f1e888}b.sum{font-size:16px}i{font-style:normal;opacity:.75;display:block}#dock{position:fixed;left:0;right:0;bottom:0;background:#14110f}</style><canvas></canvas><div id="dock"></div><div id="l"></div>`;
 
 async function table(k, name) {
   const [w, h, dpr, top, bottom] = SIZES[name];
@@ -34,10 +34,10 @@ async function table(k, name) {
     window.place = () => {
       const v = S.view; if (!v) return;
       const rows = [], say = (n) => n.toLocaleString("en-IN");
-      for (const p of v.players) { const at = scene.where(p.id); if (at) rows.push(["tag", at, `${names[+p.id.slice(1)]}<i>${p.state === "allin" ? "All in" : say(p.chips)}</i>`]); if (p.bet) rows.push(["", scene.whereBet(p.id), say(p.bet)]); }
-      v.pots.forEach((p, i) => rows.push(["", scene.wherePot(i), say(p.amount)]));
+      for (const p of v.players) { const at = scene.where(p.id); if (at) rows.push(["tag" + (p.state === "folded" ? " out" : ""), at, `${names[+p.id.slice(1)]}<i>${p.state === "allin" ? "All in" : p.state === "folded" ? "Fold" : say(p.chips)}</i>`, at.w, at.h]); if (p.bet) rows.push(["", scene.whereBet(p.id), say(p.bet)]); }
+      if (v.pots.length) rows.push(["sum", scene.whereTotal(), say(v.pots.reduce((n, p) => n + p.amount, 0))]);
       while (root.children.length < rows.length) root.append(document.createElement("b"));
-      [...root.children].forEach((el, i) => { const r = rows[i]; el.hidden = !r?.[1]; if (el.hidden) return; el.className = r[0]; if (el.innerHTML !== r[2]) el.innerHTML = r[2]; const a = el.offsetWidth, x = Math.max(a / 2 + 2, Math.min(w - a / 2 - 2, r[1].x)); el.style.transform = `translate(${x - a / 2}px,${r[1].y - el.offsetHeight / 2}px)`; });
+      [...root.children].forEach((el, i) => { const r = rows[i]; el.hidden = !r?.[1]; if (el.hidden) return; el.className = r[0]; el.style.width = r[3] ? r[3] + "px" : ""; el.style.height = r[4] ? r[4] + "px" : ""; if (el.innerHTML !== r[2]) el.innerHTML = r[2]; const a = el.offsetWidth, x = Math.max(a / 2 + 2, Math.min(w - a / 2 - 2, r[1].x)); el.style.transform = `translate(${x - a / 2}px,${r[1].y - el.offsetHeight / 2}px)`; });
     };
     window.show = (v, you) => { S.view = v; scene.sync(v, you); window.place(); };
   }, [w, h, top, bottom, NAMES]);

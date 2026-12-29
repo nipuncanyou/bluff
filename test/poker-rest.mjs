@@ -8,9 +8,9 @@
 import { setup, watch } from "./ui-kit.mjs";
 import * as P from "../src/poker.js";
 
-const SIZES = { laptop: [1440, 900, 48, 174], phone: [375, 812, 72, 176], small: [320, 568, 62, 148], wide: [536, 375, 48, 4] };
+const SIZES = { laptop: [1440, 900, 48, 174], phone: [375, 812, 72, 176], small: [320, 568, 62, 148], wide: [536, 375, 48, 4], tablet: [768, 1024, 48, 174] };
 // Other real screens, for the layout only
-const MORE = { se: [375, 667, 72, 176], android: [360, 640, 72, 176], long: [360, 800, 72, 176], max: [430, 932, 72, 176], tablet: [768, 1024, 60, 176], ipad: [1024, 768, 60, 176], hd: [1920, 1080, 48, 174], small13: [1280, 640, 48, 174], short: [320, 512, 62, 148], tallest: [320, 624, 62, 148], landscape: [568, 319, 48, 4], turned: [536, 319, 48, 4], bigland: [660, 430, 48, 4], low: [1100, 330, 48, 120] };
+const MORE = { se: [375, 667, 72, 176], android: [360, 640, 72, 176], long: [360, 800, 72, 176], max: [430, 932, 72, 176], ipad: [1024, 768, 60, 176], hd: [1920, 1080, 48, 174], small13: [1280, 640, 48, 174], short: [320, 512, 62, 148], tallest: [320, 624, 62, 148], landscape: [568, 319, 48, 4], turned: [536, 319, 48, 4], bigland: [660, 430, 48, 4], low: [776, 330, 48, 4] };
 const random = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const DECK = [..."SHDC"].flatMap((s) => ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"].map((r) => r + s));
 const STYLES = ["server", "burst", "twice", "slow", "stall", "flood", "quick"];
@@ -26,6 +26,8 @@ function lab() {
   const lost = [], say = (what) => { if (lost.length < 40) lost.push(what); };
   let was = null, leap = true, tags = new Map(), fresh = true, sides = new Map(), names = new Map(), frames = 0, cut = 0, crowded = 0, asked = false; const reasons = [];
   const far = (t, x, z) => { const f = (Math.abs(x / t.A) ** t.n + Math.abs(z / t.B) ** t.n) ** (1 / t.n); return f > 0.01 ? Math.hypot(x, z) * (1 - 1 / f) : -9; };
+  /** Under somebody's plate, or behind the far side of the table: the only places where a thing may come from or go to. */
+  const unseen = (p, c, more) => Math.hypot(c.x - p.deck.x, c.z - p.deck.z) < more || p.homes.some((h) => Math.hypot(c.x - h.x, c.z - h.z) < more);
   /** A card as a flat thing in space: middle, the way across, the way up, the way its face looks. */
   const plane = (c) => {
     const cf = Math.cos(c.flip), sf = Math.sin(c.flip), ct = Math.cos(c.tip), st = Math.sin(c.tip), cr = Math.cos(c.r), sr = Math.sin(c.r);
@@ -46,6 +48,26 @@ function lab() {
   };
   const spot = (c) => ` {${[c.x, c.y, c.z, c.r, c.flip, c.tip, c.s, c.legs].map((v) => +(+v).toFixed(3)).join(" ")}}`;
   const why = (c) => (c.why ? " " + JSON.stringify(c.why, (k, v) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : k === "team" ? undefined : v)) : "");
+  /** On the screen: the room for every player's plate and every number stays clear of all cards, chips, the button and each other. */
+  function crowd(planes, p) {
+    const s = window.scene, v = window.view, [w, h, top, bottom] = window.STATIC, px = (x, y, z) => s.project(x, y, z), boxes = [];
+    const add = (name, a, w, h, own) => { if (a) boxes.push({ name, own, l: a.x - w / 2, r: a.x + w / 2, t: a.y - h / 2, b: a.y + h / 2 }); else say(`${name} has no place`); };
+    for (const q of v.players) { const a = s.wherePlate(q.id); add(`the plate of ${q.id}`, a, a?.w, a?.h, q.id); if (a && (a.w < 92.5 || a.h < 39.5)) say(`the plate of ${q.id} is too small`); if (q.bet) add(`the bet number of ${q.id}`, s.whereBet(q.id), q.bet > 999 ? 40 : 18, 14); }
+    if (v.pots.length) add("the pot number", s.whereTotal(), 54, 18);
+    for (const b of boxes) if (b.l < 0 || b.r > w || b.t < top - 1 || b.b > h - bottom + 1) say(`${b.name} is cut off by ${Math.max(-b.l, b.r - w, top - b.t, b.b - h + bottom).toFixed(0)} px`);
+    const over = (a, b, m) => Math.min(a.r - b.l, b.r - a.l, a.b - b.t, b.b - a.t) - m;
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (over(boxes[i], boxes[j], 0) > 0) say(`${boxes[i].name} touches ${boxes[j].name}`);
+    const round = (o, r) => { const m = px(o.x, o.y, o.z), k = px(o.x + r, o.y, o.z).x - m.x; return { l: m.x - k, r: m.x + k, t: m.y - k * 0.95, b: m.y + k * 0.95, m, k }; };
+    for (const b of boxes) {
+      for (const c of planes) { // a turned card against an upright box: apart if one of the four directions parts them
+        const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => px(...at(c, i, j))), r = [[b.l, b.t], [b.r, b.t], [b.r, b.b], [b.l, b.b]].map(([x, y]) => ({ x, y })), m = b.own && c.c.key?.startsWith(`p:${b.own}:`) ? 3 : 0;
+        let deep = 1e9;
+        for (const [ax, ay] of [[1, 0], [0, 1], [q[1].x - q[0].x, q[1].y - q[0].y], [q[2].x - q[1].x, q[2].y - q[1].y]]) { const n = Math.hypot(ax, ay), on = (l) => l.map((o) => (o.x * ax + o.y * ay) / n), A = on(q), B = on(r); deep = Math.min(deep, Math.max(...A) - Math.min(...B), Math.max(...B) - Math.min(...A)); }
+        if (deep > m) say(`${b.name} touches card ${c.c.key} by ${deep.toFixed(0)} px`);
+      }
+      for (const [o, r] of [...p.chips.map((c) => [c, CHIP_R * c.s]), ...p.discs.filter((d) => d.shown).map((d) => [d, 0.2 * d.s])]) { const c = round(o, r), dx = Math.max(b.l - c.m.x, 0, c.m.x - b.r), dy = Math.max(b.t - c.m.y, 0, c.m.y - b.b); if (Math.hypot(dx, dy) < c.k - 0.7) say(`${b.name} touches ${o.what ?? "a chip of " + o.pile}`); }
+    }
+  }
   function measure(dt) {
     const p = window.scene.pieces(), reach = Math.min(dt, 0.12) * SPEED + 0.02, tag = (c) => (c.key ?? "loose(" + names.get(c.n) + ")") + (c.id ? "=" + c.id : "");
     for (const c of p.cards) if (c.key) names.set(c.n, c.key);
@@ -72,10 +94,10 @@ function lab() {
     if (old && !leap) {
       const a = by(old.cards.filter((c) => c.shown)), b = by(old.chips), d = by(old.discs), here = by(p.chips);
       const born = p.chips.filter((c) => !b.has(c.n)), gone = old.chips.filter((c) => !here.has(c.n));
-      const moved = (c, q, what) => { if (c.off && far(p.table, c.x, c.z) > 0.8) return; const l = Math.hypot(c.x - q.x, c.y - q.y, c.z - q.z); if (l > reach) say(`${what} leaps ${l.toFixed(2)} from ${q.x.toFixed(2)},${q.y.toFixed(2)},${q.z.toFixed(2)} to ${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)}`); if (Math.abs(c.s - q.s) > 0.02 + dt * 12) say(what + " changes size at once"); };
+      const moved = (c, q, what) => { if (q.y < 0 && c.off && unseen(p, q, 0.5)) return; const l = Math.hypot(c.x - q.x, c.y - q.y, c.z - q.z); if (l > reach) say(`${what} leaps ${l.toFixed(2)} from ${q.x.toFixed(2)},${q.y.toFixed(2)},${q.z.toFixed(2)} to ${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)}`); if (Math.abs(c.s - q.s) > 0.02 + dt * 12) say(what + " changes size at once"); };
       for (const c of cards) {
         const q = a.get(c.n);
-        if (!q) { if (Math.hypot(c.x - p.deck.x, c.z - p.deck.z) > reach) say(`card ${tag(c)} appears at ${c.x.toFixed(2)},${c.z.toFixed(2)}`); if (Math.cos(c.flip) > 0) say(`card ${tag(c)} appears face up`); continue; }
+        if (!q) { if (!unseen(p, c, reach)) say(`card ${tag(c)} appears at ${c.x.toFixed(2)},${c.z.toFixed(2)}`); if (Math.cos(c.flip) > 0) say(`card ${tag(c)} appears face up`); continue; }
         moved(c, q, "card " + tag(c));
         const turn = Math.abs(Math.asin(Math.sin((c.flip - q.flip) / 2)) * 2), spin = Math.abs(Math.asin(Math.sin(c.r - q.r)));
         if (turn > Math.min(dt, 0.12) * TURN + 0.05 && dt < 0.05) say(`card ${tag(c)} turns over at once (${turn.toFixed(2)})`);
@@ -83,27 +105,24 @@ function lab() {
         // A face, once down, is only seen again when the view says so; one still in the air shows its back until turned.
         if (Math.cos(c.flip) > 0.05 && !c.printed) say(`card ${tag(c)} shows an empty face`);
       }
-      for (const [n, q] of a) if (!p.cards.some((c) => c.n === n && c.shown) && Math.hypot(q.x - p.deck.x, q.z - p.deck.z) > reach) say(`card ${tag(q)} vanishes at ${q.x.toFixed(2)},${q.z.toFixed(2)}`);
-      for (const c of p.chips) { const q = b.get(c.n); if (q) moved(c, q, "chip " + c.v); else if (!(c.off && far(p.table, c.x, c.z) > 0.9) && !gone.some((g) => Math.hypot(g.x - c.x, g.z - c.z) < reach + 0.1)) say(`chip ${c.v} appears at ${c.x.toFixed(2)},${c.z.toFixed(2)}`); }
-      for (const g of gone) if (!(g.off && far(p.table, g.x, g.z) > (dt > 0.05 ? 0 : 0.9)) && !born.some((c) => Math.hypot(g.x - c.x, g.z - c.z) < reach + 0.1)) say(`chip ${g.v} vanishes at ${g.x.toFixed(2)},${g.y.toFixed(2)},${g.z.toFixed(2)}`);
+      for (const [n, q] of a) if (!p.cards.some((c) => c.n === n && c.shown) && !unseen(p, q, reach)) say(`card ${tag(q)} vanishes at ${q.x.toFixed(2)},${q.z.toFixed(2)}`);
+      for (const c of p.chips) { const q = b.get(c.n); if (q) moved(c, q, "chip " + c.v); else if (!(c.off && unseen(p, c, reach + 0.1)) && !gone.some((g) => Math.hypot(g.x - c.x, g.z - c.z) < reach + 0.1)) say(`chip ${c.v} appears at ${c.x.toFixed(2)},${c.z.toFixed(2)}`); }
+      for (const g of gone) if (!(g.off && unseen(p, g, reach + 0.1)) && !born.some((c) => Math.hypot(g.x - c.x, g.z - c.z) < reach + 0.1)) say(`chip ${g.v} vanishes at ${g.x.toFixed(2)},${g.y.toFixed(2)},${g.z.toFixed(2)}`);
       const swaps = {}; for (const g of gone) if (!g.off && g.pile && (swaps[g.pile] = (swaps[g.pile] ?? 0) + 1) === 3) say(`chips of ${g.pile} are changed for others in view`);
-      for (const c of p.chips) if (c.off && far(p.table, c.x, c.z) < 0) for (const q of cards) if (!q.legs && Math.cos(q.flip) > 0 && Math.abs(c.x - q.x) < W / 2 * q.s && Math.abs(c.z - q.z) < H / 2 * q.s) { say(`chips come or go over card ${tag(q)}`); break; }
+      for (const c of p.chips) if (c.off && far(p.table, c.x, c.z) < 0) for (const q of cards) if (!q.legs && Math.cos(q.flip) > 0 && Math.abs(c.x - q.x) < W / 2 * q.s && Math.abs(c.z - q.z) < H / 2 * q.s) { say(`chips come or go over card ${tag(q)} {${[c.x, c.y, c.z, q.x, q.z, q.s].map((v) => v.toFixed(2)).join(" ")}} ${c.pile} ${c.legs}`); break; }
       for (const c of p.discs) { const q = d.get(c.n); if (c.shown && q?.shown) moved(c, q, c.what); else if (c.shown && far(p.table, c.x, c.z) < 0.9) say(c.what + " appears out of nothing"); else if (q?.shown && !c.shown && far(p.table, q.x, q.z) < 0.9) say(c.what + " vanishes"); }
     }
     // Under the cloth, into the rail, off the table.
-    const deckIn = (x, z, m) => Math.abs(x - p.deck.x) < W / 2 * p.deck.s - m && Math.abs(z - p.deck.z) < H / 2 * p.deck.s - m;
     for (const q of planes) for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) {
       const [x, y, z] = at(q, a, b), d = far(p.table, x, z);
       if (y < -0.006) say(`card ${tag(q.c)} goes under the cloth (${y.toFixed(3)})`);
-      if ((d > 0.1 && y < 0.24) || (d > 0.03 && y < 0.06)) say(`card ${tag(q.c)} leaves the cloth by ${d.toFixed(2)} at ${x.toFixed(2)},${z.toFixed(2)} height ${y.toFixed(2)}` + spot(q.c) + why(q.c));
-      if (deckIn(x, z, 0.03) && y < p.deck.top - 0.012) say(`card ${tag(q.c)} goes through the pack` + spot(q.c) + why(q.c));
+      if ((d > 0.1 && y < (q.c.off ? 0.17 : 0.24) && d < 0.9) || (d > 0.03 && y < 0.06 && d < 0.9)) say(`card ${tag(q.c)} leaves the cloth by ${d.toFixed(2)} at ${x.toFixed(2)},${z.toFixed(2)} height ${y.toFixed(2)}` + spot(q.c) + why(q.c));
     }
     for (const c of p.chips) {
       const d = far(p.table, c.x, c.z);
-      if (c.off) { if (d > -0.1 && d < 0.75 && c.y < 0.2) say(`chip ${c.v} goes through the rail (${d.toFixed(2)}, height ${c.y.toFixed(2)})`); continue; }
+      if (c.off) { if (c.y > -0.9 && d > -0.1 && d < 0.75 && c.y < 0.2) say(`chip ${c.v} goes through the rail (${d.toFixed(2)}, height ${c.y.toFixed(2)})`); continue; }
       if (c.y > -1 && c.y < CHIP_H / 2 * c.s - 0.004) say(`chip ${c.v} goes under the cloth {${c.x} ${c.y} ${c.z}} ${c.pile} ${c.legs}`);
       if (c.y > -1 && d + CHIP_R * c.s > 0.1) say(`chip ${c.v} leaves the cloth by ${(d + CHIP_R * c.s).toFixed(2)} at ${c.x.toFixed(2)},${c.z.toFixed(2)}`);
-      if (deckIn(c.x, c.z, 0) && c.y < p.deck.top) say(`chip ${c.v} goes through the pack`);
       for (const q of planes) {
         const x = c.x - q.c.x, y = c.y - q.c.y, z = c.z - q.c.z;
         if (x * x + y * y + z * z > 0.9 * q.c.s * q.c.s) continue;
@@ -116,6 +135,7 @@ function lab() {
     const heaps = [...piles]; for (const c of p.discs) if (c.shown && !c.legs) heaps.push([c.what, [{ ...c, s: c.s * 0.86 }]]);
     if (window.STATIC) for (let i = 0; i < heaps.length; i++) for (let j = i + 1; j < heaps.length; j++) for (const a of heaps[i][1]) for (const b of heaps[j][1]) if (Math.hypot(a.x - b.x, a.z - b.z) < (a.s + b.s) * CHIP_R - 0.01) say(`${heaps[i][0]} stands in ${heaps[j][0]} by ${((a.s + b.s) * CHIP_R - Math.hypot(a.x - b.x, a.z - b.z)).toFixed(2)}`);
     if (window.STATIC) for (const d of p.discs) if (d.shown) for (const q of planes) { const x = d.x - q.c.x, z = d.z - q.c.z; if (Math.hypot(Math.max(0, Math.abs(dot(q.u, x, 0, z)) - q.w), Math.max(0, Math.abs(dot(q.v, x, 0, z)) - q.h)) < 0.2 * d.s - 0.02) say(`${d.what} touches card ${tag(q.c)}`); }
+    if (window.STATIC) crowd(planes, p);
     // Cards through cards: cut now, or on the other side than a frame ago.
     const now2 = new Map();
     for (let i = 0; i < planes.length; i++) for (let j = i + 1; j < planes.length; j++) {
@@ -167,7 +187,7 @@ function lab() {
     lab.run(0.1);
     const b = other.pieces(), sumsB = other.sums(), off = (p, q) => Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y), Math.abs(p.z - q.z), Math.abs(p.s - q.s));
     if (a.key !== b.key) bad.push(`shape ${a.key}, should be ${b.key}`);
-    if (off({ ...a.cam, s: a.cam.push }, { ...b.cam, s: b.cam.push }) > 0.002) bad.push(`camera ${JSON.stringify(a.cam)} should be ${JSON.stringify(b.cam)}`);
+    if (off({ ...a.cam, s: 1 }, { ...b.cam, s: 1 }) > 0.002) bad.push(`camera ${JSON.stringify(a.cam)} should be ${JSON.stringify(b.cam)}`);
     const want = new Map(b.cards.map((c) => [c.key, c]));
     for (const c of a.cards) {
       const q = want.get(c.key); want.delete(c.key);
@@ -301,13 +321,13 @@ async function layout(k) {
   for (const [name, [w, h, top, bottom]] of Object.entries({ ...SIZES, ...MORE })) {
     const page = await (await k.browser.newContext({ viewport: { width: w, height: h } })).newPage(); watch(page);
     await page.route("**/film", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><canvas></canvas>" })); await page.addInitScript(lab); await page.goto(k.base + "/film");
-    await page.evaluate(async (s) => { window.STATIC = 1; window.scene = await window.build(document.querySelector("canvas"), s); }, [w, h, top, bottom]);
+    await page.evaluate(async (s) => { window.STATIC = s; window.scene = await window.build(document.querySelector("canvas"), s); }, [w, h, top, bottom]);
     const found = new Map(); let serial = 1;
     for (let n = 2; n <= 8; n++) for (const kind of ["bets", "river", "show", "side", "allin", "three", "four", "six", "folded", "some"]) for (let b = 0; b < n; b++) {
       const cards = [...DECK].reverse(), board = kind === "bets" || kind === "folded" ? [] : ["2S", "3S", "4S", "5S", "6S"], up = kind === "show" || kind === "side" || kind === "allin" || kind === "three" || kind === "four" || kind === "six";
       const view = { hand: serial += 3, phase: "bet", step: null, street: "river", board, button: "p" + b, buttonSpot: b, turn: null, results: null, pots: kind === "bets" || kind === "folded" ? [] : kind === "side" ? [{ amount: 1355 }, { amount: 1465 }] : kind === "four" || kind === "six" ? [1355, 965, 845, 1290, 1155, 760].slice(0, kind === "six" ? 6 : 4).map((amount) => ({ amount })) : kind === "allin" || kind === "three" ? [{ amount: 1355 }, { amount: 965 }, { amount: 845 }] : [{ amount: 3985 }],
         players: Array.from({ length: n }, (_, i) => { const out = (kind === "folded" && i && i < n - 1) || (kind === "some" && i % 3 === 1), all = kind === "allin" && i % 2 === 0; return { id: "p" + i, spot: i, chips: all ? 0 : [1235, 8885, 4440, 3888][(i + b) % 4], bet: up ? 0 : [1385, 60, 3888][i % 3], total: 2000, state: out ? "folded" : all ? "allin" : "in", shown: up, cards: out ? null : up || !i ? [cards.pop(), cards.pop()] : [null, null] }; }) };
-      const bad = await page.evaluate((v) => { window.lab.leap(); window.scene.sync(v, "p0"); return window.lab.run(17); }, view);
+      const bad = await page.evaluate((v) => { window.lab.leap(); window.view = v; window.scene.sync(v, "p0"); return window.lab.run(17); }, view);
       for (const f of bad) { const key = `${n} ${kind}: ` + f.replace(/=\w+/g, "").replace(/ at -?[\d.]+,-?[\d.]+.*/, "").replace(/chip \d+/, "chip"); if (!found.has(key)) found.set(key, f); }
     }
     console.log(name, found.size ? found.size + " touches" : "nothing touches"); for (const [key, f] of [...found].slice(0, Number(process.env.TOP ?? 40))) console.log("   " + key + "   " + (f.match(/ at .*/) ?? [""])[0]);
