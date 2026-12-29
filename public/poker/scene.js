@@ -711,9 +711,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     const low = seat.tag === "under" && !L.under && seat !== L.side[1] && seat !== L.side[5], clear = low ? L.me.cards.x * Math.sign(at.x) + halfWide(L.me.cards.s, L.me.fan) : L.board.gap * 2 + W / 2 * L.board.s;
     let ex = at.x + d * (halfWide(at.s, seat.fan) + wide + r * 0.5 + 0.04);
     if (seat !== L.me && d * at.x < 0) ex = -d * Math.max(Math.abs(ex), Math.min(clear + wide + 0.14, Math.abs(at.x) - halfWide(at.s, seat.fan) + 0.01)); // between them and the shared cards, or yours
-    const under = cards.has("b:0") && seat !== L.me && d * at.x < 0 && Math.abs(x) < clear + wide && (L.board.z - z) * (h.z - z) > 0; // from below the shared cards: out round their end first
-    if (((x - ex) * d >= 0 && !under) || (at.z - z) * (h.z - z) <= 0) return { via: null };
-    if (Math.abs(z - at.z) < deep) return { via: { x: d * Math.max(d * ex, d * x), z: h.z } }; // it lies beside them
+    if ((x - ex) * d >= 0 || (at.z - z) * (h.z - z) <= 0) return { via: null };
+    if (Math.abs(z - at.z) < deep) return { via: { x: d * Math.max(d * ex, d * x) + d * 0.2, z: h.z } }; // it lies beside them
     const vz = z + side * ((ex - x) * d > 0.8 ? 0.4 : 0), ez = at.z + side * (deep + wide + r + 0.03);
     let u = 0.15;
     for (let k = 0.15; k < 0.92; k += 0.02) if (((1 - k) ** 2 * z + 2 * k * (1 - k) * vz + k * k * h.z - ez) * side > 0) u = k; // by the time it comes level with the cards it is past them
@@ -1057,13 +1056,14 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     chips.sort((a, b) => a.rest.y - b.rest.y);
     const mid = middle(chips), s = from.s, heap = chips.map((c) => ({ x: c.rest.x - mid.x, y: c.rest.y, z: c.rest.z - mid.z }));
     const piles = [...stacks.values()].filter((st) => st !== from).flatMap((st) => st.list.map((c) => ({ x: c.rest.x, z: c.rest.z, w: CHIP_R * c.s, h: CHIP_R * c.s }))), all = [...lying, ...piles, ...taken];
-    let spot = freeSpot(heap, seat, s, all, mid) ?? freeSpot(heap, seat, s, all, null);
+    let spot = freeSpot(heap, seat, s, all, mid), k = 1;
+    for (const less of [1, 0.85, 0.7, 0.55]) if (!spot && (spot = freeSpot(heap, seat, s, all, null, less))) k = less; // over what lies between, and smaller where there is little room
     if (spot && Math.hypot(spot.x - mid.x, spot.z - mid.z) < 0.7) spot = null; // it lies beside the winner already
     const push = spot?.path ? Math.max(TIMES.win.push, Math.min(TIMES.win.round, end - at - TIMES.win.draw - TIMES.win.stop)) : TIMES.win.push, draw = at + push + TIMES.win.stop, flock = {}, one = { legs: [] };
     if (spot) {
       const top = Math.max(...heap.map((h) => h.y)), far = Math.hypot(spot.x - mid.x, spot.z - mid.z);
       taken.push(spot.room);
-      chips.forEach((c, i) => go(c, { x: spot.x + heap[i].x, y: heap[i].y, z: spot.z + heap[i].z, r: c.rest.r, s }, { at, ms: push, flock, block: one, path: spot.path, ease: shoved(heap[i].y / top, far), snd: i ? null : "slide", how: 0.9, end: i ? null : "stack" }));
+      chips.forEach((c, i) => go(c, { x: spot.x + heap[i].x * k, y: heap[i].y * k, z: spot.z + heap[i].z * k, r: c.rest.r, s: s * k }, { at, ms: push, flock, block: one, path: spot.path, ease: shoved(heap[i].y / top, far), snd: i ? null : "slide", how: 0.9, end: i ? null : "stack" }));
     }
     const how = { at: spot ? draw : at, ms: spot ? TIMES.win.draw : TIMES.win.push + TIMES.win.draw, ease: spot ? soft : shove, flock: {} };
     home(chips, seat, how);
@@ -1082,6 +1082,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
           const l = Math.hypot(p[0] - x, p[1] - z) || 1, m = Math.hypot(q[0] - x, q[1] - z) || 1, u = Math.min(0.5, l / 2) / l, v = Math.min(0.5, m / 2) / m;
           for (let t = 0; t <= 1; t += 0.125) line.push((1 - t) ** 2 * mix(x, p[0], u) + 2 * t * (1 - t) * x + t * t * mix(x, q[0], v), (1 - t) ** 2 * mix(z, p[1], u) + 2 * t * (1 - t) * z + t * t * mix(z, q[1], v));
         });
+        if (length(line) > 1.7 * Math.hypot(b.x - a.x, b.z - a.z)) continue; // nobody pushes a pot the long way round
         const path = even(line, 40);
         let free = true;
         for (let i = 0; free && i < path.length; i += 2) free = open(path[i] + dx, path[i + 1] + dz, w, h, lying, 0.02);
@@ -1090,6 +1091,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     }
     return null;
   }
+  const length = (line) => { let sum = 0; for (let i = 2; i < line.length; i += 2) sum += Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]); return sum; };
   function even(line, n) {
     const far = [0], out = [];
     for (let i = 2; i < line.length; i += 2) far.push(far[far.length - 1] + Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]));
@@ -1099,8 +1101,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   /** A heap here is on the cloth and touches nothing. */
   const open = (x, z, w, h, lying, by = 0) => (Math.abs((Math.abs(x) + w) / L.A)) ** L.n + ((Math.abs(z) + h) / L.B) ** L.n < 1 && !lying.some((b) => Math.abs(b.x - x) < b.w + w + by && Math.abs(b.z - z) < b.h + h + by);
   /** The place nearest to a player's bet where a heap stands clear of every card and pile, or nothing. With `start`, only one it can be pushed to without crossing a thing. */
-  function freeSpot(heap, seat, s, lying, start) {
-    const r = CHIP_R * s + 0.03, xs = heap.map((h) => h.x), zs = heap.map((h) => h.z), x0 = Math.min(...xs) - r, x1 = Math.max(...xs) + r, z0 = Math.min(...zs) - r, z1 = Math.max(...zs) + r, w = (x1 - x0) / 2, h = (z1 - z0) / 2, dx = (x0 + x1) / 2, dz = (z0 + z1) / 2;
+  function freeSpot(heap, seat, s, lying, start, k = 1) {
+    const r = CHIP_R * s * k + 0.03, xs = heap.map((h) => h.x * k), zs = heap.map((h) => h.z * k), x0 = Math.min(...xs) - r, x1 = Math.max(...xs) + r, z0 = Math.min(...zs) - r, z1 = Math.max(...zs) + r, w = (x1 - x0) / 2, h = (z1 - z0) / 2, dx = (x0 + x1) / 2, dz = (z0 + z1) / 2;
     const places = [];
     for (let i = -10; i <= 10; i++) for (let j = -10; j <= 10; j++) {
       const x = seat.bet.x + i * 0.12, z = seat.bet.z + j * 0.12, far = Math.hypot(i, j) * 0.12 + Math.hypot(x - seat.home.x, z - seat.home.z) * 0.4;
