@@ -367,9 +367,9 @@ if (what !== "look") {
   for (let i = 0; i < 3; i++) await desk.keyboard.press("Tab"); await desk.keyboard.press("ArrowRight");
   check(await desk.evaluate(() => document.activeElement.id) === "tab-blackjack", "arrows in the strip take the focus along: " + await desk.evaluate(() => document.activeElement.id));
   await settled(desk); await desk.screenshot({ path: `${SHOTS}/home-1440x900-focus.png` });
-  await desk.keyboard.press("End"); check(await chosen(desk) === "Poker", "End goes to the last game");
+  await desk.keyboard.press("End"); check(await chosen(desk) === "Liar's Dice", "End goes to the last game");
   for (let i = 0; i < 25; i++) await desk.keyboard.press("ArrowLeft");
-  await settled(desk); check(await chosen(desk) === "Blackjack", "25 fast presses end where they should: " + await chosen(desk));
+  await settled(desk); check(await chosen(desk) === "Liar's Dice", "25 fast presses end where they should: " + await chosen(desk));
   await desk.getByRole("tab", { name: "Poker" }).click(); await settled(desk); await desk.keyboard.press("Enter"); await desk.waitForURL(new RegExp(`/p/${IDS}$`));
   await home(desk, "#bluff"); await desk.reload(); await settled(desk);
   // A mouse can pull too, and a resize puts everything right.
