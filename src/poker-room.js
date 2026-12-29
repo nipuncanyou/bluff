@@ -151,7 +151,11 @@ export class PokerRoom extends Room {
       if (STREETS[n]) this.addLog(`${STREETS[n]}: ${b.board.slice(n === 3 ? 0 : n - 1, n).map(cardText).join(", ")}.`);
     }
     if (b.phase === "pay" && b.results && !(a.phase === "pay" && a.hand === b.hand)) {
-      for (const pot of b.results) for (const w of pot.winners) this.addLog(`${name(w.id)} wins ${num(w.amount)}${w.name ? ` with ${w.name}` : ""}.`);
+      for (const pot of b.results) for (const w of pot.winners) this.addLog(`${name(w.id)} wins ${num(w.amount)}${w.name ? ` with ${w.name}` : ""}${pot.run == null ? "" : pot.run ? " on the second board" : " on the first board"}.`);
+      for (const { kind, id, pays } of b.bonus ?? []) {
+        const sum = num(pays.reduce((n, x) => n + x.amount, 0));
+        this.addLog(kind === "seven" ? `7-2 game: ${name(id)} gets ${sum} from the others.` : `Nit game: ${name(id)} is the nit and pays ${sum}.`);
+      }
     }
   }
 

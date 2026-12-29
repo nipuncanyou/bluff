@@ -213,7 +213,7 @@ input:focus-visible { outline-color: var(--ink); }
 .btn.line { padding: 0 16px; }
 
 /* ---- menu and its pages ---- */
-.menu { position: absolute; right: 0; top: 0; bottom: 0; width: min(100%, 400px); padding: 0 16px calc(16px + env(safe-area-inset-bottom)); display: grid; align-content: start; gap: 12px; background: var(--deep); overflow-y: auto; }
+.menu { position: absolute; right: 0; top: 0; bottom: 0; width: min(100%, 400px); padding: 0 16px calc(16px + env(safe-area-inset-bottom)); display: grid; align-content: start; grid-auto-rows: max-content; gap: 12px; background: var(--deep); overflow-y: auto; }
 .menuhead { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; height: 52px; margin: 0 -16px; padding: 0 6px 0 16px; background: var(--deep); }
 .menu h2 { font-size: 21px; font-weight: 800; }
 .menu li { display: flex; align-items: center; gap: 10px; min-height: 46px; border-top: 1px solid var(--line); }
