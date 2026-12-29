@@ -1128,8 +1128,14 @@ test("the table: bots bet for a person who deals, never deal, and leave when the
   run(() => room().game.phase === "bet" && room().game.settings.rebuy === false, 200);
   room().game.players.find((p) => p.id === bots[0].id).chips = 0;
   tell(ann, { t: "dealer", on: false });
-  tell(ann, { t: "bet", amount: 10 });
-  run(() => !room().seat(bots[0].id), 200);
+  run(() => room().game.dealerId === null && room().game.phase === "bet", 200); // the bots may have bet already: then it counts from the next round
+  assert.equal(tell(ann, { t: "bet", amount: 10 }), undefined);
+  // The bot may have had a bet down when its chips went. Then it plays that round, and gets up when the next one is bet on.
+  run(() => {
+    const g = room().game, gone = !room().seat(bots[0].id);
+    if (!gone && !room().timer) { assert.equal(g.phase, "bet"); assert.equal(tell(ann, { t: "bet", amount: 10 }), undefined); assert.ok(room().timer, "a bet starts the table again"); }
+    return gone;
+  }, 400);
   assert.ok(room().log.some((l) => l.text.endsWith("ran out of chips and left.")));
 });
 

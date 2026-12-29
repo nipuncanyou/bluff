@@ -75,7 +75,7 @@ i { font-style: normal; }
 .mid .count { min-width: 1.35em; padding: 0 .16em .04em; background: var(--deep); font-size: calc(var(--say) * 1.28); line-height: 1.06; font-weight: 900; letter-spacing: -.04em; }
 .mid .count.there { background: var(--white); color: var(--ink); }
 .mid .count.short { background: var(--red); }
-.mid .of { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 18px; line-height: 24px; font-weight: 700; }
+.mid .of { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 18px; line-height: 24px; font-weight: 700; }
 .mid .of .die { width: 22px; height: 22px; }
 .mid .title { max-width: 100%; font-size: calc(var(--say) * .62); line-height: 1.05; font-weight: 900; white-space: normal; }
 @media (prefers-reduced-motion: no-preference) {

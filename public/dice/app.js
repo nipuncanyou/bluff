@@ -166,7 +166,7 @@ function middle() {
   else {
     const there = p.counted >= r.bid.count, told = p.stage === "told", bad = told && !there;
     size = Math.min(size, (m.h - 34) / 1.4);
-    kids = [h("span", { key: "c" + p.counted, class: "count" + (p.counted ? " new" : "") + (there ? " there" : bad ? " short" : ""), role: "status" }, String(p.counted)), h("span", { key: "o", class: "of" }, h("span", { key: "bid" }, "Bid"), bidOf(r.bid))];
+    kids = [h("span", { key: "c" + p.counted, class: "count" + (p.counted ? " new" : "") + (there ? " there" : bad ? " short" : ""), role: "status" }, String(p.counted)), h("span", { key: "o", class: "of" }, h("span", { key: "bid" }, "Bid "), bidOf(r.bid))];
   }
   return h("div", { key: "mid", class: "mid", style: { width: Math.round(m.w) + "px", height: Math.round(m.h) + "px", transform: `translate(${Math.round(m.x - m.w / 2)}px,${Math.round(m.y - m.h / 2)}px)`, "--say": Math.floor(size) + "px" } }, kids);
 }
