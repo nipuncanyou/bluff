@@ -37,7 +37,7 @@ async function table(k, name) {
       for (const p of v.players) { const at = scene.where(p.id); if (at) rows.push(["tag", at, `${names[+p.id.slice(1)]}<i>${p.state === "allin" ? "All in" : say(p.chips)}</i>`]); if (p.bet) rows.push(["", scene.whereBet(p.id), say(p.bet)]); }
       v.pots.forEach((p, i) => rows.push(["", scene.wherePot(i), say(p.amount)]));
       while (root.children.length < rows.length) root.append(document.createElement("b"));
-      [...root.children].forEach((el, i) => { const r = rows[i]; el.hidden = !r; if (!r) return; el.className = r[0]; if (el.innerHTML !== r[2]) el.innerHTML = r[2]; const a = el.offsetWidth, x = Math.max(a / 2 + 2, Math.min(w - a / 2 - 2, r[1].x)); el.style.transform = `translate(${x - a / 2}px,${r[1].y - el.offsetHeight / 2}px)`; });
+      [...root.children].forEach((el, i) => { const r = rows[i]; el.hidden = !r?.[1]; if (el.hidden) return; el.className = r[0]; if (el.innerHTML !== r[2]) el.innerHTML = r[2]; const a = el.offsetWidth, x = Math.max(a / 2 + 2, Math.min(w - a / 2 - 2, r[1].x)); el.style.transform = `translate(${x - a / 2}px,${r[1].y - el.offsetHeight / 2}px)`; });
     };
     window.show = (v, you) => { S.view = v; scene.sync(v, you); window.place(); };
   }, [w, h, top, bottom, NAMES]);
