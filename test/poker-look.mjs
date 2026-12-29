@@ -74,6 +74,7 @@ export const SCENES = {
   lastmenu: [[pay(6, "p1", [0, 1, 2, 3], { results: [["p2", 1205, 2], ["p1", 12600, 1], ["p3", 1480, 3]].map(([id, amount, k], pot) => ({ pot, amount, winners: [{ id, amount, name: NAMED[k], best: [] }] })) }), { ...pre(6), game: { ...pre(6).game, hand: 13 } }], (p) => p.click("#menu")],
   hidden6: [[pay(6, "p0", [0], { canShow: true, results: [{ pot: 0, amount: 95, winners: [{ id: "p0", amount: 95, name: null, best: [] }] }] })]],
   split8: [[pay(8, "p0", [0, 2, 3, 5], { results: [{ pot: 0, amount: 720, winners: [{ id: "p3", amount: 720, name: "Flush, Ace high", best: BEST }] }, { pot: 1, amount: 400, winners: [{ id: "p0", amount: 200, name: "Three of a kind, Kings", best: BEST }, { id: "p2", amount: 200, name: "Three of a kind, Kings", best: [] }] }] })]],
+  splitlong: [[pay(6, "p5", [2, 5], { results: [{ pot: 0, amount: 1860, winners: [{ id: "p5", amount: 930, name: "Two pair, Kings and Queens", best: [] }, { id: "p2", amount: 930, name: "Two pair, Kings and Queens", best: [] }] }] })]], wonlong: [[pay(6, "p5", [2, 5])]],
   folded6: [[room(6, { turn: { id: "p3", deadline: Date.now() + 9000 }, toCall: 40 }, (i) => (i ? {} : { state: "folded", last: "fold" }))]],
   broke: [[room(3, { ...down(3), board: [], pots: [], phase: "deal", canRebuy: true }, (i) => (i ? {} : { chips: 0, state: "out", cards: null, handName: null }))]],
   out: [[room(3, { turn: { id: "p2", deadline: Date.now() + 9000 } }, (i) => (i ? {} : { sittingOut: true, state: "out", cards: null, handName: null }))]],

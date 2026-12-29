@@ -88,7 +88,7 @@ small { font-size: 13px; }
 .pot b { font-weight: 900; }
 .pot small { font-size: 14px; color: var(--soft); font-weight: 600; }
 .btn.pot { min-height: 32px; font-size: 26px; }
-.tallpot .pot { flex-direction: column; align-items: center; gap: 0; padding: 2px 8px 3px; line-height: 28px; } .tallpot .pot small { line-height: 15px; }
+.tallpot .pot { flex-direction: column; align-items: center; gap: 0; padding: 2px 8px 3px; line-height: 28px; } .tallpot .pot small { line-height: 15px; } .tallpot .pot b { max-width: calc(100vw - 2 * var(--plate) - 22px); overflow: hidden; }
 .btn.pot small { text-decoration: underline; text-underline-offset: 3px; }
 .btn.pot::after { content: ""; position: absolute; inset: -8px 0; }
 .btn.handname { min-height: 28px; padding: 2px 8px; background: var(--ink); font-size: 16px; line-height: 20px; font-weight: 800; }
@@ -186,6 +186,7 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 36px; background: var
 .many .win b { font-size: 18px; line-height: 24px; } .many .win strong { font-size: 20px; line-height: 24px; } .many .win .with { flex-basis: auto; font-size: 15px; }
 .many:not(.slender) .win { flex-wrap: nowrap; } .many .win :is(strong, .with) { flex: none; }
 .slender .win { flex-direction: column; flex-wrap: nowrap; align-items: center; } .slender .win b { font-size: 19px; line-height: 23px; } .slender .win strong { font-size: 32px; line-height: 35px; } .slender .win .with { flex-basis: auto; font-size: 15px; line-height: 18px; }
+.slender:not(.many) .win b { white-space: normal; }
 .slender.many .win b { font-size: 15px; line-height: 17px; } .slender.many .win strong { font-size: 19px; line-height: 21px; }
 .lasthand { display: grid; min-height: 44px; align-content: center; padding: 4px 14px; background: var(--ink); text-align: center; font-size: 17px; line-height: 21px; font-weight: 800; }
 .lasthand small { font-size: 15px; line-height: 19px; font-weight: 500; }

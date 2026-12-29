@@ -291,10 +291,10 @@ function labels() {
   }
   // One pot, with every bet in it. When somebody is all in for less, a tap lists who can win which part.
   if (g.phase !== "wait" && !paying && allChips()) {
-    const many = g.pots.length > 1, inside = [h("small", null, many ? `${g.pots.length} pots` : "Pot"), h("b", null, money(allChips()))];
+    const many = g.pots.length > 1, inside = [h("small", null, many ? `${g.pots.length} pots` : "Pot"), h("b", { class: "fit" }, money(allChips()))];
     list.push(many ? btn(inside, () => open("pots"), "pot", { key: "pot", "data-kind": "pot", "aria-label": `${g.pots.length} pots, ${money(allChips())} together. Show each.` }) : h("div", { key: "pot0", class: "pot", "data-kind": "pot" }, inside));
   }
-  const rows = result(), room = rows && !S.last.off && spot(rows.length), before = lastHand();
+  const rows = result(), room = rows && !S.last.off && spot(rows), before = lastHand();
   if (room) list.push(banner(rows, room));
   if (before) list.push(before);
   // An empty chair asks for somebody to sit in it. One is enough.
@@ -316,7 +316,7 @@ function won4() {
     const mine = r.winners.some((w) => w.id === S.you), many = r.winners.length > 1, share = (same ? by : [r]).reduce((n, x) => n + (x.winners.find((w) => w.id === S.you)?.amount ?? 0), 0);
     const who = many ? (mine ? "You split it" : `${people(r.winners.map((w) => w.id))} split`) : mine ? "You win" : `${nameOf(r.winners[0].id)} wins`;
     const pot = list.length < 2 ? null : r.pot === 0 || i === 0 && r.pot == null ? "Main pot" : list.length > 2 ? `Side pot ${r.pot ?? i}` : "Side pot";
-    return { mine, who, sum: money(many && mine ? share : r.amount), with: r.winners[0].name ?? (g.players.filter(inHand).length < 2 ? "All others folded" : ""), pot };
+    return { mine, who, few: many && !mine ? `${r.winners.length} players split` : null, sum: money(many && mine ? share : r.amount), with: r.winners[0].name ?? (g.players.filter(inHand).length < 2 ? "All others folded" : ""), pot };
   });
 }
 /** Said once, in the middle of the table; the next hand never waits for it. */
@@ -334,7 +334,8 @@ function result() {
   return rows;
 }
 /** The free place between the shared cards and your own, clear of every plate: {x, y, w, h}, or nothing where there is none. */
-function middle(lines) {
+function middle(rows) {
+  const lines = rows.length, long = lines < 2 && !rows[0].few && rows[0].who.length > 15 ? 23 : 0;
   const b = table?.whereBoard?.(), own = S.you && table?.whereCards?.(S.you), css = getComputedStyle(app), pw = parseFloat(css.getPropertyValue("--plate")), ph = parseFloat(css.getPropertyValue("--tall"));
   if (!b?.w || low() && table.flat) return null;
   const top = b.y + b.h / 2 + 10, bottom = (own?.w ? own.y - own.h / 2 : zone().b) - 8;
@@ -344,18 +345,18 @@ function middle(lines) {
     const at = table.where(p.id), c = table.whereCards?.(p.id);
     for (const r of [at && { x: at.x, y: at.y, w: pw, h: ph }, p.cards && c]) if (r?.w && r.y + r.h / 2 > top && r.y - r.h / 2 < bottom) half = Math.min(half, Math.abs(r.x - b.x) - r.w / 2 - 5);
   }
-  return half >= 50 && bottom - top >= (half < 115 ? 34 + lines * 38 : 28 + lines * 30) ? { x: b.x, y: top, w: Math.round(half * 2), h: bottom - top } : null;
+  return half >= 50 && bottom - top >= (half < 115 ? lines < 2 ? 112 + long : 17 + lines * 42 : lines < 2 ? 78 : 22 + lines * 28) ? { x: b.x, y: top, w: Math.round(half * 2), h: bottom - top } : null;
 }
 /** Chosen once for a result: cards that rise or a camera that leans in must not push it about. */
-function spot(n) {
-  const k = [n, innerWidth, innerHeight, S.plain].join();
-  if (S.last.k !== k || !S.last.room) Object.assign(S.last, { k, room: middle(n) });
+function spot(rows) {
+  const k = [rows.length, innerWidth, innerHeight, S.plain].join();
+  if (S.last.k !== k || !S.last.room) Object.assign(S.last, { k, room: middle(rows) });
   return S.last.room;
 }
 function banner(rows, room) {
   const slender = room && room.w < 230;
   return h("button", { key: "result", type: "button", class: `result n${rows.length}${rows.some((r) => r.mine) ? " good" : ""}${rows.length > 1 ? " many" : ""}${slender ? " slender" : ""}`, "data-kind": room ? "result" : null, "aria-label": `${rows.map((r) => `${r.pot ? r.pot + ": " : ""}${r.who} ${r.sum}${r.with ? ", " + r.with : ""}`).join(". ")}. Close`, onclick: () => { S.last.off = true; render(); }, style: room ? { width: room.w + "px" } : null },
-    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, rows.length > 1 ? r.who.replace(/ wins?$/, "") : r.who), h("strong", { class: "fit" }, r.sum), r.with && (rows.length < 2 || (room ? room.w >= 420 || !slender && rows.length < 3 : innerWidth >= 700 && !low())) ? h("small", { class: "with" }, r.with) : null)));
+    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, r.few && (slender || r.who.length > 30) ? r.few : rows.length > 1 ? r.who.replace(/ wins?$/, "") : r.who), h("strong", { class: "fit" }, r.sum), r.with && (rows.length < 2 || (room ? room.w >= 420 || !slender && rows.length < 3 : innerWidth >= 700 && !low())) ? h("small", { class: "with" }, r.with) : null)));
 }
 const past = (r) => `${r.who.replace(/ wins?$/, " won")} ${r.sum}`;
 /** The next hand has begun: what the last one came to stays readable where the shared cards will lie, until they come or it is tapped. After that it stands in the menu. */
@@ -472,7 +473,7 @@ function dock() {
       : act2(a && !only(c) ? raiseWord() : g.toCall === 0 && g.phase === "bet" ? "Bet" : "Raise", a && !only(c) ? money(a.to) : null, a && !only(c), confirmRaise, "green", "raise", S.raise?.touched ? "Enter" : "R", "raise" + (S.raise?.fixed ? "." + a.to : "")));
 
   if (done) {
-    if (!S.last.off && !spot(done.length)) return [banner(done, null), moves];
+    if (!S.last.off && !spot(done)) return [banner(done, null), g.canShow ? wide("Show my cards", () => send({ t: "show" }), "line", "show") : moves];
     return [head("Hand over"), row(g.canShow ? btn("Show my cards", () => send({ t: "show" }), "line show", { key: "show", "data-do": `${g.hand}.show` }) : wentBack(g) ? text(wentBack(g) + ".") : null), moves];
   }
   const host = S.room.hostId === S.you;
