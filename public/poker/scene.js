@@ -730,7 +730,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     const p = L.pot, w = p.wide;
     if (n <= 1) return [{ x: p.x, z: p.z, s: p.s }];
     const slim = L.kind === "tall", low = slim || L.kind === "squat", strip = L.kind === "strip"; // on a phone they are small, and their second row stands behind the first
-    const s = p.s * (n === 2 ? (slim ? 0.74 : 0.84) : n === 3 ? (low ? 0.51 : 0.72) : low ? 0.43 : 0.52), gap = n === 2 ? w * (slim ? 1.34 : 1.5) : n === 3 ? w * (low ? 0.94 : 1.36) : Math.min(w, w * (low ? 3.07 : 4.2) / n);
+    const full = p.s * (n === 2 ? (slim ? 0.74 : 0.84) : n === 3 ? (low ? 0.51 : 0.72) : low ? 0.43 : 0.52), gap = n === 2 ? w * (slim ? 1.34 : 1.5) : n === 3 ? w * (low ? 0.94 : 1.36) : Math.min(w, w * (low ? 3.07 : 4.2) / n), s = n > 3 ? Math.min(full, gap / 1.6) : full; // however many there are, they never stand in each other
     return Array.from({ length: n }, (_, i) => ({ x: strip ? p.x - 0.26 + i * gap : p.x + (i - (n - 1) / 2) * gap, z: p.z, s, tight: true, up: low ? -1 : 1 }));
   };
   const buttonAt = (view) => view.players.find((p) => p.id === view.button)?.spot ?? view.buttonSpot ?? -1;
@@ -1011,7 +1011,10 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
           go(c, { x: L.deck.x, y: floor + height + high * 0.013, z: L.deck.z, r: 0.06, flip: FACE_DOWN, tip: 0, s: L.deck.s, dim: 0 }, { at: start, ms, lift: 0.02, rise: height + high * 0.013, team, ease: soft, snd: i ? null : "swish", done: back1 });
         });
       });
+      const late = shift ? first + flip + ms - shift - 100 : 0; // the chairs move once the pack is whole
+      if (late > 0) { for (const o of moving) if (o.v) for (const g of o.legs) if (g.at >= shift) g.at += late; shift += late; glideEnd += late; }
     }
+    if (fresh) for (const c of moving) if (c.g && c.out) t0 = Math.max(t0, endOf(c) + TIMES.next.deal - TIMES.next.gather); // some may be on their way since the last hand
     if (shift) t0 = Math.max(t0, shift + 700);
     // The blinds are posted once the last hand is out of the way.
     if (fresh) for (const st of stacks.values()) if (st.kind === "bet") for (const c of st.list) if (c.legs.length && !c.legs[0].on) { const g = c.legs[c.legs.length - 1], d = t0 - TIMES.next.posted - g.at; if (d > 0) g.at += d; else t0 -= d; }
@@ -1024,7 +1027,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       cards.delete(k);
       if (i % 2 === 0) { // both cards of a hand go together, once both have arrived
         team = [];
-        begin = Math.max(now, i ? begin + 240 : 0, Math.min(now + LAG, lastFold - TIMES.fold.slide + 240), Math.min(betBy, now + LAG), endOf(c), loose[i + 1] ? endOf(loose[i + 1][1]) : 0);
+        begin = Math.max(now, i ? begin + 300 : 0, Math.min(now + LAG, lastFold - TIMES.fold.slide + 300), Math.min(betBy, now + LAG), endOf(c), loose[i + 1] ? endOf(loose[i + 1][1]) : 0);
         if (begin > now + LAG + 1) { begin = now; c.legs.length = 0; if (loose[i + 1]) loose[i + 1][1].legs.length = 0; }
       }
       if (i % 2 === 0) whole = spare.length > 1; // a hand is never torn apart
