@@ -45,6 +45,7 @@ async function table(k, name, { labels = true, clock = true } = {}) {
       const say = (n) => n.toLocaleString("en-IN");
       for (const p of v.players) { const at = scene.where(p.id); if (at) rows.push(["tag", at, `${names[+p.id.slice(1)]}<i>${p.state === "allin" ? "All in" : say(p.chips)}</i>`]); if (p.bet) rows.push(["", scene.whereBet(p.id), say(p.bet)]); }
       v.pots.forEach((p, i) => rows.push(["", scene.wherePot(i), say(p.amount)]));
+      for (let i = rows.length; i--;) if (!rows[i][1]) rows.splice(i, 1); // not to be named yet
       while (root.children.length < rows.length) root.append(document.createElement("b"));
       [...root.children].forEach((el, i) => { const r = rows[i]; el.hidden = !r; if (!r) return; el.className = r[0]; if (el.innerHTML !== r[2]) el.innerHTML = r[2]; const a = el.offsetWidth, x = Math.max(a / 2 + 2, Math.min(w - a / 2 - 2, r[1].x)); el.style.transform = `translate(${x - a / 2}px,${r[1].y - el.offsetHeight / 2}px)`; });
     };
@@ -211,7 +212,8 @@ function compare([v, you]) {
   if (a.moving) bad.push(`${a.moving} still moving`);
   // Chips: every chip belongs to the nearest pile place, and every pile adds up.
   const piles = [];
-  for (const p of v.players) { const s = a.seats[p.id]; if (!s) { bad.push("no seat for " + p.id); continue; } const k = s === a.plan.me || (s.cards.x === a.plan.me.cards.x && s.cards.z === a.plan.me.cards.z) ? a.plan.mine : a.plan.other; piles.push({ n: "stack " + p.id, at: s.stack, want: p.chips, got: 0, s: k }, { n: "bet " + p.id, at: s.bet, want: p.bet, got: 0, s: k }); }
+  for (const p of v.players) { const s = a.seats[p.id]; if (!s) { if (p.cards || p.bet) bad.push("no seat for " + p.id); continue; } // whoever sits down during a hand gets a chair at the next deal
+    const k = s === a.plan.me || (s.cards.x === a.plan.me.cards.x && s.cards.z === a.plan.me.cards.z) ? a.plan.mine : a.plan.other; piles.push({ n: "stack " + p.id, at: s.stack, want: p.chips, got: 0, s: k }, { n: "bet " + p.id, at: s.bet, want: p.bet, got: 0, s: k }); }
   v.pots.forEach((p, i) => piles.push({ n: "pot " + i, at: a.pots[i], want: p.amount, got: 0, s: a.pots[i].s }));
   for (const c of a.chips) { const fits = piles.filter((q) => Math.abs(q.s - c.s) < 0.001); const q = fits.sort((x, y) => Math.hypot(c.x - x.at.x, c.z - x.at.z) - Math.hypot(c.x - y.at.x, c.z - y.at.z))[0]; if (!q || !near(c, q.at, 1.6)) bad.push(`stray chip ${c.v} at ${c.x.toFixed(2)},${c.z.toFixed(2)}`); else q.got += c.v; }
   // Piles that stand close together are counted together: only the sum is certain from the outside.
@@ -225,7 +227,7 @@ function compare([v, you]) {
   v.board.forEach((id, i) => { const c = take((c) => c.id === id && c.up && c.printed && near(c, { x: a.plan.board.x + (i - 2) * a.plan.board.gap, z: a.plan.board.z }, 0.2)); if (!c) bad.push("board " + id + " missing"); });
   let muck = v.board.length ? v.board.length - 2 : 0;
   for (const p of v.players) {
-    const s = a.seats[p.id], known = !!p.cards?.[0], here = p.cards && (p.state !== "folded" || (p.shown && known));
+    const s = a.seats[p.id]; if (!s) continue; const known = !!p.cards?.[0], here = p.cards && (p.state !== "folded" || (p.shown && known));
     if (!here) { if (p.state === "folded" || p.state === "in" || p.state === "allin") muck += 2; continue; }
     for (const id of p.cards) if (!take((c) => (known ? c.id === id && c.up && c.printed : !c.up && !c.printed) && near(c, known ? s.shown : s.cards, 0.75))) bad.push(`${p.id} ${id} missing`);
   }
