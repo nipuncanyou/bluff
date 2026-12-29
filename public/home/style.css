@@ -52,7 +52,7 @@ a { color: inherit; text-underline-offset: 3px; }
 .panel .label { position: absolute; left: var(--edge); right: var(--edge); bottom: var(--edge); } /* the clear corner of every picture */
 .wall:not(.many) img { object-position: 50% 40%; }
 .panel .title { display: block; width: fit-content; font-size: 46px; }
-@media (max-aspect-ratio: 5/4) { .wall:not(.many) .label { width: 39%; bottom: auto; top: 50%; transform: translateY(-50%); } .wall:not(.many) .title { font-size: min(9.15vw, 56px); } .wall:not(.many) img { width: 118%; } } /* a band: the name on the left, the cards on the right */
+@media (max-aspect-ratio: 5/4) { .wall:not(.many) .label { width: 39%; bottom: auto; top: 50%; transform: translateY(-50%); } .wall:not(.many) .title { font-size: min(9vw, 56px); } .wall:not(.many) img { width: 118%; } } /* a band: the name on the left, the cards on the right */
 .panel:focus-visible { outline-offset: -9px; }
 .top.all { height: 56px; }
 .all h1 { font-size: 20px; }
