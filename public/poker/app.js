@@ -294,7 +294,7 @@ function chanceOf(id) {
   const top = Math.max(...[...chance.list.values()].map((x) => x.win));
   return { text: chanceText(c), ahead: c.win === top && c.win > 0 };
 }
-const chanceText = ({ win, tie }) => (tie >= 0.995 ? "Split" : tie > win && tie >= 0.5 ? `Split ${percent(tie)}` : percent(win));
+const chanceText = ({ win, tie }) => (tie >= 0.995 ? "Split" : tie > win && tie >= 0.5 ? (innerWidth < 340 ? "Split" : `Split ${percent(tie)}`) : percent(win));
 /** A bar as long as the chance, with the number on it. Two layers of the same letters keep it readable where the bar ends. */
 const meter = (id, tag = "i", cls = "") => { const c = chanceOf(id); return h(tag, { key: "odds", class: `meter ${c.ahead ? "ahead " : ""}${cls}`, "data-odds": id }, h("span", null, c.text), h("span", { class: "over", "aria-hidden": "true" }, c.text)); };
 // The numbers roll and the bars slide to their new place, once for each card.

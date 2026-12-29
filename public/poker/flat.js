@@ -81,7 +81,7 @@ export function createFlat(root, { onFrame, sound }) {
     // Run twice: nobody bets any more, so the two rows also take the room of the bets. Shared cards lie once, between them.
     let double = null;
     if (view.twice != null) {
-      const top = boardY - board / 2 - bet + 2, under = tall && threeRows ? rows[2] - 4 : low - 4, high = (end) => Math.min(board, (Math.min(end, boardY + board / 2 + 60) - top - 6) / 2);
+      const top = boardY - board / 2 - bet + (tall ? 2 : 7), under = tall && threeRows ? rows[2] - 4 : low - 4, high = (end) => Math.min(board, (Math.min(end, boardY + board / 2 + 60) - top - 6) / 2);
       const beside = high(under - 32) < 44, size = high(beside ? under : under - 32); // with little height the pot stands beside the rows
       double = { h: size, y: [top + size / 2, top + size * 1.5 + 6], pot: beside ? { x: mid + size * 1.8 + 46, y: top + size + 3 } : { x: mid, y: top + size * 2 + 22 } };
     }
