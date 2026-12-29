@@ -266,7 +266,7 @@ input:focus-visible { outline-color: var(--ink); }
 @media (min-width: 700px) and (min-height: 480px) {
   :root { --plate: 156px; --tall: 48px; --face: 38px; }
   .name { padding: 0 6px; } .name b { line-height: 19px; } .tag i.fit { padding: 0 6px; font-size: 18px; line-height: 22px; } .tag i:is(.line-word, .line-did) { font-size: 16px; } .letter { display: grid; font-size: 24px; }
-  .stake { font-size: 18px; line-height: 24px; padding: 0 8px; } .pot, .btn.pot { font-size: 32px; line-height: 38px; } .pot small { font-size: 16px; } .btn.handname { font-size: 18px; line-height: 24px; }
+  .stake { font-size: 18px; line-height: 24px; padding: 0 8px; } .pot, .btn.pot { font-size: 32px; line-height: 38px; } .tallpot .pot { line-height: 36px; } .pot small { font-size: 16px; } .btn.handname { font-size: 18px; line-height: 24px; }
   .dock:not(.sitting) { max-width: 1040px; grid-template: "head head" var(--head) "row moves" 48px "exact moves" 48px / minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 16px; }
   .head { grid-area: head; } .head strong, .bank b { font-size: 22px; } .row1 { grid-area: row; height: auto; } .exact { grid-area: exact; } .moves { grid-area: moves; height: auto; }
   .btn.big { font-size: 24px; } .moves .btn:has(b) span { font-size: 19px; } .moves .btn b { font-size: 30px; }
