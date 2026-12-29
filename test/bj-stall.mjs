@@ -34,6 +34,8 @@ const wait = (page, ms) => page.waitForTimeout(ms), all = [];
 for (const size of [[1280, 800], [375, 812]]) for (const [name, d, total] of [["three", ["8H1", "7C1", "4D1"], 19], ["ace", ["7H1", "9C1", "AD1"], 17], ["five", ["2H1", "3C1", "4D1", "5S1", "6S1"], 20]]) {
   all.push(() => run(name, size, async (send) => { for (const r of HAND(d)) send(r); }, total));
 }
+// The same, dripping in: every gap is a little longer than what counts as "at once".
+for (const gap of [40, 120, 240]) all.push(() => run("drip" + gap, [1280, 800], async (send, page) => { for (const r of HAND(["8H1", "7C1", "4D1"])) { send(r); await wait(page, gap); } }, 19));
 all.push(() => run("hasty", [1280, 800], async (send, page) => { const [a, , c, d, e] = HAND(["KH1", "4C1", "JD1"]); send(a); await wait(page, 3500); send(c); await wait(page, 500); send(d); await wait(page, 2500); send(e); }, "24"));
 await Promise.all([0, 1].map(async () => { while (all.length) await all.shift()().catch((e) => fault(e.message.split("\n")[0])); }));
 await k.done();

@@ -853,7 +853,14 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     if (phase !== "pay") for (const key of [...stacks.keys()]) if (!live.has(key)) clearStack(key, bankDoor(1), 0, { fade: -1 });
     setBank(view, phase === "pay" && was !== "pay" && !first);
     if (phase === "pay" && was !== "pay") {
-      soon(first ? 0 : 250, () => { results = true; onChange(); });
+      // Nobody reads a result before the cards it is about lie open, however late they came.
+      let waits = 0;
+      const tell = () => {
+        if (phase !== "pay" || view.round !== last.view.round) return;
+        if (!instant && waits++ < 20 && [...cards.values()].some((c) => c.due)) return void soon(100, tell);
+        results = true; onChange();
+      };
+      soon(first ? 0 : 250, tell);
       if (!first) soon(CLEAR_AT, () => { if (phase === "pay") { sweep([...cards], 0); } });
     }
 
