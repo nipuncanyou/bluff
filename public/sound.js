@@ -127,6 +127,17 @@ const TABLE = {
   // Cards gathered up across the cloth.
   cardSweep: () => { hiss(0, 0.26, 0.06, [2000, 1000], { q: 0.8, up: 0.07 }); hiss(0.05, 0.16, 0.025, 2700, { q: 1, up: 0.04 }); },
 };
+// ---- the dice table: bone in a leather cup ----
+const bone = (at = 0, vol = 1) => { const f = 1700 + Math.random() * 1100; hiss(at, 0.012, 0.1 * vol, f * 1.5, { q: 1.6 }); knock(f, at, 0.018, 0.05 * vol); knock(f * 0.36, at, 0.035, 0.05 * vol); };
+Object.assign(TABLE, {
+  diceShake: (secs = 0.95) => { for (let t = 0; t < secs; t += 0.045 + Math.random() * 0.03) { bone(t, 0.5 + Math.random() * 0.4); } hiss(0, secs, 0.02, [500, 800], { q: 0.6, up: 0.1, hold: secs * 0.6 }); },
+  cupSlam: () => { hiss(0, 0.13, 0.5, 700, { q: 0.4, type: "lowpass" }); knock(118, 0, 0.2, 0.62); knock(64, 0, 0.28, 0.5); for (let i = 0; i < 4; i++) bone(0.03 + i * 0.035 + Math.random() * 0.02, 0.5 - i * 0.1); },
+  cupKnock: () => { hiss(0, 0.05, 0.16, 800, { q: 0.5, type: "lowpass" }); knock(170, 0, 0.08, 0.22); },
+  cupLift: () => hiss(0, 0.5, 0.05, [500, 1500], { q: 0.6, up: 0.16 }),
+  diceRoll: () => { for (let i = 0; i < 9; i++) bone(i * 0.07 + Math.random() * 0.04, 0.75 - i * 0.06); },
+  // One more die that counts: a little higher each time, up to the bid.
+  dieCount: (k = 0) => { bone(0, 0.8); tone(330 * 2 ** (Math.min(12, k) / 12), 0.01, 0.16, "sine", 0.1); },
+});
 const FELT = { card: "cardDown", deal: "cardSlide", flip: "cardTurn", swish: "cardSweep", chip: "clay" };
 
 const SOUNDS = {
