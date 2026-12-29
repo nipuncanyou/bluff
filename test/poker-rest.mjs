@@ -132,7 +132,7 @@ function lab() {
     /** A new view is given. The table may only skip what is under way when it has a reason to. */
     give(v, you, may) {
       const s = window.scene, p = s.pieces(), all = [...p.cards, ...p.chips, ...p.discs].filter((c) => c.legs), board = p.cards.filter((c) => /^b:/.test(c.key ?? "")), cuts = s.cuts();
-      const why = asked || all.some((c) => c.ends - now > 3100) || board.some((c) => c.legs && c.ends - now > 1300);
+      const why = asked || all.some((c) => c.ends - now > 3100) || board.some((c) => c.legs && c.ends - now > 2100);
       s.sync(v, you); window.view = v;
       if (s.cuts() > cuts) { leap = true; cut++; if (!why) say("skips to the end without a reason"); if (asked) crowded++; else reasons.push(all.sort((a, b) => b.ends - a.ends).slice(0, 3).map((c) => `${c.key ?? c.pile ?? c.what} ${Math.round(c.ends - now)}`).join(", ") + (board.length ? "; board " + Math.round(Math.max(...board.map((c) => (c.legs ? c.ends - now : 0)))) : "")); }
       asked = true;
@@ -302,9 +302,9 @@ async function layout(k) {
     await page.route("**/film", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><canvas></canvas>" })); await page.addInitScript(lab); await page.goto(k.base + "/film");
     await page.evaluate(async (s) => { window.STATIC = 1; window.scene = await window.build(document.querySelector("canvas"), s); }, [w, h, top, bottom]);
     const found = new Map(); let serial = 1;
-    for (let n = 2; n <= 8; n++) for (const kind of ["bets", "river", "show", "side", "allin", "four", "folded", "some"]) for (let b = 0; b < n; b++) {
-      const cards = [...DECK].reverse(), board = kind === "bets" || kind === "folded" ? [] : ["2S", "3S", "4S", "5S", "6S"], up = kind === "show" || kind === "side" || kind === "allin" || kind === "four";
-      const view = { hand: serial += 3, phase: "bet", step: null, street: "river", board, button: "p" + b, buttonSpot: b, turn: null, results: null, pots: kind === "bets" || kind === "folded" ? [] : kind === "side" ? [{ amount: 1355 }, { amount: 1465 }] : kind === "four" ? [1355, 965, 845, 1290].map((amount) => ({ amount })) : kind === "allin" ? [{ amount: 1355 }, { amount: 965 }, { amount: 845 }] : [{ amount: 3985 }],
+    for (let n = 2; n <= 8; n++) for (const kind of ["bets", "river", "show", "side", "allin", "three", "four", "folded", "some"]) for (let b = 0; b < n; b++) {
+      const cards = [...DECK].reverse(), board = kind === "bets" || kind === "folded" ? [] : ["2S", "3S", "4S", "5S", "6S"], up = kind === "show" || kind === "side" || kind === "allin" || kind === "three" || kind === "four";
+      const view = { hand: serial += 3, phase: "bet", step: null, street: "river", board, button: "p" + b, buttonSpot: b, turn: null, results: null, pots: kind === "bets" || kind === "folded" ? [] : kind === "side" ? [{ amount: 1355 }, { amount: 1465 }] : kind === "four" ? [1355, 965, 845, 1290].map((amount) => ({ amount })) : kind === "allin" || kind === "three" ? [{ amount: 1355 }, { amount: 965 }, { amount: 845 }] : [{ amount: 3985 }],
         players: Array.from({ length: n }, (_, i) => { const out = (kind === "folded" && i && i < n - 1) || (kind === "some" && i % 3 === 1), all = kind === "allin" && i % 2 === 0; return { id: "p" + i, spot: i, chips: all ? 0 : [1235, 8885, 4440, 3888][(i + b) % 4], bet: up ? 0 : [1385, 60, 3888][i % 3], total: 2000, state: out ? "folded" : all ? "allin" : "in", shown: up, cards: out ? null : up || !i ? [cards.pop(), cards.pop()] : [null, null] }; }) };
       const bad = await page.evaluate((v) => { window.lab.leap(); window.scene.sync(v, "p0"); return window.lab.run(17); }, view);
       for (const f of bad) { const key = `${n} ${kind}: ` + f.replace(/=\w+/g, "").replace(/ at -?[\d.]+,-?[\d.]+.*/, "").replace(/chip \d+/, "chip"); if (!found.has(key)) found.set(key, f); }

@@ -93,13 +93,13 @@ function plan(w, room) {
   if (ratio < 1.45) {
     const q = ratio >= 0.88, tall = q ? 5.3 : 6.95, u = high / (tall * 0.962), A = step(Math.min(q ? 3.9 : 2.7, Math.max(q ? 2.45 : 2.05, w / u / 2 - 0.2)), 0.05), X = A - 0.44;
     const z = q ? { top: -2.33, up: -1.88, board: -0.72, mid: 0.5, low: 1.95, me: 2.02, pot: 0.26, bet: 1.06, deck: -1.54 } : { top: -3.18, up: -2.26, board: -0.82, mid: 0.46, low: 1.82, me: 2.78, pot: 0.2, bet: 1.5, deck: -1.73 };
-    const big = q ? 0.84 : 0.9, s = 0.6, side = all7((d, edge) => [
-      seatAt(edge, d * X, z.low, s, big, "under", [q ? 0.76 : 0.86, 0.04], q ? [1.14, -0.71] : [1.2, -0.52], [q ? 0.78 : 0.86, -0.5], 0.42),
+    const big = q ? 0.8 : 0.9, s = 0.6, side = all7((d, edge) => [
+      seatAt(edge, d * X, z.low, s, big, "under", [q ? 0.7 : 0.86, 0.04], q ? [1.14, -0.71] : [1.2, -0.52], [q ? 0.78 : 0.86, -0.5], 0.42),
       seatAt(edge, d * X, z.mid, s, big, "under", [q ? 0.76 : 0.86, 0.04], [1.2, 0.46], q ? [0.78, 0.45] : [0.82, 0.67], 0.42),
       seatAt(edge, d * X, z.up, s, big, "over", [q ? 0.76 : 0.86, -0.02], [q ? 1.17 : 0.86, 0.41], q ? [0.76, 0.42] : [0.1, 0.74], 0.42),
     ]);
     side[3] = seatAt("top", 0, z.top, s, q ? 0.8 : big, "over", [0.74, 0.02], q ? [0.76, 0.44] : [0, 0.6], [-0.66, 0.1], 0.42);
-    const b = q ? 1.16 : Math.min(1.14, A * 0.475), mine = q ? 1.3 : 1.42, myX = q ? -0.235 : -0.32;
+    const b = q ? 1.16 : Math.min(1.14, A * 0.475), mine = q ? 1.24 : 1.42, myX = q ? -0.19 : -0.32;
     return {
       kind: q ? "squat" : "tall", key: (q ? "q" : "t") + A, A, B: q ? 2.74 : 3.56, n: q ? 6.5 : 4.8, tilt: 0.28, fit: { x: A + 0.2, z0: z.top - 0.3, z1: z.me + mine * H / 2 + 0.02 }, side,
       me: { edge: "bottom", tag: "under", dir: 1, tip: 0.12, fan: q ? 0.52 : 0.66, cards: { x: myX, z: z.me, s: mine }, shown: { x: myX, z: z.me, s: mine }, stack: q ? { x: 0.72, z: z.me + 0.3 } : { x: 1.06, z: z.me + 0.22 }, bet: { x: 0, z: z.bet }, button: q ? { x: -0.445, z: 1.2 } : { x: -1.52, z: z.me + 0.3 } },
@@ -267,7 +267,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
         if (g.pack) setCard(o, x - Math.sin(flip) * g.pack * LAYER, y + (Math.cos(flip) - mix(-1, 1, u)) * g.pack * LAYER, z, r, flip, mix(g.tip, to.tip, u), s, 0, arc * g.curl);
         else setCard(o, x, y, z, r, flip, mix(g.tip, to.tip, u), s, mix(g.dim, to.dim, u), arc * g.curl);
       } else {
-        const y = g.rail ? g.lvl + overRail(x, z, over(g, x, z)) : fall(g, now, o.v ? o.y : 0, mix(g.y, to.y, u) + Math.max(over(g, x, z), arc * g.lift));
+        const y = g.rail ? g.lvl + overRail(x, z, over(g, x, z)) : fall(g, now, o.v ? o.y : o.m.position.y, mix(g.y, to.y, u) + Math.max(over(g, x, z), arc * g.lift));
         if (o.v) setChip(o, x, y, z, r, s);
         else { o.x = x; o.z = z; o.r = r; o.m.position.set(x, y, z); o.m.rotation.y = r; o.m.scale.setScalar(s); }
       }
@@ -723,7 +723,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   const potSpots = (n) => { // the main pot, and side pots beside it
     const p = L.pot, w = p.wide;
     if (n <= 1) return [{ x: p.x, z: p.z, s: p.s }];
-    const slim = L.kind === "tall", s = p.s * (n === 2 ? (slim ? 0.74 : 0.84) : n === 3 ? 0.72 : 0.52), gap = (n === 2 ? w * (slim ? 1.34 : 1.5) : n === 3 ? w * 1.36 : Math.min(w, w * (slim ? 3.75 : 4.2) / n));
+    const slim = L.kind === "tall", s = p.s * (n === 2 ? (slim ? 0.74 : 0.84) : n === 3 ? (slim ? 0.6 : 0.72) : slim ? 0.48 : 0.52), gap = (n === 2 ? w * (slim ? 1.34 : 1.5) : n === 3 ? w * (slim ? 1.1 : 1.36) : Math.min(w, w * (slim ? 3.45 : 4.2) / n));
     return Array.from({ length: n }, (_, i) => ({ x: p.x + (i - (n - 1) / 2) * gap, z: p.z, s, tight: true }));
   };
   const buttonAt = (view) => view.players.find((p) => p.id === view.button)?.spot ?? view.buttonSpot ?? -1;
@@ -785,7 +785,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     let far = 0, board = 0;
     for (const o of moving) far = Math.max(far, endOf(o) - now);
     for (const [k, c] of cards) if (k[0] === "b") board = Math.max(board, endOf(c) - now);
-    return (far > CATCH && moveOf(prev) !== moveOf(view)) || (board > 1400 && (view.hand !== prev.hand || view.board.length > prev.board.length));
+    return (far > CATCH && moveOf(prev) !== moveOf(view)) || (board > 2200 && (view.hand !== prev.hand || view.board.length > prev.board.length));
   }
 
   function sync(view, you) {
@@ -870,19 +870,19 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       if (all) heaviest = put;
       betBy = pushed;
     }
-    for (const [st] of want) if (st.kind === "bet") for (const c of st.list) pushed = Math.max(pushed, Math.min(now + 1500, endOf(c)));
+    for (const [st] of want) if (st.kind === "bet") for (const c of st.list) pushed = Math.max(pushed, betBy = Math.max(betBy, Math.min(now + LAG, endOf(c))));
+    // Hands on their way to the muck, now or already, get there first.
+    let muck = 0;
+    for (const [k, c] of cards) if (k[0] === "m") muck = Math.max(muck, endOf(c));
+    if (!fresh) for (const p of prev.players) if (p.cards && p.state !== "folded" && (view.players.find((q) => q.id === p.id)?.state ?? "folded") === "folded") muck = Math.max(cleared(p.id), betBy, muck - TIMES.fold.slide + 240) + (p.id === last.you ? TIMES.fold.turn : 0) + TIMES.fold.slide;
+    pushed = Math.max(pushed, muck - 60);
     // 2. The part of a bet nobody matched comes back: whatever lies in front of a player beyond what they have in the pot.
     if (!fresh) for (const p of view.players) {
       const a = stacks.get("bet:" + p.id), b = stacks.get("stack:" + p.id), old = before.get(p.id);
       const extra = a && old ? sum(a.list) - (p.total - (old.total - old.bet)) : 0;
       if (extra > 0 && p.total) carry(take(a, extra), b, { at: pushed + 120, ms: TIMES.bet.returned, ease: soft, ...way(seats.get(p.id) === L.me) });
     }
-    // Hands on their way to the muck, now or already, get there first.
-    let muck = 0;
-    for (const [k, c] of cards) if (k[0] === "m") muck = Math.max(muck, endOf(c));
-    if (!fresh) for (const p of prev.players) if (p.cards && p.state !== "folded" && (view.players.find((q) => q.id === p.id)?.state ?? "folded") === "folded") muck = Math.max(cleared(p.id), betBy, muck - TIMES.fold.slide + 240) + (p.id === last.you ? TIMES.fold.turn : 0) + TIMES.fold.slide;
-    pushed = Math.max(pushed, muck - 60);
-    if (payday) payOut(view, pushed, Math.min(open, now + LAG));
+    if (payday) payOut(view, pushed, Math.max(pushed, Math.min(open, now + LAG)));
     // 3. Whatever a pile has too much of goes to the piles that are short: bets into the pot, pots to the winners.
     let settled = now;
     const over = [], short = [];
@@ -893,7 +893,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       const [st] = to, own = st.key.slice(st.key.indexOf(":"));
       for (const from of [...over].sort((a, b) => (b[0].key.endsWith(own) && b[0].kind !== "pot") - (a[0].key.endsWith(own) && a[0].kind !== "pot"))) {
         const n = Math.min(from[1], to[1]);
-        if (n <= 0) continue;
+        if (n <= 0 || (from[0].kind === "stack" && !from[0].key.endsWith(own))) continue; // nobody takes chips from another stack
         from[1] -= n; to[1] -= n;
         const k = from[0].kind, chips = take(from[0], n);
         const how = st.kind === "pot" ? { at: pushed + 60, ms: TIMES.bet.raked, ease: soft } : k === "pot" ? { at: now + 700, ms: TIMES.win.push, ease: shove } : { at: k === "bet" ? pushed + 80 : now, ms: 600, ease: soft };
@@ -940,15 +940,16 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   const spread = (n) => { const at = potSpots(n); for (let i = 0; i < n; i++) { const st = stacks.get("pot:" + i); if (st) pile(st.key, "pot", at[i], at[i].s); } };
   /** Where chips for this spot come over the rail, or leave: the nearest way that crosses no cards and no other chips. */
   function outside(at) {
-    let best = null, least = 1e9;
+    let best = null, least = 1e9, dir = 0;
+    for (const q of seats.values()) if (q.stack === at) dir = q.dir;
     for (let k = 0; k < 48; k++) {
       const a = k / 48 * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
       let far = 0.2;
       while (((Math.abs((at.x + dx * far) / L.A) ** L.n + Math.abs((at.z + dz * far) / L.B) ** L.n) ** (1 / L.n)) < 1) far += 0.1;
       let cost = far * 0.5;
       for (let d = 0.3; d < far + 0.5; d += 0.12) {
-        const x = at.x + dx * d, z = at.z + dz * d;
-        for (const c of cards.values()) { const q = c.rest; if (apart(x - q.x, z - q.z, box2(q.r, q.s, W, H) + 0.3, box2(q.r, q.s, H, W) + 0.3) === 0) cost += 1; }
+        const x = at.x + dx * d + dir * 0.18, z = at.z + dz * d - 0.1; // the middle of the columns
+        for (const c of cards.values()) { const q = c.rest; if (apart(x - q.x, z - q.z, box2(q.r, q.s, W, H) + 0.42, box2(q.r, q.s, H, W) + 0.3) === 0) cost += 1; }
         for (const st of stacks.values()) if (st.at !== at && st.list.length && Math.hypot(x - st.at.x, z - st.at.z) < 0.7) cost += 0.6;
         for (const o of discs) if (o.m.visible && Math.hypot(x - o.x, z - o.z) < 0.45) cost += 0.3;
       }
