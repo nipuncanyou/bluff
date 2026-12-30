@@ -53,3 +53,4 @@ Checked by `node --test test/blackjack.test.js test/blackjack-extras.test.js`.
 
 - **Who pays.** Side bets are always between the player and the house, also when a player deals. Insurance is paid by whoever holds the bank and is always covered before it is offered.
 - **Insurance.** Offered to everybody at once when the dealer shows an ace, half the bet on every hand, pays 2 to 1. No answer counts as no. Over time it costs the player, as in any casino, so bots never take it. Nothing sent to the page before everybody has answered says what the hidden card is.
+- **Best move.** The page marks the move that wins the most on average (`public/blackjack/best.js`, checked by `test/blackjack-best.test.js`). It uses only the open cards, counts every rank as equally likely, and matches the published chart for many decks. Everybody gets it, and anybody can hide it from the menu. It does not promise a win: the house still keeps about half a percent.

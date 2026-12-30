@@ -4,12 +4,13 @@ import { load, save } from "../store.js";
 import * as sound from "../sound.js";
 import { shrink } from "../photo.js";
 import * as Scene from "./scene.js";
+import { bestMove } from "./best.js";
 const { CHIPS, createScene } = Scene;
 
 const canvas = document.getElementById("table"), app = document.getElementById("app"), live = document.getElementById("live");
 const roomId = /^\/b\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
 const WORDS = ["Liar", "Trust me", "No way", "Too easy", "Hurry up", "Ouch"];
-const S = { room: null, you: null, conn: "", gone: null, draft: [], side: { pair: 0, three: 0 }, count: 1, aim: "bet", menu: false, panel: null, words: false, note: "", says: new Map(), confirm: null, skew: 0, busy: false, copied: false, table3d: true, name: load("name") || "", photo: load("photo") || "", creating: false, buy: 0, tune: null, checks: {} };
+const S = { room: null, you: null, conn: "", gone: null, draft: [], side: { pair: 0, three: 0 }, count: 1, aim: "bet", tips: load("bj-tips") !== "off", menu: false, panel: null, words: false, note: "", says: new Map(), confirm: null, skew: 0, busy: false, copied: false, table3d: true, name: load("name") || "", photo: load("photo") || "", creating: false, buy: 0, tune: null, checks: {} };
 let net = null, scene = null, noteTimer = 0, worn = false, shoutFor = "", heard = "";
 
 const money = (n) => n.toLocaleString("en-US");
@@ -80,14 +81,19 @@ function chip(v) {
   S.draft.push(v);
   show();
 }
-/** One hand, two, three, and round to one again. */
-function moreHands() {
-  const p = me(), next = S.count + 1, top = rules().hands;
-  if (next <= top && next > (can().hands ?? 1)) say(`This shoe has cards for ${can().hands} of your hands right now.`);
-  else if (next <= top && (draftSum() > most(p, next) || draftCost(next) > p.chips)) say(`Your chips do not cover that bet on ${next} hands.`);
-  else S.count = next <= top ? next : 1;
-  if (next > top || S.count !== next) S.count = 1;
+/** How many hands to play this round. */
+function setHands(n) {
+  const p = me();
+  if (n > (can().hands ?? 1)) return say(`This shoe has cards for ${can().hands} of your hands right now.`);
+  if (draftSum() > most(p, n) || draftCost(n) > p.chips) return say(`Your chips do not cover that bet on ${n} hands.`);
+  S.count = n;
   show();
+}
+/** The row for the side bets, opened and closed. */
+function sideRow(on) {
+  if (on && !draftSum()) return say("Put chips on your hand first.");
+  S.aim = on ? "pair" : "bet";
+  render();
 }
 const clearBet = () => { noDraft(); if (me()?.bet) send({ t: "bet", amount: 0 }); show(); };
 function bet(plan) { if (plan?.amount) send({ t: "bet", ...plan }); }
@@ -287,7 +293,23 @@ function result() {
     }
     live.textContent = `${big}. ${net > 0 ? "Up" : net < 0 ? "Down" : "Even"} ${net ? Math.abs(net) : ""}`;
   }
-  return h("div", { key: "shout" + key, class: "shout" + (net > 0 ? " good" : net < 0 ? " bad" : "") }, h("strong", null, big), net ? h("span", null, (net > 0 ? "+" : "\u2212") + money(Math.abs(net))) : null);
+  return h("div", { key: "shout" + key, class: "shout" + (net > 0 ? " good" : net < 0 ? " bad" : "") }, h("strong", null, big), net ? h("span", null, (net > 0 ? "+" : "\u2212") + money(Math.abs(net))) : null, why() ? h("small", null, why()) : null);
+}
+
+/** Why the round ended as it did, in a few words. */
+function why() {
+  const g = game(), p = me();
+  if (!p?.hands.length || dealing()) return "";
+  if (p.hands.length > 1) {
+    const n = (...list) => p.hands.filter((x) => list.includes(x.result)).length, won = n("win", "blackjack"), lost = n("lose", "bust"), even = n("push");
+    return [won && `${won} won`, lost && `${lost} lost`, even && `${even} even`].filter(Boolean).join(", ");
+  }
+  const x = p.hands[0], mine = score(x.cards).total, d = score(g.dealer.filter(Boolean)), natural = d.total === 21 && g.dealer.length === 2;
+  if (x.result === "blackjack") return "Pays 3 to 2";
+  if (x.result === "bust") return `${mine} is over 21`;
+  if (x.result === "push") return natural ? "You both have a blackjack" : `You both have ${mine}`;
+  if (x.result === "lose") return natural ? "The dealer has a blackjack" : `Dealer ${d.total}, you ${mine}`;
+  return d.total > 21 ? `The dealer went over with ${d.total}` : `You ${mine}, dealer ${d.total}`;
 }
 
 function sitForm() {
@@ -343,11 +365,14 @@ function dock() {
     const sum = draftSum(), top = most(p), one = most(p, 1), same = again(p), tight = g.coverLeft != null && top === tens(g.coverLeft / S.count), side = S.aim !== "bet", each = S.count > 1 ? " a hand" : "";
     if (one < r.minBet) return [head("No room to bet", 15000), body(h("p", { class: "line", key: "l" }, dealerId() ? `${dealerName()}'s bank cannot cover another bet this hand. You are in next hand.` : "This shoe is nearly done. You are in from the next hand."))];
     const total = (b) => (b.amount + b.pair + b.three) * b.hands;
-    const spotBtn = (key, label, value, on, run, name) => h("button", { key, type: "button", class: "spot" + (on ? " on" : ""), "aria-pressed": key === "hands" ? null : String(on), "aria-label": name, onclick: run }, h("small", null, label), h("b", null, value));
-    const aim = (k, label, n) => spotBtn(k, label, n ? money(n) : k === "bet" ? "0" : "Add", S.aim === k, () => { S.aim = k; render(); }, `Put chips on ${k === "bet" ? "your hand" : label}, now ${n}`);
-    const spots = r.hands > 1 || r.sideBets ? h("div", { key: "spots", class: "spots" }, r.hands > 1 ? spotBtn("hands", "Hands", S.count < Math.min(r.hands, can().hands ?? r.hands) ? `${S.count} +` : String(S.count), false, moreHands, `Hands: ${S.count}. Tap for more`) : null, aim("bet", S.count > 1 ? "Each hand" : "Bet", sum), r.sideBets ? aim("pair", SIDES.pair, S.side.pair) : null, r.sideBets ? aim("three", SIDES.three, S.side.three) : null) : null;
+    const cell = (key, label, value, on, run, name) => h("button", { key, type: "button", class: "spot" + (on ? " on" : ""), "aria-pressed": String(!!on), "aria-label": name, onclick: run }, h("small", null, label), h("b", null, value));
+    const aim = (k) => cell(k, `${SIDES[k]}, ${Math.max(...(g.pays?.[k] ?? [0]))} to 1`, S.side[k] ? money(S.side[k]) : "Add", S.aim === k, () => { S.aim = k; render(); }, `Put chips on ${SIDES[k]}, now ${S.side[k]}`);
+    // One thing at a time: how many hands, or the side bets. Side bets stay out of the way until somebody wants them.
+    const spots = side ? h("div", { key: "sides", class: "spots" }, aim("pair"), aim("three"), cell("done", "Side bets", "Done", false, () => sideRow(false), "Close the side bets"))
+      : r.hands > 1 || r.sideBets ? h("div", { key: "spots", class: "spots" }, r.hands > 1 ? Array.from({ length: r.hands }, (_, i) => cell("h" + (i + 1), i ? "Hands" : "Hand", String(i + 1), S.count === i + 1, () => setHands(i + 1), `Play ${i + 1} ${i ? "hands" : "hand"}`)) : null,
+        r.sideBets ? cell("open", "Side bets", S.side.pair + S.side.three ? money(S.side.pair + S.side.three) : "Add", false, () => sideRow(true), "Side bets") : null) : null;
     const limit = (v) => (side ? S.side[S.aim] + v > sum || draftCost() + v * S.count > p.chips : sum + v > top || draftCost() + v * S.count > p.chips);
-    return [spots, head(side ? `Pays up to ${Math.max(...(g.pays?.[S.aim] ?? [0]))} to 1` : tight ? `Bet up to ${money(top)}${each}` : "Place your bet", 15000), body(
+    return [spots, head(side ? (S.aim === "pair" ? "Two cards match" : "With dealer's card") : tight ? `Bet up to ${money(top)}${each}` : "Place your bet", 15000), body(
       h("div", { class: "chips", key: "chips" }, chipRow(p).map((c) => h("button", { key: c[0], type: "button", class: "chipbtn", disabled: limit(c[0]), "aria-label": `Add ${c[0]}`, onclick: () => chip(c[0]) }, chipArt(c), h("b", { style: { color: c[2] } }, face(c[0]))))),
       moves("last", sum ? btn("Clear", clearBet, "line big", { key: "clear" }) : null,
         sum >= r.minBet ? btn(`Bet ${money(draftCost())}`, () => bet({ amount: sum, hands: S.count, ...S.side }), "solid big wide", { key: "bet" })
@@ -364,15 +389,17 @@ function dock() {
   if (g.phase === "insure" && p.hands.length) {
     const n = can().insure, half = p.hands.reduce((m, x) => m + x.bet / 2, 0), bj = p.hands.every((x) => score(x.cards).total === 21);
     if (n) return [head("Insurance?", 12000, true), body(
-      moves("first", btn(`Insure for ${money(n)}`, () => insure(true), "solid big", { disabled: S.busy, "data-key": "I" }), btn("No thanks", () => insure(false), "line big", { disabled: S.busy, "data-key": "N" })),
-      h("p", { class: "hint", key: "hint" }, bj ? "You have a blackjack. With insurance you win your bet either way." : "The dealer shows an ace. Insurance pays 2 to 1 if it is a blackjack."))];
+      moves("first", btn(`Insure for ${money(n)}`, () => insure(true), S.tips ? "line big" : "solid big", { disabled: S.busy, "data-key": "I" }), btn(["No thanks", S.tips ? h("small", { key: "tip", class: "tip" }, "Best move") : null], () => insure(false), S.tips ? "solid big" : "line big", { disabled: S.busy, "data-key": "N" })),
+      h("p", { class: "hint", key: "hint" }, bj ? "You have a blackjack. With insurance you win your bet either way." : S.tips ? "The dealer shows an ace. Insurance pays 2 to 1 if it is a blackjack." : "The dealer shows an ace. Insurance pays 2 to 1 if it is a blackjack."))];
     return [head("Insurance?", 12000), body(moves("last", idle(p.said ? `Insured for ${money(half)}` : p.said === false ? "No insurance" : "Not enough chips to insure")))];
   }
   if (can().hit) {
+    const cards = p.hands[g.turn.h].cards, tip = S.tips && !S.busy && seen(cards).length === cards.length && g.dealer[0] ? bestMove(cards, g.dealer[0], can()) : null;
     const key = (k) => ({ disabled: S.busy, "data-key": k });
+    const act = (m, label, cls, props) => btn([label, tip === m ? h("small", { key: "tip", class: "tip" }, "Best move") : null], () => move(m), cls, { key: m, ...props });
     return [head(p.hands.length > 1 ? `Hand ${g.turn.h + 1} of ${p.hands.length}` : "Your turn", turnMs, true), body(
-      moves("first", btn("Hit", () => move("hit"), "solid big", key("H")), btn("Stand", () => move("stand"), "hot big", key("S"))),
-      moves("last", btn("Double", () => move("double"), "line big", { ...key("D"), disabled: S.busy || !can().double }), btn("Split", () => move("split"), "line big", { ...key("P"), disabled: S.busy || !can().split })))];
+      moves("first", act("hit", "Hit", "solid big", key("H")), act("stand", "Stand", "hot big", key("S"))),
+      moves("last", act("double", "Double", "line big", { ...key("D"), disabled: S.busy || !can().double }), act("split", "Split", "line big", { ...key("P"), disabled: S.busy || !can().split })))];
   }
   if (done) return [head("Paying out", 1e9), body(done)];
   const d = dealerId() ? dealerName() : "Dealer";
@@ -398,6 +425,7 @@ function menu() {
     host && S.room.seats.length < 6 ? btn("Add a bot", () => send({ t: "addBot" }), "line") : null,
     p ? btn(s.photo ? "Change your photo" : "Add your photo", pickPhoto, "line") : null,
     s?.photo ? btn("Take your photo off", () => { S.photo = ""; save("photo", ""); send({ t: "photo", data: null }); }, "line") : null,
+    p ? btn(S.tips ? "Best move is shown" : "Best move is hidden", () => { S.tips = !S.tips; save("bj-tips", S.tips ? "on" : "off"); render(); }, "line") : null,
     btn(sound.muted ? "Sound is off" : "Sound is on", () => { sound.setMuted(!sound.muted); render(); }, "line"),
     p ? sure("stand", "Leave seat", () => { send({ t: "stand" }); S.menu = false; }, "line") : null,
     h("p", null, `Get closer to 21 than the dealer without going over. Blackjack pays 3 to 2. The dealer stands on 17. When the dealer shows an ace you can insure half your bet. If your time runs out, you stand.${n ? ` ${n} decks in the shoe.` : ""} These are play chips, not money.`));

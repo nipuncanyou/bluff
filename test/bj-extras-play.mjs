@@ -5,13 +5,13 @@ import { setup, watch } from "./ui-kit.mjs";
 import * as E from "../src/blackjack.js";
 import { freshCards } from "../src/fair.js";
 const k = await setup(), bad = [], what = process.argv[2] ?? "stacked";
-const look = (p) => p.evaluate(() => ({ head: document.querySelector(".head strong")?.textContent ?? "", btns: [...document.querySelectorAll(".moves .btn:not(:disabled)")].map((e) => e.textContent), shout: document.querySelector(".shout")?.textContent ?? "", bank: document.querySelector(".bank")?.textContent ?? "", now: document.querySelector(".pill.now")?.textContent ?? "", spots: [...document.querySelectorAll(".spot")].map((e) => e.textContent) }));
+const look = (p) => p.evaluate(() => ({ head: document.querySelector(".head strong")?.textContent ?? "", btns: [...document.querySelectorAll(".moves .btn:not(:disabled)")].map((e) => e.firstChild.textContent), shout: document.querySelector(".shout")?.textContent ?? "", sum: document.querySelector(".shout span")?.textContent ?? "", bank: document.querySelector(".bank")?.textContent ?? "", now: document.querySelector(".pill.now")?.textContent ?? "", spots: [...document.querySelectorAll(".spot")].map((e) => e.textContent) }));
 const num = (s) => Number((s.match(/([\d,]+)\s*chips/)?.[1] ?? "NaN").replace(/,/g, ""));
 const press = (p, t) => p.locator(".moves .btn", { hasText: t }).first().click({ timeout: 2500 });
-/** Three taps for the hands, chips on the hand, chips on both side bets. */
+/** One tap for the hands, chips on the hand, chips on both side bets. */
 async function bet(p, hands, side = true) {
-  for (let i = 0; i < 3 && !(await look(p)).spots[0]?.startsWith(`Hands${hands}`); i++) { await p.locator(".spot", { hasText: "Hands" }).click(); await p.waitForTimeout(80); }
-  await p.locator(".spot").nth(1).click(); await p.locator(".chipbtn").nth(1).click();
+  await p.locator(".spot").nth(hands - 1).click(); await p.waitForTimeout(80); await p.locator(".chipbtn").nth(1).click();
+  if (side) await p.locator(".spot", { hasText: "Side bets" }).click();
   if (side) for (const n of ["Pairs", "21+3"]) { await p.locator(".spot", { hasText: n }).click(); await p.locator(".chipbtn").nth(0).click(); }
   await p.waitForTimeout(150); await press(p, /^Bet /);
 }
@@ -56,7 +56,7 @@ if (what === "stacked") {
   const did = (p, w) => { p.did[w] = (p.did[w] ?? 0) + 1; };
   async function act(p) {
     const s = await look(p), money = num(s.bank);
-    const m = s.head !== "Side bets" && s.shout.match(/([+−])([\d,]+)$/); if (s.shout && s.head !== "Side bets") p.net = m ? (m[1] === "+" ? 1 : -1) * Number(m[2].replace(/,/g, "")) : 0;
+    const m = s.head !== "Side bets" && s.sum.match(/([+−])([\d,]+)$/); if (s.shout && s.head !== "Side bets") p.net = m ? (m[1] === "+" ? 1 : -1) * Number(m[2].replace(/,/g, "")) : 0;
     if (s.head === "Side bets" && s.shout) p.one.add(s.shout);
     const open = s.spots.length && !s.btns.some((x) => x.startsWith("Bet "));
     if (open) {

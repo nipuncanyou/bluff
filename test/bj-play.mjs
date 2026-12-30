@@ -15,7 +15,7 @@ await a.click("text=Menu"); await a.click("text=Add a bot"); await a.click("text
 await a.screenshot({ path: "test/shots/bj-live-menu.png" }); await a.click("text=Close");
 const total = (s) => parseInt(s.match(/(\d+)( or (\d+))?$/)?.[3] ?? s.match(/\d+/)?.[0] ?? "0");
 async function act(p) {
-  const s = await p.evaluate(() => ({ head: document.querySelector(".head strong")?.textContent, btns: [...document.querySelectorAll(".moves .btn:not(:disabled)")].map((e) => e.textContent), now: document.querySelector(".pill.now")?.textContent ?? "", shout: document.querySelector(".shout")?.textContent, bank: document.querySelector(".bank")?.textContent }));
+  const s = await p.evaluate(() => ({ head: document.querySelector(".head strong")?.textContent, btns: [...document.querySelectorAll(".moves .btn:not(:disabled)")].map((e) => e.firstChild.textContent), now: document.querySelector(".pill.now")?.textContent ?? "", shout: document.querySelector(".shout")?.textContent, bank: document.querySelector(".bank")?.textContent }));
   if (process.env.TRACE && p.seen !== s.head + s.btns) { p.seen = s.head + s.btns; console.log(((Date.now() - t0) / 1000).toFixed(1), p.n, s.head, "|", s.btns.join(",")); }
   const click = (t) => p.locator(".moves .btn", { hasText: t }).first().click({ timeout: 1500 }).then(() => { p.moves[t] = (p.moves[t] ?? 0) + 1; }, () => {});
   if (s.shout) p.rounds.add(s.shout + s.bank);

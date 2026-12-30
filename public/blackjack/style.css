@@ -90,6 +90,7 @@ i, em { font-style: normal; }
 .moves { display: flex; gap: 8px; }
 .moves .btn { flex: 1 1 0; padding: 0 6px; min-height: 0; }
 .moves .wide { flex-grow: 2.4; }
+.moves .tip { display: block; font-size: 13px; line-height: 15px; font-weight: 700; letter-spacing: 0; }
 .moves.side { align-items: end; }
 .moves.side .btn { flex: none; min-height: 44px; padding: 0 12px; font-size: 15px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; background: var(--deep); border: 0; }
 .moves.side .btn.sure { background: var(--red); text-decoration: none; }
@@ -113,6 +114,7 @@ input:focus-visible { outline-color: var(--ink); }
 
 /* Your own result, where the buttons were: nothing on the table is covered. */
 .shout { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; overflow: hidden; background: var(--ink); line-height: 1; font-weight: 900; text-transform: uppercase; letter-spacing: -.03em; white-space: nowrap; transform-origin: 50% 100%; animation: rise .18s ease-out both; }
+.shout small { font-size: 17px; font-weight: 700; text-transform: none; letter-spacing: 0; }
 .shout.good { background: var(--white); color: var(--ink); }
 .shout.bad { background: var(--red); }
 .shout strong { font-size: min(11vw, 54px); font-weight: 900; animation: in-left .3s .05s cubic-bezier(.2, .8, .3, 1) both; }
@@ -181,3 +183,4 @@ input:focus-visible { outline-color: var(--ink); }
 .shout.void strong { font-size: min(8.5vw, 32px); } .shout.void span { font-size: min(6vw, 22px); }
 @media (hover: hover) and (pointer: fine) { .moves .btn[data-key]::after { content: attr(data-key); margin-left: 10px; font-size: 13px; font-weight: 700; opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; } .shout { animation: none; } }
+.moves .btn:has(.tip)::after { display: none; }
