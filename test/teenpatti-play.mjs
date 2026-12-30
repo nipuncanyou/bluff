@@ -13,7 +13,7 @@ const dataDir = mkdtempSync(path.join(tmpdir(), "teenpatti-play-")), server = aw
 const browser = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
 const stop = async (code) => { await browser.close().catch(() => {}); await server.close(); rmSync(dataDir, { recursive: true, force: true }); process.exit(code); };
 for (const s of ["SIGALRM", "SIGTERM", "SIGINT"]) process.once(s, () => stop(142));
-const base = "http://localhost:4921", saw = new Set(), did = {}, seenHands = new Set();
+const base = process.argv.find((x) => x.startsWith("http")) ?? "http://localhost:4921", saw = new Set(), did = {}, seenHands = new Set();
 let shots = 0;
 async function open(size, phone) {
   const ctx = await browser.newContext({ viewport: size, isMobile: phone, hasTouch: phone, deviceScaleFactor: 1 }), page = await ctx.newPage();
@@ -40,7 +40,7 @@ try {
   await a.fill("#name", "Nia"); await a.click(".go"); await a.waitForTimeout(500); await a.click(".dock >> text=Add a bot"); // a tap counts only after the button has been there for a moment
   await b.goto(a.url()); await b.fill("#name", "Dev"); await b.tap(".go");
   await a.waitForFunction(() => window.__scene);
-  await a.click("#menu"); await a.click(".menu >> text=Add a bot"); await a.click(".menu .shut");
+  await a.click("#menu"); await a.waitForTimeout(600); await a.click(".menu >> text=Add a bot"); await a.waitForTimeout(600); await a.click(".menu .shut");
   await a.waitForFunction(() => document.querySelectorAll(".tag").length === 3);
   let lifted = false, reloaded = false, vi = 0, t0 = Date.now(), last = "", since = Date.now(), frames = [];
   while (seenHands.size < HANDS && Date.now() - t0 < 540000) {

@@ -5,7 +5,7 @@ import path from "node:path";
 import { SHOTS, setup, watch } from "./ui-kit.mjs";
 import { legal } from "../public/dice/rules.js";
 
-const rounds = Number(process.argv[2] ?? 4), kit = await setup(), plain = !!process.env.PLAIN, tag = plain ? "flat-" : "";
+const rounds = Number(process.argv[2] ?? 4), kit = await setup(), base = process.argv.find((x) => x.startsWith("http")) ?? kit.base, plain = !!process.env.PLAIN, tag = plain ? "flat-" : "";
 const shot = (p, name) => p.screenshot({ path: path.join(SHOTS, `dice-play-${tag}${name}.png`) });
 async function open(url, opts, name) {
   const ctx = await kit.browser.newContext(opts), page = await ctx.newPage();
@@ -21,7 +21,7 @@ const mine = (p) => p.told.game.players.find((x) => x.id === p.told.youId);
 const sorted = (l) => [...l].sort().join("");
 let failed = null;
 try {
-  const big = await open(kit.base + "/dice", { viewport: { width: 1280, height: 800 } }, "Laptop");
+  const big = await open(base + "/dice", { viewport: { width: 1280, height: 800 } }, "Laptop");
   await big.waitForTimeout(3800); await shot(big, "home");
   await big.click("text=Create a table"); await big.waitForURL(/\/d\//);
   await sit(big);

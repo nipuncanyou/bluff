@@ -20,7 +20,8 @@ while (Date.now() - t0 < 150000 && !(["boards", "nit", "bomb"].every((w) => seen
     if (g.bomb && await p.locator(".bomb").count()) await note(p, "bomb");
     if (await p.locator(".beats").count()) { await note(p, "beat"); if (!reacted) { reacted = true; await press(p, ".beats .btn >> nth=1"); } }
     if (g.canRebuy && await p.locator(".dock .btn", { hasText: /Buy in/ }).count()) await press(p, ".dock .btn:has-text('Buy in')");
-    else if (!calm && await p.locator("#ask-all:enabled").count()) { await press(p, "#ask-all"); await p.waitForTimeout(400); await press(p, "#do-raise"); }
+    else if (!calm && await p.locator("#ask-all:enabled").count()) { await p.waitForTimeout(400); await press(p, "#ask-all"); await p.waitForTimeout(400); // a button that has just appeared does not take taps yet
+      await press(p, "#do-raise"); }
     else if (await p.locator("#do-check:enabled").count()) await press(p, "#do-check");
     else if (await p.locator("#do-call:enabled").count()) await press(p, "#do-call");
     else if (await p.locator("#do-deal:enabled").count()) await press(p, "#do-deal");
