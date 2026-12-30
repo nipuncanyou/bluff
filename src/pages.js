@@ -1,5 +1,7 @@
 // The pages around the tables: the front page, one page for every game, and how the cards are dealt.
 // Plain HTML from the server, so they are there at once. Everything they say has to be true of the games as they are.
+import { createHash } from "node:crypto";
+
 const GAMES = [
   { id: "poker", name: "Poker", line: "Texas Hold'em or Omaha", players: "2 to 8 players", table: "/p/",
     intro: "No-limit Hold'em or Omaha at a private table. You choose the blinds, the buy-in and the time for each turn.",
@@ -128,5 +130,7 @@ const fair = () => shell({ path: "/fair", title: "How the cards are dealt: Card 
 <p>A hand that wins 80 times in 100 still loses the other 20. In a long evening you will see it happen more than once.</p>
 </article>` });
 
-const made = new Map([["/", home()], ["/fair", fair()], ...GAMES.map((g) => ["/" + g.id, gamePage(g)])]);
+const ready = (html) => ({ html, tag: `"${createHash("sha256").update(html).digest("base64url").slice(0, 16)}"` });
+const made = new Map([["/", home()], ["/fair", fair()], ...GAMES.map((g) => ["/" + g.id, gamePage(g)])].map(([p, html]) => [p, ready(html)]));
+/** The page at a path, as { html, tag }, or null. */
 export const pageFor = (path) => made.get(path === "/" ? "/" : path.replace(/\/$/, "")) ?? null;

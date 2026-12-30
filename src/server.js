@@ -144,7 +144,11 @@ async function onRequest(req, res, rooms, mayCreate) {
   }
   if (pathname === "/healthz") return reply(req, res, 200, "ok", { "Content-Type": TYPES[".txt"] });
   const page = pageFor(pathname);
-  if (page) return reply(req, res, 200, page, { "Content-Type": TYPES[".html"], "Cache-Control": "no-cache" });
+  if (page) {
+    const headers = { "Cache-Control": "no-cache", ETag: page.tag };
+    if (req.headers["if-none-match"] === page.tag) { res.writeHead(304, headers); return res.end(); }
+    return reply(req, res, 200, page.html, { "Content-Type": TYPES[".html"], ...headers });
+  }
   if (/^\/r\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "index.html"));
   if (/^\/b\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "blackjack/index.html"));
   if (/^\/p\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "poker/index.html"));

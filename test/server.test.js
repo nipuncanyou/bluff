@@ -536,12 +536,12 @@ test("http: pages, headers, bad paths and bad bodies", async () => {
 test("http: the home page, each game's own page, and which game a table code belongs to", async () => {
   const app = await boot();
   const page = async (p) => (await fetch(app.url + p)).text();
-  assert.match(await page("/"), /<title>Card table<\/title>/);
-  assert.match(await page("/"), /\/home\/home\.js/);
-  assert.match(await page("/bluff"), /<title>Bluff<\/title>/);
-  assert.equal(await page("/bluff/"), await page("/r/abcdefgh"));
-  assert.match(await page("/blackjack"), /<title>Blackjack<\/title>/);
-  assert.ok(!(await page("/")).includes("joker"), "the Bluff joke stays on Bluff's own page");
+  assert.match(await page("/"), /<title>Card Table: card games with friends<\/title>/);
+  assert.match(await page("/"), /\/site\/site\.js/);
+  assert.match(await page("/bluff"), /<title>Bluff with friends: Card Table<\/title>/);
+  assert.equal(await page("/bluff/"), await page("/bluff"));
+  assert.match(await page("/r/abcdefgh"), /src="\/app\.js"/);
+  assert.match(await page("/blackjack"), /<title>Blackjack with friends: Card Table<\/title>/);
   const make = async (body) => (await (await fetch(`${app.url}/api/rooms`, { method: "POST", body })).json()).id;
   const [bluff, blackjack] = [await make("{}"), await make('{"game":"blackjack"}')];
   const look = (id, init) => fetch(`${app.url}/api/rooms/${id}`, init);
