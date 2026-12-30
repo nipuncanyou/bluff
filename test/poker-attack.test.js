@@ -136,6 +136,8 @@ test("swapping every card a person may not see changes nothing they are sent", (
   // The alarm works: one burned card in the view, and it goes off.
   const real = PokerRoom.prototype.gameView;
   t.mock.method(PokerRoom.prototype, "gameView", function (id) { return { ...real.call(this, id), burned: this.game.deck?.[this.game.dealt * 2] }; });
+  // Now and then one player has won everything by now: then somebody has to buy in again first.
+  for (const p of people) if (!p.seat().chips) p.say({ t: "rebuy", amount: 1000 });
   table.until(() => room.game.deck, "a deal");
   assert.notDeepEqual(leaks(), []);
 });
