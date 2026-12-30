@@ -45,6 +45,7 @@ i, em { font-style: normal; }
 .pill.r-win, .pill.r-blackjack { background: var(--white); color: var(--ink); }
 .pill.r-lose, .pill.r-bust { background: var(--red); }
 .stake { font-size: 14px; line-height: 18px; font-weight: 800; }
+.pill.many { padding: 1px 3px; font-size: 13px; line-height: 16px; }
 .tag { display: flex; align-items: center; margin-top: 5px; background: var(--deep); }
 .tag > span { display: block; padding: 3px 8px 4px; }
 .tag b { display: block; max-width: 104px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; line-height: 17px; }
@@ -71,6 +72,15 @@ i, em { font-style: normal; }
 .body > .last { grid-row: 2; }
 .body > :is(.shout, .line) { grid-row: 1 / -1; }
 .body > .line { align-self: end; font-size: 15px; }
+/* Where the chips go: how many hands, the bet, and the side bets. Only there while you bet, over the empty place for your cards. */
+.spots { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--deep); }
+.spot { min-width: 0; height: 50px; padding: 0 4px; border: 1px solid var(--soft); margin-left: -1px; line-height: 1; white-space: nowrap; }
+.spot:first-child { margin-left: 0; }
+.spot small { display: block; font-size: 13px; line-height: 17px; color: var(--soft); }
+.spot b { font-size: 18px; line-height: 20px; font-weight: 800; }
+.spot.on { background: var(--white); border-color: var(--white); color: var(--ink); }
+.spot.on small { color: var(--ink); }
+.hint { grid-row: 2; align-self: stretch; display: flex; align-items: center; padding: 0 12px; background: var(--deep); font-size: 15px; line-height: 1.3; }
 .chips { display: flex; justify-content: center; align-items: center; gap: 10px; }
 .chipbtn { position: relative; width: 62px; height: 62px; }
 .chipbtn .chip { width: 100%; height: 100%; display: block; }
@@ -145,7 +155,7 @@ input:focus-visible { outline-color: var(--ink); }
 @media (max-width: 700px), (max-height: 480px) { .tag i { display: none; } .tag.says i { display: block; } .tag { margin-top: 2px; } .tag > span { padding: 1px 6px 2px; } .face { width: 24px; height: 24px; } }
 @media (max-width: 400px) { .roomy { display: none; } .head strong { font-size: 17px; } }
 @media (max-width: 340px) { .staked { display: none; } }
-@media (max-height: 640px) { .bar .btn { padding: 0 8px; font-size: 14px; } .mark { font-size: 16px; } .pill { font-size: 14px; line-height: 17px; padding: 1px 6px; } .tag b, .stake { font-size: 13px; line-height: 16px; } .dock { gap: 6px; padding-bottom: 8px; } .head { padding: 5px 12px 7px; } .head strong, .bank b { font-size: 17px; } .chipbtn { width: 50px; height: 50px; } .body { grid-template-rows: 50px 46px; gap: 6px; } .bar { min-height: 44px; } .rules { line-height: 16px; padding-bottom: 4px; } .sit .who { display: none; } .sit.buys { grid-template: "name" 48px "bring" auto "picks" 44px "go" 48px / minmax(0, 1fr); } }
+@media (max-height: 640px) { .spot { height: 44px; } .hint { font-size: 14px; } .bar .btn { padding: 0 8px; font-size: 14px; } .mark { font-size: 16px; } .pill { font-size: 14px; line-height: 17px; padding: 1px 6px; } .tag b, .stake { font-size: 13px; line-height: 16px; } .dock { gap: 6px; padding-bottom: 8px; } .head { padding: 5px 12px 7px; } .head strong, .bank b { font-size: 17px; } .chipbtn { width: 50px; height: 50px; } .body { grid-template-rows: 50px 46px; gap: 6px; } .bar { min-height: 44px; } .rules { line-height: 16px; padding-bottom: 4px; } .sit .who { display: none; } .sit.buys { grid-template: "name" 48px "bring" auto "picks" 44px "go" 48px / minmax(0, 1fr); } }
 @media (max-width: 420px) { .btn.big { font-size: 18px; } .pill { font-size: 15px; padding: 2px 7px; } }
 /* Wide or low screens: everything under the head sits in one row. */
 @media (min-width: 700px), (max-height: 479px) {
@@ -153,6 +163,7 @@ input:focus-visible { outline-color: var(--ink); }
   .body > :is(.moves, .picks, .shout, .line) { flex: 1 1 0; }
   .body > .moves.first { flex-grow: 1.5; }
   .body > .moves.side, .body > .chips { flex: none; }
+  .hint { flex: 1 1 0; }
   .body > .line { align-self: stretch; display: flex; align-items: center; }
   .chips { gap: 8px; } .chipbtn { width: 60px; height: 60px; }
   .shout { flex-direction: row; align-items: baseline; gap: .35em; padding-top: 6px; }
@@ -166,6 +177,7 @@ input:focus-visible { outline-color: var(--ink); }
   .tag { margin: 0; } .chips { gap: 6px; } .chipbtn { width: 48px; height: 48px; } .chipbtn b { font-size: 15px; }
   .shout strong { font-size: 34px; } .shout span { font-size: 26px; }
 }
+.shout.small strong { font-size: min(8vw, 34px); } .shout.small span { font-size: min(8vw, 32px); }
 .shout.void strong { font-size: min(8.5vw, 32px); } .shout.void span { font-size: min(6vw, 22px); }
 @media (hover: hover) and (pointer: fine) { .moves .btn[data-key]::after { content: attr(data-key); margin-left: 10px; font-size: 13px; font-weight: 700; opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; } .shout { animation: none; } }

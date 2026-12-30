@@ -18,12 +18,12 @@ async function run(name, [width, height], play, total) {
   await page.goto(k.base + "/b/fixture1");
   await page.waitForFunction(() => window.__scene?.idle(), null, { timeout: 30000 });
   // From the first word of a result on, every card it is about lies open, at its place, and is counted.
-  await page.evaluate(() => { window.__early = []; const look = () => { if (document.querySelector(".r-win, .r-lose")) for (const c of window.__scene.state().cards) if (Math.hypot(c.x - c.to.x, c.z - c.to.z) > 0.05 || !window.__scene.landed(c.k)) window.__early.push(c.k); if (!window.__off) requestAnimationFrame(look); }; look(); });
+  await page.evaluate(() => { window.__early = []; const look = () => { if (document.querySelector(".r-win")) window.__label = document.querySelector(".pill.dealer")?.textContent ?? window.__label; if (document.querySelector(".r-win, .r-lose")) for (const c of window.__scene.state().cards) if (Math.hypot(c.x - c.to.x, c.z - c.to.z) > 0.05 || !window.__scene.landed(c.k)) window.__early.push(c.k); if (!window.__off) requestAnimationFrame(look); }; look(); });
   await play(send, page);
   await page.waitForFunction(() => document.querySelector(".r-win"), null, { timeout: 15000 });
   await page.waitForTimeout(600);
   await page.screenshot({ path: path.join(SHOTS, `bj-stall-${name}-${width}.png`) });
-  const { early, label } = await page.evaluate(() => { window.__off = true; return { early: [...new Set(window.__early)], label: document.querySelector(".pill.dealer")?.textContent ?? "none" }; });
+  const { early, label } = await page.evaluate(() => { window.__off = true; return { early: [...new Set(window.__early)], label: window.__label ?? "none" }; });
   if (!label.endsWith(String(total))) fault(name, width, `dealer reads "${label}", not ${total}`);
   if (early.length) fault(name, width, "results before these cards lay down:", early.join(" "));
   if (errs.length) fault(name, width, [...new Set(errs)].join(" | "));

@@ -36,3 +36,20 @@ Whoever holds the bank takes the house's place and its 0.63%. The players' odds 
 - The server could shuffle many times and seal the shoe it likes best. A random number from the players would stop this, but not the point above, and it adds a step that stalls when someone drops. Skip it for play chips among friends. Add it only if strangers ever play for something that matters.
 - The page must save the seal before the first bet, and show a failed check loudly.
 - A card counter can gain a little on the house, never on other players.
+
+## Several hands, side bets and insurance (31 December 2026)
+
+Checked by `node --test test/blackjack.test.js test/blackjack-extras.test.js`.
+
+- **Several hands.** Up to three hands a round, the same bet on each. Each can be split once. The shoe always holds enough cards for everybody's hands before the deal starts.
+- **Side bets.** What they pay depends on the number of decks, so that the house share stays under 4 percent everywhere. It is counted over every possible deal, not simulated.
+
+| Decks | Pairs, house share | 21+3, house share |
+|---|---|---|
+| 2 | 2.91% | 2.50% |
+| 4 | 2.90% | 3.27% |
+| 6 | 2.89% | 2.55% |
+| 8 | 2.41% | 3.70% |
+
+- **Who pays.** Side bets are always between the player and the house, also when a player deals. Insurance is paid by whoever holds the bank and is always covered before it is offered.
+- **Insurance.** Offered to everybody at once when the dealer shows an ace, half the bet on every hand, pays 2 to 1. No answer counts as no. Over time it costs the player, as in any casino, so bots never take it. Nothing sent to the page before everybody has answered says what the hidden card is.

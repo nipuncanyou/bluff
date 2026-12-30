@@ -12,7 +12,8 @@ const HANDS = [H("KS 6H", 260), H("9C 8D", 50, { over: true, d: 1 }), H("AS 5H",
 const no = { hit: false, stand: false, double: false, split: false, deal: null, dealer: false, rebuy: false };
 
 // What a Blackjack 2 table adds to the view: four decks, sealed for real so the page's own check runs.
-const SET = { decks: 4, minBuy: 500, maxBuy: 5000, minBet: 10, maxBet: 1000, rebuy: true, turnTime: 25, playerDealer: true };
+const SET = { decks: 4, minBuy: 500, maxBuy: 5000, minBet: 10, maxBet: 1000, rebuy: true, turnTime: 25, playerDealer: true, hands: 3, sideBets: true };
+const PAYS = { pair: [30, 12, 6], three: [100, 40, 30, 11, 5] };
 const DEALT = [...HANDS.flatMap((x) => x.cards), "9H2", "8S2"];
 const PACK = [0, 1, 2, 3].flatMap((d) => ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"].flatMap((r) => ["S", "H", "D", "C"].map((s) => r + s + d)));
 const ORDER = [...DEALT, ...PACK.filter((c) => !DEALT.includes(c))];
@@ -27,19 +28,47 @@ function room(n, g = {}, o = {}) {
   const r = { id: "fixture1", hostId: "p0", youId: "p0", seats: NAMES.slice(0, n).map((name, i) => ({ id: "p" + i, name, bot: false, online: true, photo: null })), chat: [], log: [],
     game: { phase: "play", round: 3, turn: { id: "p0", h: 0 }, deadline: Date.now() + 20000, dealer: ["9H2", null], can: { ...no, hit: true, stand: true, double: true },
       players: NAMES.slice(0, n).map((_, i) => ({ id: "p" + i, spot: i, chips: 1200 + i * 135, refills: 0, bought: 1000, out: 0, gone: false, bet: HANDS[i].bet, last: 50, hands: [HANDS[i]] })),
-      settings: SET, decks: 4, shoe: { left: 143, total: 208 }, shuffled: false, voided: false, dealerId: null, coverLeft: null, fair: { seal: SEAL3, shoeNo: 3, last: null }, ...g }, ...o };
+      settings: SET, decks: 4, pays: PAYS, pace: 360, shoe: { left: 143, total: 208 }, shuffled: false, voided: false, dealerId: null, coverLeft: null, fair: { seal: SEAL3, shoeNo: 3, last: null }, ...g }, ...o };
   if (o.old) { for (const key of ["settings", "decks", "shoe", "dealerId", "coverLeft", "fair"]) delete r.game[key]; for (const p of r.game.players) delete p.bought; delete r.old; }
   return r;
 }
 const bet = (n, g, o) => { const r = room(n, { phase: "bet", dealer: [], turn: null, can: no, deadline: null, ...g }, o); r.game.players.forEach((p, i) => { p.hands = []; p.bet = i % 2 ? 50 * i : 0; }); return r; };
 const pay = (n, mine, g, o) => { const r = room(n, { phase: "pay", turn: null, can: no, deadline: null, dealer: ["9H2", "8S2"], ...g }, o); r.game.players.forEach((p, i) => { p.hands = p.hands.map((h) => ({ ...h, result: ["win", "push", "lose", "win", "win", "lose"][i], paid: [h.bet * 2, h.bet, 0, h.bet * 2, h.bet * 2, 0][i] })); }); if (mine) r.game.players[0].hands = [mine]; return r; };
-const split = (n) => { const r = room(n, { can: { ...no, hit: true, stand: true, split: true } }); r.game.players[0].hands = [H("8S 3H 9D", 100, { over: true }), H("8D 8C", 100, { d: 0 })]; r.game.turn.h = 1; return r; };
+const split = (n) => { const r = room(n, { can: { ...no, hit: true, stand: true, split: true } }); r.game.players[0].hands = [H("8S 3H 9D", 100, { over: true, box: 0, split: true }), H("8D 8C", 100, { d: 0, box: 0, split: true })]; r.game.turn.h = 1; return r; };
 const edit = (r, fn) => { fn(r); return r; };
 /** Somebody at the table deals: they hold no hand and no bet. */
 const bank = (r, id, chips = 4200) => edit(r, () => { r.game.dealerId = id; Object.assign(r.game.players.find((x) => x.id === id), { hands: [], bet: 0, chips, bought: 4000 }); });
 const menu = (label) => async (page) => { await page.click("text=Menu"); if (label) await page.click(`text=${label}`); await page.waitForTimeout(250); };
 
+const X = (o = {}) => ({ pair: 0, three: 0, ins: 0, pairHit: null, threeHit: null, pairPaid: 0, threePaid: 0, insPaid: 0, done: true, insDone: true, ...o });
+/** Several hands each: counts[i] is how many hands person i plays. The cards are all different. */
+const many = (counts, g = {}, extra = null) => {
+  const r = room(counts.length, g), pool = PACK.filter((c) => !["9H2", "8S2", "AH2"].includes(c)); let at = 0;
+  const next = () => pool[(at += 29) % pool.length];
+  r.game.players.forEach((p, i) => { p.boxes = counts[i]; p.bet = 100; p.staked = counts[i] * 100; p.hands = Array.from({ length: counts[i] }, (_, box) => ({ box, split: false, cards: [next(), next()], bet: 100, over: false, result: null, paid: 0 })); p.extras = p.hands.map((_, k) => X(extra?.(i, k))); });
+  return r;
+};
+const settled = (r) => edit(structuredClone(r), (x) => { Object.assign(x.game, { phase: "pay", turn: null, can: no, deadline: null, dealer: ["9H2", "8S2"] }); x.game.players.forEach((p) => p.hands.forEach((h, k) => Object.assign(h, { over: true, result: ["win", "lose", "push"][k % 3], paid: [200, 0, 100][k % 3] }))); });
+const canBet = { ...no, bet: 1000, hands: 3 };
+const tap = (...list) => async (page) => { for (const t of list) { if (typeof t === "number") await page.locator(".chipbtn").nth(t).click(); else await page.locator(".spot", { hasText: t }).click(); await page.waitForTimeout(60); } await page.waitForTimeout(900); };
+const splitUp = () => edit(many([3, 2]), (r) => { const p = r.game.players[0]; p.hands = p.hands.flatMap((h, k) => [0, 1].map((n) => ({ ...h, split: true, over: k < 1, cards: [h.cards[n], PACK[60 + k * 7 + n * 3], ...(k ? [] : [PACK[120 + n]])] }))); r.game.turn.h = 2; });
+
 const SCENES = {
+  xBet3: { steps: [bet(3, { can: canBet })], act: tap("Hands", "Hands", 2, "Pairs", 0, "21+3", 0) },
+  xBet2: { steps: [bet(2, { can: canBet })], act: tap("Hands", 1, 2) },
+  xBet3full: { steps: [edit(bet(6, { can: canBet }), (r) => r.game.players.forEach((p, i) => { if (i) Object.assign(p, { bet: 100, boxes: 1 + i % 3, pair: 10, three: 10, staked: 120 * (1 + i % 3) }); }))], act: tap("Hands", "Hands", 2, "Pairs", 0, "21+3", 0) },
+  xSidePick: { steps: [bet(1, { can: canBet })], act: tap(2, "21+3", 0) },
+  xSame3: { steps: [edit(bet(2, { can: canBet }), (r) => Object.assign(r.game.players[0], { last: 100, boxes: 3, pair: 10, three: 10 }))] },
+  xPlay3: { steps: [many([3])] },
+  xPlay3of6: { steps: [many([3, 1, 2, 3, 2, 1], { turn: { id: "p0", h: 1 } })] },
+  xOthers: { steps: [many([1, 3, 3, 3, 3, 3], { turn: { id: "p2", h: 1 }, can: no })] },
+  xSplit6: { steps: [splitUp()] },
+  xPay3: { steps: [many([3, 2, 3]), settled(many([3, 2, 3]))] },
+  xSideWin: { steps: [many([2, 2, 1], { phase: "deal", turn: null, can: no }, () => ({ pair: 20, three: 10, done: false })), many([2, 2, 1], { phase: "side", turn: null, can: no }, (i, k) => (k ? { pair: 20, three: 10, threeHit: "straightflush", threePaid: 410 } : { pair: 20, three: 10 }))], pause: 3300 },
+  xSideLost: { steps: [many([1], { phase: "side", turn: null, can: no }, () => ({ pair: 20, three: 10 }))] },
+  xInsure: { steps: [many([2, 1], { phase: "insure", turn: null, dealer: ["AH2", null], can: { ...no, insure: 100 } })] },
+  xInsured: { steps: [edit(many([2, 1], { phase: "insure", turn: null, dealer: ["AH2", null], can: no }, (i) => (i ? {} : { ins: 50, insDone: false })), (r) => { r.game.players[0].said = true; r.game.players[1].said = true; })] },
+  xSides: { steps: [bet(2, { can: canBet })], act: menu("Side bets") },
   sit: { steps: [room(3, {}, { youId: "w9" })] },
   sitFirst: { steps: [bet(0, {}, { youId: "w9" })] },
   watchFull: { steps: [room(6, { can: no }, { youId: "w9" })] },
@@ -79,7 +108,7 @@ const SCENES = {
   oldBet: { steps: [bet(3, {}, { old: true })] },
 };
 const SIZES = [[375, 812], [320, 568], [812, 375], [1440, 900]];
-const jobs = Object.entries(SCENES).flatMap(([name, s]) => SIZES.map((size) => [name, s, size])).filter(([n, , s]) => `${n}-${s[0]}`.includes(only));
+const jobs = Object.entries(SCENES).flatMap(([name, s]) => SIZES.map((size) => [name, s, size])).filter(([n, , s]) => new RegExp(only).test(`${n}-${s[0]}`));
 const done = [], heads = {};
 
 async function one([name, s, [width, height]]) {
@@ -125,7 +154,7 @@ async function one([name, s, [width, height]]) {
   done.push([name, width, height, file]);
   await page.context().close();
 }
-const lanes = Array.from({ length: 3 }, async () => { while (jobs.length) await one(jobs.shift()).catch((e) => console.log("FAILED", e.message.split("\n")[0])); });
+const lanes = Array.from({ length: 2 }, async () => { while (jobs.length) await one(jobs.shift()).catch((e) => console.log("FAILED", e.message.split("\n")[0])); });
 await Promise.all(lanes);
 
 // The head of the dock stays where it is from phase to phase.

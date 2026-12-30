@@ -481,13 +481,13 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   function plan(w, h) {
     const tall = innerWidth < innerHeight;
     const side = tall
-      ? [[-1.42, 1.36], [-1.42, -0.2], [-1.42, -1.76], [1.42, -1.76], [1.42, -0.2], [1.42, 1.36]]
-      : [[-2.75, 1.75], [-4.3, 0.5], [-4.1, -1.15], [4.1, -1.15], [4.3, 0.5], [2.75, 1.75]];
+      ? [[-1.42, 0.8], [-1.42, -0.52], [-1.42, -1.84], [1.42, -1.84], [1.42, -0.52], [1.42, 0.8]]
+      : [[-2.75, 1.82], [-4.3, 0.42], [-4.1, -1.15], [4.1, -1.15], [4.3, 0.42], [2.75, 1.82]];
     const s = tall ? 0.66 : 0.86;
     return {
       tall,
       me: { x: 0, z: tall ? 2.62 : 2.1, s: tall ? 1.18 : 1.15, bet: { x: 0, z: tall ? 1.3 : 0.85 }, home: { x: 0, z: 5.2 } },
-      side: side.map(([x, z]) => ({ x, z, s, bet: tall ? { x: x * 0.5, z: z - 0.24 } : { x: x * 0.7, z: z - 0.62 - z * 0.12 }, home: { x: x * 1.7, z: z + 0.4 } })),
+      side: side.map(([x, z]) => ({ x, z, s, bet: tall ? { x: x * 0.5, z: z - 0.3 } : { x: x * 0.7, z: z - 0.62 - z * 0.12 }, home: { x: x * 1.7, z: z + 0.4 } })),
       dealer: { x: 0, z: tall ? -2.55 : -1.95, s: tall ? 1.05 : 1.08 },
       tray: { x: 0, z: tall ? -3.85 : -3.3 }, shoe: { x: tall ? 1.72 : 3.3, z: tall ? -3.7 : -2.75 }, used: { x: tall ? -1.6 : -3.3, z: tall ? -3.6 : -2.75 },
       arc: tall ? { z: -5.37, r: 4.05, size: 0.2, wide: 1.26 } : { z: -7.2, r: 6.6, size: 0.3, wide: 9 }, print: tall ? { z: 0.35, size: 3.4 } : { z: 0.3, size: 5 },
@@ -567,6 +567,8 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   const taken = new Set(), busting = new Set(); // cards of hands that went over and were picked up at once
   const stacks = new Map(); // "bet:id:hand" / "win:id:hand" -> {list, at, s}
   const rings = new Map();
+  const held = new Set(); // side bets and insurance that are being settled: they leave by themselves
+  const draftSum = (d) => (d.chips ?? []).reduce((a, b) => a + b, 0);
   const landed = new Set();
   let last = null;
   let phase = null;
@@ -580,13 +582,49 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     rest.forEach((p, k) => map.set(p.id, L.side[slots[k]]));
     return map;
   };
-  function spot(seat, n, i, h, hands) {
-    // Two hands beside each other at a side seat on a phone: smaller cards, closer together, every corner mark still in view.
-    const tight = hands > 1 && seat !== L.me && L.tall, s = seat.s * (tight ? 0.8 : 1);
-    const gap = hands > 1 ? (seat === L.me ? (L.tall ? 1.1 : 1.2) : tight ? 0.58 : 0.62) : 0;
-    const step = (hands > 1 ? (tight ? Math.min(0.15, 0.3 / Math.max(1, n - 1)) : Math.min(0.2, 0.42 / Math.max(1, n - 1))) : Math.min(0.32, 1.3 / Math.max(1, n - 1))) * s;
-    return { x: seat.x + (h - (hands - 1) / 2) * gap * seat.s + (i - (n - 1) / 2) * step, y: 0.004 + i * THIN * 1.4, z: seat.z - (hands > 1 ? i * (tight ? 0.06 : 0.1) * s : 0), s, turn: 0, flip: 0 };
+  /** One or more hands at a seat: how big the cards are, how far apart the hands lie, and where the middle is. */
+  function layout(seat, hands) {
+    const phone = L.tall;
+    if (hands < 2) return { s: seat.s, gap: 0, x: seat.x };
+    if (seat === L.me) {
+      const g = phone ? 1.12 : 1.24, s = Math.min(seat.s, (phone ? 3.8 : 4.1) / ((hands - 1) * g + 1.02));
+      return { s, gap: g * s, x: seat.x };
+    }
+    // At a side seat: smaller cards, closer together, every corner mark still in view, and nothing over the edge of the table.
+    const s = seat.s * (hands === 2 ? (phone ? 0.8 : 1) : hands === 3 ? (phone ? 0.7 : 0.86) : phone ? 0.56 : 0.66);
+    const wide = hands === 2 ? (phone ? 0.44 : 0.533) : phone ? 0.78 : 1.24, half = (wide + (W + 0.2) * s) / 2;
+    // On a wide screen the seats next to you make room for your hands.
+    const near = !phone && seat.z > 1 ? 2.3 + half : 0;
+    return { s, half, gap: wide / (hands - 1), x: Math.sign(seat.x) * Math.min(Math.max(near, Math.abs(seat.x)), L.fit.x + 0.05 - half) };
   }
+  function spot(seat, n, i, h, hands) {
+    const { s, gap, x } = layout(seat, hands), small = seat !== L.me && L.tall;
+    const step = (hands > 1 ? (small ? Math.min(0.15, 0.3 / Math.max(1, n - 1)) : Math.min(0.2, 0.42 / Math.max(1, n - 1))) : Math.min(0.32, 1.3 / Math.max(1, n - 1))) * s;
+    return { x: x + (h - (hands - 1) / 2) * gap + (i - (n - 1) / 2) * step, y: 0.004 + i * THIN * 1.4, z: seat.z - (hands > 1 ? i * (small ? 0.06 : 0.1) * s : 0), s, turn: 0, flip: 0 };
+  }
+  /** Where the bet of each hand stands, how big its chips are and its ring. The same object every time, so piles know when they are moved. */
+  function betSpot(seat, hands, h) {
+    const all = seat.bets ??= {};
+    return (all[hands] ??= Array.from({ length: hands }, (_, i) => {
+      if (seat !== L.me && hands > 1) {
+        // Small piles in a row, from the inner edge of the cards towards the middle; next to you, above the cards.
+        const lay = layout(seat, hands), side = Math.sign(seat.x), gap = L.tall ? Math.min(0.25, 0.5 / (hands - 1)) : Math.min(0.32, 0.8 / (hands - 1)), above = !L.tall && seat.z > 1;
+        const x = above ? Math.abs(lay.x) + gap * (hands - 1) / 2 - 0.45 - i * gap : Math.abs(lay.x) - lay.half - gap * 0.6 - i * gap;
+        return { x: side * x, z: above ? 0.78 : seat.z - (L.tall ? 0.06 : 0.3), s: gap / 0.53, ring: gap / 0.84 };
+      }
+      const me = seat === L.me, base = me ? 1.12 : L.tall ? 0.72 : 0.9;
+      const wide = hands < 2 ? 0 : hands === 2 ? 1 : L.tall ? 1.66 : 1.95, gap = hands < 2 ? 9 : wide / (hands - 1);
+      return { x: seat.bet.x + (i - (hands - 1) / 2) * (hands < 2 ? 0 : gap), z: seat.bet.z + (me && hands > 1 && L.tall ? 0.12 : 0), s: Math.min(hands > 1 && me ? 0.98 : base, gap / 0.52), ring: Math.min(hands > 1 && me ? 0.98 : base, gap / 0.84) };
+    }))[h];
+  }
+  /** Side bets and insurance stand in front of their bet, towards the dealer. */
+  function extraSpot(seat, hands, h, kind) {
+    const all = seat.extras ??= {}, key = `${kind}${hands}.${h}`, b = betSpot(seat, hands, h), me = seat === L.me;
+    const small = !me && hands > 1, off = small ? b.s * 0.27 : me ? (L.tall ? 0.15 : 0.2) : 0.13;
+    return all[key] ??= { x: b.x + (kind === "pair" ? -1 : kind === "three" ? 1 : 0) * off, z: b.z - (small ? b.s * 0.52 : me ? 0.58 : L.tall ? 0.3 : 0.42), s: small ? b.s * 0.52 : me ? (L.tall ? 0.52 : 0.66) : L.tall ? 0.42 : 0.5 };
+  }
+  /** A hand keeps its name when the hand before it is split: which hand it was dealt as, and which half. */
+  const nameOf = (p, k) => { const box = p.hands[k]?.box ?? k; let n = 0; for (let i = 0; i < k; i++) if ((p.hands[i]?.box ?? i) === box) n++; return `${box}.${n}`; };
   const dealerStep = (n) => Math.min(0.72, (L.tall ? 1.3 : 2.6) / Math.max(1, n - 1)) * L.dealer.s;
   const same = (a, b) => a && Math.abs(a.x - b.x) + Math.abs(a.z - b.z) + Math.abs(a.s - b.s) + Math.abs(a.flip - b.flip) < 0.001;
   const land = (key) => { landed.add(key); if (!catching) sound("card"); onChange(); };
@@ -600,7 +638,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   }
   const points = (ids) => { let n = 0, ace = false; for (const id of ids) { if (!id) continue; const r = id.slice(0, -2); ace ||= r === "A"; n += r === "A" ? 1 : Math.min(10, Number(r) || 10); } return ace && n <= 11 ? n + 10 : n; };
   /** A blackjack: the two cards are lifted, squared together and pressed down on the cloth, then let go. */
-  function snap(ids, mine) {
+  function snap(ids, mine, close = true) {
     const pair = ids.map((id) => cards.get(id));
     if (pair.some((c) => !c || c.stop || !c.to) || instant) return;
     const mid = (pair[0].to.x + pair[1].to.x) / 2, high = mine ? 0.2 : 0.1;
@@ -614,7 +652,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       }, () => { c.stop = null; put(c, to); c.bend(0); });
     });
     soon((mine ? 1100 : 820) * 0.54, () => { sound("card"); sound("clay"); if (mine) knock(0.5); });
-    if (mine) lean(760, 1000, 1100);
+    if (mine && close) lean(760, 1000, 1100);
   }
   /** The table is struck: everything lying still hops a hair and settles. Nothing is made while it runs. */
   function knock(power = 1) {
@@ -757,7 +795,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     });
   }
 
-  function sync(view, you, draft = []) {
+  function sync(view, you, draft = {}) {
     if (!L) { last = { view, you, draft }; return; }
     const first = !last || phase === null;
     const was = phase, lastRound = last?.view.round;
@@ -780,15 +818,16 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     // Cards that should be on the table, in the order they are dealt.
     if (view.round !== lastRound) { for (const id of taken) landed.delete(id); taken.clear(); busting.clear(); }
     if ((view.decks ?? null) !== decks) { decks = view.decks ?? null; paintFelt(L); }
+    const alone = (view.players.find((p) => p.id === you)?.hands.length ?? 1) < 2;
     const want = [], naturals = new Map(); // second card of a blackjack -> its two cards
-    for (const p of view.players) if (p.hands.length === 1 && p.hands[0].cards.length === 2 && points(p.hands[0].cards) === 21) naturals.set(p.hands[0].cards[1], p.hands[0].cards);
+    for (const p of view.players) for (const h of p.hands) if (!h.split && h.cards.length === 2 && points(h.cards) === 21) naturals.set(h.cards[1], h.cards);
     view.players.forEach((p, a) => p.hands.forEach((h, k) => {
-      const seat = seats.get(p.id), hand = `${p.id}:${k}`;
+      const seat = seats.get(p.id), hand = `${p.id}:${nameOf(p, k)}`;
       // A hand that went over is taken at once, as at a real table. Someone who arrives later never sees it.
       if (over(h) && !busting.has(hand)) { busting.add(hand); if (first) for (const id of h.cards) { taken.add(id); landed.add(id); } else takeBust(view.round, hand, h.cards); }
-      h.cards.forEach((id, i) => { if (!taken.has(id)) want.push({ key: id, id, i, hand, chips: seat.bet, turnAt: pickOrder(seat) * 10 - k, order: i * 10 + a, to: told(spot(seat, h.cards.length, i, k, p.hands.length), h, p.hands.length) }); });
+      h.cards.forEach((id, i) => { if (!taken.has(id)) want.push({ key: id, id, i, hand, chips: seat && betSpot(seat, p.hands.length, k), turnAt: pickOrder(seat) * 10 - k, order: i * 1000 + a * 10 + k, to: told(spot(seat, h.cards.length, i, k, p.hands.length), h, p.hands.length) }); });
     }));
-    view.dealer.forEach((id, i) => want.push({ key: id ?? "hole", id, i, hand: "dealer", turnAt: 99, order: i * 10 + 9, to: { ...spot(L.dealer, view.dealer.length, i, 0, 1), flip: id ? 0 : Math.PI, x: L.dealer.x + (i - (view.dealer.length - 1) / 2) * dealerStep(view.dealer.length) } }));
+    view.dealer.forEach((id, i) => want.push({ key: id ?? "hole", id, i, hand: "dealer", turnAt: 99, order: i * 1000 + 999, to: { ...spot(L.dealer, view.dealer.length, i, 0, 1), flip: id ? 0 : Math.PI, x: L.dealer.x + (i - (view.dealer.length - 1) / 2) * dealerStep(view.dealer.length) } }));
     want.sort((a, b) => a.order - b.order);
 
     // The hole card is the same piece of paper before and after it is turned.
@@ -816,13 +855,13 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       Object.assign(made, { i, hand, turnAt });
       cards.set(key, made);
       made.g.visible = false;
-      const wait = fresh ? n++ * 360 : n++ * 420;
+      const wait = fresh ? n++ * (view.pace ?? 360) : n++ * 420;
       soon(wait, () => { if (!made.g.visible) { made.g.visible = true; sound("deal"); } });
       if (hand === "dealer" && i > 1 && id && !instant && !calm.matches) {
         // The dealer's own draws: a hold before the turn, longer when the hand could still go over.
         const before = points(view.dealer.slice(0, i)), after = points(view.dealer.slice(0, i + 1));
         dealerDraw(made, to, { wait, hold: before >= 12 && before <= 16 ? 620 : 300, hard: after > 21, done: () => land(key) });
-      } else dealCard(made, to, { wait, over: chips, done: () => { land(key); const pair = naturals.get(key); if (pair) snap(pair, hand.startsWith(you + ":")); } });
+      } else dealCard(made, to, { wait, over: chips, done: () => { land(key); const pair = naturals.get(key); if (pair) snap(pair, hand.startsWith(you + ":"), alone); } });
     }
     // The shoe and the discard holder show the count the server gives. With no count, the shoe stays full.
     const box = view.shoe ?? null, full = (view.decks ?? 4) * 52;
@@ -835,23 +874,32 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
 
     // Bets, and what they win.
     const live = new Set();
+    if (phase === "bet" || view.round !== lastRound) held.clear();
     // Seats are settled one after another round the table, so that every result can be followed.
     const round = phase === "pay" ? view.players.filter((p) => p.hands.length && seats.get(p.id)).map((p) => seats.get(p.id)).sort((a, b) => pickOrder(a) - pickOrder(b)) : null, beat = round?.length > 1 ? Math.min(480, 1900 / (round.length - 1)) : 0;
     for (const p of view.players) {
-      const seat = seats.get(p.id), mine = p.id === you, s = mine ? 1.12 : L.tall ? 0.72 : 0.9;
+      const seat = seats.get(p.id), mine = p.id === you;
       if (!seat) continue; // a player who deals has a bank, not a bet
-      const hands = p.hands.length ? p.hands : [{ bet: mine && !p.bet ? draft.reduce((a, b) => a + b, 0) : p.bet, chips: mine ? draft : null }];
-      hands.forEach((h, k) => {
-        const key = `bet:${p.id}:${k}`;
-        const at = seat.bets?.[hands.length]?.[k] ?? ((seat.bets ??= {})[hands.length] ??= hands.map((_, i) => ({ x: seat.bet.x + (i - (hands.length - 1) / 2) * 0.56 * seat.s, z: seat.bet.z })))[k];
+      const late = round ? Math.max(0, round.indexOf(seat)) * beat : 0, laid = p.hands.length > 0, open = mine && !p.bet;
+      const count = laid ? p.hands.length : open ? draft.hands ?? 1 : p.bet ? p.boxes ?? 1 : 1;
+      for (let k = 0; k < count; k++) {
+        const h = laid ? p.hands[k] : { bet: open ? draftSum(draft) : p.bet, chips: mine ? draft.chips : null };
+        const key = `bet:${p.id}:${nameOf(p, k)}`, at = betSpot(seat, count, k), s = at.s;
         live.add(key);
-        if (phase === "pay" && was !== "pay") return payOut(p.id, k, h, at, seat, s, first, hands.length, round ? Math.max(0, round.indexOf(seat)) * beat : 0);
-        if (phase === "pay") return;
+        if (phase === "pay") { if (was !== "pay") payOut(p.id, key, k, h, at, seat, s, first, count, late); continue; }
         if (h.bet) setStack(key, h.bet, at, edge(seat, at, s), s, { chips: h.chips?.length ? h.chips : null, fade: mine ? 0 : 1 });
         else if (stacks.has(key)) clearStack(key, edge(seat, at, s), 0, { fade: mine ? 0 : -1 });
-      });
+      }
+      // Side bets and insurance. They are settled before anybody can split, so there is one place for each hand dealt.
+      const boxes = laid ? p.extras?.length ?? 0 : count;
+      for (let k = 0; k < boxes; k++) for (const kind of ["pair", "three", "ins"]) {
+        const x = laid ? p.extras[k] : open ? draft : p.bet ? p : {}, key = `${kind}:${p.id}:${k}`, amount = x[kind] ?? 0, over = kind === "ins" ? x.insDone : x.done;
+        const at = laid && stacks.get(key)?.at || extraSpot(seat, boxes, k, kind), s = at.s;
+        if (laid && over) { if (stacks.has(key) && !held.has(key)) settleExtra(key, amount, x[`${kind}Paid`], at, seat, s, k, late); continue; }
+        if (amount) { live.add(key); setStack(key, amount, at, edge(seat, at, s), s, { fade: mine ? 0 : 1 }); }
+      }
     }
-    if (phase !== "pay") for (const key of [...stacks.keys()]) if (!live.has(key)) clearStack(key, bankDoor(1), 0, { fade: -1 });
+    if (phase !== "pay") for (const key of [...stacks.keys()]) if (!live.has(key) && !held.has(key)) clearStack(key, bankDoor(1), 0, { fade: -1 });
     setBank(view, phase === "pay" && was !== "pay" && !first);
     if (phase === "pay" && was !== "pay") {
       // Nobody reads a result before the cards it is about lie open, however late they came.
@@ -866,14 +914,22 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     }
 
     // A ring on the felt for every seat, bright for whoever is to move.
-    for (const [id, r] of rings) if (!seats.has(id)) { scene.remove(r); rings.delete(id); }
-    for (const [id, seat] of seats) {
-      let r = rings.get(id);
-      if (!r) { r = new T.Mesh(new T.RingGeometry(0.36, 0.385, 56).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: WHITE, transparent: true })); scene.add(r); rings.set(id, r); }
-      r.position.set(seat.bet.x, 0.001, seat.bet.z);
-      r.scale.setScalar(id === you ? 1.12 : L.tall ? 0.72 : 0.9);
-      r.material.opacity = view.turn?.id === id ? 1 : 0.5;
+    const ringed = new Set();
+    for (const p of view.players) {
+      const seat = seats.get(p.id);
+      if (!seat) continue;
+      const count = p.hands.length || (p.id === you && !p.bet ? draft.hands ?? 1 : p.bet ? p.boxes ?? 1 : 1);
+      for (let k = 0; k < count; k++) {
+        const key = `${p.id}:${k}`, at = betSpot(seat, count, k);
+        ringed.add(key);
+        let r = rings.get(key);
+        if (!r) { r = new T.Mesh(new T.RingGeometry(0.36, 0.385, 56).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: WHITE, transparent: true })); scene.add(r); rings.set(key, r); }
+        r.position.set(at.x, 0.001, at.z);
+        r.scale.setScalar(at.ring);
+        r.material.opacity = view.turn?.id === p.id && view.turn.h === k ? 1 : 0.5;
+      }
     }
+    for (const [key, r] of rings) if (!ringed.has(key)) { scene.remove(r); r.geometry.dispose(); r.material.dispose(); rings.delete(key); }
     if (view.shuffled && phase === "bet" && !box && used && !shoeStop) refill(full, full);
     if (first) instant = false;
     poke();
@@ -998,8 +1054,23 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
   }
   const view0 = () => last?.view.shoe ?? null;
 
-  function payOut(id, k, h, at, seat, s, first, hands = 1, roll = 0) {
-    const key = `bet:${id}:${k}`, round = last.view.round, loud = !instant;
+  /** A side bet or insurance: lost chips are raked in, a win is set down beside them and all of it goes to the player. */
+  function settleExtra(key, bet, paid, at, seat, s, k, roll) {
+    const side = at.x < -0.4 ? -1 : 1, door = bankDoor(side), fade = seat === L.me ? 0 : -1, loud = !instant, round = last.view.round, ending = phase === "pay";
+    const start = (ending ? T_RAKE + roll : 500) + k * 160;
+    if (!(paid > 0)) { if (loud) soon(start, () => sound("slide", 0.6)); return clearStack(key, door, start, { ms: 1300, via: bankVia(side, at), fade: -1 }); }
+    const won = `won:${key}`, F = { x: at.x + (key.startsWith("pair") ? -1 : 1) * 0.5 * s, z: at.z - 0.12 * s };
+    held.add(key).add(won);
+    if (paid > bet) setStack(won, paid - bet, F, door, s, { wait: start, ms: 1400, ease: shove, via: bankVia(side, F), fade: 1, hiss: 0.8 });
+    soon(ending ? T_HOME : 3000 + k * 160, () => {
+      if (last.view.round !== round) return;
+      if (loud) sound("slide", 0.7);
+      const away = edge(seat, at, s);
+      for (const q of [key, won]) { const st = stacks.get(q); if (st) clearStack(q, { x: st.at.x + away.x - at.x, z: st.at.z + away.z - at.z }, 0, { ms: 1000, fade }); }
+    });
+  }
+  function payOut(id, key, k, h, at, seat, s, first, hands = 1, roll = 0) {
+    const round = last.view.round, loud = !instant;
     if (first) return;
     const away = edge(seat, at, s), fade = seat === L.me ? 0 : -1;
     if (!stacks.has(key)) setStack(key, h.bet, at, away, s, { fade: -fade });
@@ -1019,15 +1090,15 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
       const crowded = (q) => [shoe.position, pile.position].some((b) => Math.hypot(b.x - q.x, b.z - q.z) < 1.15 * (L.tall ? 0.72 : 1) + 0.36 * s);
       if (hands === 1 && crowded({ x: at.x + n.x * gap, z: at.z + n.z * gap }) && !crowded({ x: at.x - n.x * gap, z: at.z - n.z * gap })) { n.x = -n.x; n.z = -n.z; }
       const F = hands > 1 ? { x: at.x - d.x * gap, z: at.z - d.z * gap } : { x: at.x + n.x * gap, z: at.z + n.z * gap };
-      if (h.result === "blackjack") keys.push(...pushLot(`win:${id}:${k}`, profit, { x: F.x - d.x * 0.22 * s, z: F.z - d.z * 0.22 * s }, d, n, door, side, s, T_CUT + late));
+      if (h.result === "blackjack") keys.push(...pushLot(`win:${key}`, profit, { x: F.x - d.x * 0.22 * s, z: F.z - d.z * 0.22 * s }, d, n, door, side, s, T_CUT + late));
       else {
         // The dealer cuts the amount from the tray and sets it down.
-        setStack(`win:${id}:${k}`, profit, F, door, s, { wait: T_CUT + late, ms: 1600, ease: shove, via: bankVia(side, F), fade: 1, hiss: 0.9 });
-        keys.push(`win:${id}:${k}`);
+        setStack(`win:${key}`, profit, F, door, s, { wait: T_CUT + late, ms: 1600, ease: shove, via: bankVia(side, F), fade: 1, hiss: 0.9 });
+        keys.push(`win:${key}`);
       }
     }
     // Then the whole lot is drawn in by the player: a push just goes back.
-    if (h.result === "blackjack" && seat === L.me) lean(1100, 3000, 1400); // down over the hand for the push and the spill
+    if (h.result === "blackjack" && seat === L.me && hands === 1) lean(1100, 3000, 1400); // down over the hand for the push and the spill
     soon(T_HOME + (late - roll) / 2, () => {
       if (phase !== "pay" || last.view.round !== round) return;
       if (loud) sound("slide", 0.8);
@@ -1094,7 +1165,7 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
 
   /** Your own hand is settled. The chips are moved for every seat by payOut; this is the table leaning in for a blackjack. */
   function win(kind) {
-    if (!L || kind !== "blackjack" || calm.matches || document.hidden) return;
+    if (!L || kind !== "blackjack" || calm.matches || document.hidden || last?.view.players.find((p) => p.id === last.you)?.hands.length > 1) return;
     const round = last?.view.round;
     if (!cam.push && phase === "pay" && round === last?.view.round) lean(1100, 2700, 1400); // payOut has usually done this already
   }
@@ -1107,9 +1178,10 @@ export async function createScene(canvas, { onFrame, onChange, sound }) {
     const seat = placeOf(last.view, last.you).get(id);
     if (!seat) return null;
     const p = last.view.players.find((x) => x.id === id), hands = Math.max(1, p.hands.length), n = p.hands[hand]?.cards.length || 1;
-    const right = spot(seat, n, n - 1, hand, hands), left = spot(seat, n, 0, hand, hands);
-    const edge = seat.x < 0 ? project(left.x - 0.4 * seat.s, 0, seat.z) : project(right.x + 0.4 * seat.s, 0, seat.z);
-    return { side: Math.sign(seat.x), edge, tag: project(seat.x, 0, seat.z + H / 2 * seat.s), total: project((left.x + right.x) / 2, 0, Math.min(left.z, right.z) - H / 2 * seat.s), bet: project(seat.bet.x, 0, seat.bet.z + 0.4 * (id === last.you ? 1.12 : L.tall ? 0.72 : 0.9)) };
+    const right = spot(seat, n, n - 1, hand, hands), left = spot(seat, n, 0, hand, hands), size1 = right.s;
+    const edge = seat.x < 0 ? project(left.x - 0.4 * size1, 0, seat.z) : project(spot(seat, 1, 0, hands - 1, hands).x + 0.5 * size1, 0, seat.z);
+    const count = p.hands.length || (p.bet ? p.boxes ?? 1 : 1), b = betSpot(seat, count, Math.min(hand, count - 1)), b0 = betSpot(seat, count, 0), b1 = betSpot(seat, count, count - 1);
+    return { side: Math.sign(seat.x), edge, tag: project(layout(seat, hands).x, 0, seat.z + H / 2 * size1), total: project((left.x + right.x) / 2, 0, Math.min(left.z, right.z) - H / 2 * size1), bet: project((b0.x + b1.x) / 2, 0, b0.z + 0.4 * b0.ring), extra: project(b.x, 0, b.z - (seat === L.me ? 0.95 : 0.6)) };
   }
 
   return { sync, resize, where, win, burst: () => win("blackjack"), shake, landed: (k) => landed.has(k), get results() { return results; }, get tall() { return !!L?.tall; }, idle: () => !jobs.size, stats: () => renderer.info.render,

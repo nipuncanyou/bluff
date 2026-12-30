@@ -3,7 +3,7 @@
 import { randomInt } from "node:crypto";
 import { Room } from "./rooms.js";
 import {
-  SPOTS, act, addPlayer, botBet, botMove, buyIn, cleanSettings, createTable, freeSpot, nextDeadline, placeBet, planBets, pressDeal,
+  SPOTS, act, addPlayer, botBet, botMove, buyIn, cleanSettings, createTable, freeSpot, insure, nextDeadline, placeBet, planBets, pressDeal,
   rebuy, removePlayer, restore, setDealer, setSettings, tick, viewFor,
 } from "./blackjack.js";
 
@@ -126,7 +126,11 @@ export class BlackjackRoom extends Room {
         if (out.ok && out.same) return;
         if (out.ok) this.addLog(`${me.name} changed the table settings.${out.later ? " They start with the next hand." : ""}`);
         break;
-      case "bet": out = this.step((g) => placeBet(g, member.id, msg.amount)); break;
+      case "bet": out = this.step((g) => placeBet(g, member.id, msg.amount, { hands: msg.hands, pair: msg.pair, three: msg.three })); break;
+      case "insure":
+        out = this.step((g) => insure(g, member.id, msg.yes));
+        if (out.ok && me && msg.yes) this.addLog(`${me.name} takes insurance.`);
+        break;
       case "rebuy":
         out = this.step((g) => rebuy(g, member.id, msg.amount));
         if (out.ok && me) this.addLog(`${me.name} bought ${msg.amount} more chips.`);
@@ -151,6 +155,10 @@ export class BlackjackRoom extends Room {
       const p = g.players.find((x) => x.id === g.turn.id);
       return { id: p.id, key: `${g.round}|${p.id}|${g.turn.h}|${p.hands[g.turn.h].cards.length}` };
     }
+    if (g.phase === "insure") {
+      const p = g.players.find((x) => x.hands.length && x.said === null && this.seat(x.id)?.bot);
+      return p ? { id: p.id, key: `insure|${g.round}|${p.id}` } : null;
+    }
     if (g.phase !== "bet") return null;
     // Bots only bet once a person has, or for a person who deals, so a table never plays by itself.
     const person = (id) => { const s = this.seat(id); return !!s && !s.bot; };
@@ -168,6 +176,7 @@ export class BlackjackRoom extends Room {
     const phase = this.game.phase;
     const out = this.step((g, ctx) => {
       const view = viewFor(g, id);
+      if (phase === "insure") return insure(g, id, false); // over time insurance only costs
       if (phase !== "bet") return act(g, id, botMove(view, id), ctx);
       if (view.can.rebuy) return rebuy(g, id, buyIn(view.settings, null).amount);
       return placeBet(g, id, botBet(view, rng) || -1);

@@ -11,10 +11,11 @@ let now = 1000;
 const wrap = () => ({ id: "fixture1", hostId: "p0", youId: "p0", seats, chat: [], log: [], game: { ...E.viewFor(g, "p0"), deadline: null } });
 const views = [];
 for (let r = 0; r < rounds; r++) {
-  for (const p of g.players) { if (p.chips < 50) p.chips += 1000; E.placeBet(g, p.id, [10, 50, 120, 260, 500][Math.floor(rnd() * 5)]); }
+  for (const p of g.players) { if (p.chips < 50) p.chips += 1000; const hands = 1 + Math.floor(rnd() * 3), side = () => (rnd() < 0.5 ? 10 : 0); E.placeBet(g, p.id, [10, 50, 120, 260][Math.floor(rnd() * 4)], { hands, pair: side(), three: side() }).ok || E.placeBet(g, p.id, 10); }
   E.planBets(g, { now, here: new Set(ids) });
   views.push(wrap());
   for (let step = 0; step < 80; step++) {
+    if (g.phase === "insure") for (const p of g.players) if (rnd() < 0.5) E.insure(g, p.id, rnd() < 0.6);
     if (g.phase === "play") { const v = E.viewFor(g, g.turn.id), c = v.can, m = c.split && rnd() < 0.6 ? "split" : c.double && rnd() < 0.3 ? "double" : rnd() < 0.5 ? "hit" : "stand"; now += 400; E.act(g, g.turn.id, m, { now }); }
     else { now = Math.max(now, E.nextDeadline(g) ?? now + 500); E.tick(g, { now }); }
     views.push(wrap());
@@ -41,7 +42,9 @@ for (const [width, height] of sizes) {
       const have = new Set(st.cards.map((c) => c.k));
       for (const c of want) if (!have.has(c)) faults.push(`view ${i} ${v.phase}: card ${c} missing`);
       for (const c of st.cards) { if (!want.has(c.k)) faults.push(`view ${i} ${v.phase}: card ${c.k} left behind`); else if (!c.to || Math.hypot(c.x - c.to.x, c.z - c.to.z) > 0.01 || Math.abs(c.flip - c.to.flip) > 0.01 || c.y > 0.2) faults.push(`view ${i}: card ${c.k} not in its place`); }
-      const bets = new Map(v.players.flatMap((p) => (p.hands.length ? p.hands : [{ bet: p.bet }]).map((h, n) => [`bet:${p.id}:${n}`, h.bet])).filter(([, b]) => b));
+      const half = (p, n) => p.hands.slice(0, n).filter((h) => h.box === p.hands[n].box).length;
+      const bets = new Map(v.players.flatMap((p) => [...(p.hands.length ? p.hands.map((h, n) => [`bet:${p.id}:${h.box}.${half(p, n)}`, h.bet]) : p.bet ? Array.from({ length: p.boxes }, (_, n) => [`bet:${p.id}:${n}.0`, p.bet]) : []),
+        ...(p.hands.length ? p.extras : p.bet ? Array.from({ length: p.boxes }, () => p) : []).flatMap((x, n) => [["pair", x.done], ["three", x.done], ["ins", x.insDone]].filter(([, over]) => !over).map(([kind]) => [`${kind}:${p.id}:${n}`, x[kind] ?? 0]))]).filter(([, b]) => b));
       for (const [key, bet] of bets) { const s = st.stacks.find((x) => x.k === key); if (!s) faults.push(`view ${i} ${v.phase}: no chips for ${key}`); else if (s.sum !== bet && bet < 30000) faults.push(`view ${i}: ${key} shows ${s.sum}, bet is ${bet}`); else if (s.off > 0.01) faults.push(`view ${i}: ${key} chips not in their place`); }
       for (const s of st.stacks) if (!bets.has(s.k)) faults.push(`view ${i} ${v.phase}: chips ${s.k} left behind`);
       if (Math.abs(st.cam.push) + Math.abs(st.cam.low) + Math.abs(st.cam.z) > 0.001) faults.push(`view ${i}: camera not back (${JSON.stringify(st.cam)})`);

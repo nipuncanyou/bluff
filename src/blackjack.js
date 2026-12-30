@@ -5,13 +5,14 @@ import { makeShoe, sealShoe } from "./fair.js";
 
 export const STEP = 10; // smallest chip, and every bet is a multiple of it
 export const SPOTS = 6;
+export const HANDS = 3; // the most hands one person can start a round with; each can be split once
 export const BUY = 1000; // the buy-in when none is named, pulled inside the table's limits
 // bet..pay are in step with public/blackjack/scene.js. dealer: how long a player dealer gets for each
 // step before the timer does it. away: the same for a turn with no time limit whose player is not here.
-export const TIME = { bet: 15_000, ready: 1000, card: 360, land: 1700, turn: 25_000, hole: 2700, draw: 2100, think: 1700, stand: 900, peek: 700, bust: 2900, pay: 8000, dealer: 6000, away: 20_000 };
-export const DEFAULTS = Object.freeze({ decks: 4, minBuy: 500, maxBuy: 5000, minBet: 10, maxBet: 1000, rebuy: true, turnTime: 25, playerDealer: true });
+export const TIME = { bet: 15_000, ready: 1000, card: 360, land: 1700, turn: 25_000, hole: 2700, draw: 2100, think: 1700, stand: 900, peek: 700, bust: 2900, pay: 8000, side: 4200, sideLost: 2600, insure: 12_000, dealer: 6000, away: 20_000 };
+export const DEFAULTS = Object.freeze({ decks: 4, minBuy: 500, maxBuy: 5000, minBet: 10, maxBet: 1000, rebuy: true, turnTime: 25, playerDealer: true, hands: HANDS, sideBets: true });
 
-const PHASES = ["bet", "deal", "play", "wait", "dealer", "pay"];
+const PHASES = ["bet", "deal", "side", "insure", "play", "wait", "dealer", "pay"];
 const MOVES = ["hit", "stand", "double", "split"];
 const TOP = 100_000;
 const BOOK = 300; // how many people who left the table are remembered
@@ -33,8 +34,32 @@ export function score(cards) {
   return { total: soft ? low + 10 : low, soft };
 }
 const natural = (cards) => cards.length === 2 && score(cards).total === 21;
+const isSplit = (p, h) => p.hands.some((x) => x !== h && x.box === h.box);
 /** 21 on two cards after a split is just 21. */
-const isBlackjack = (p, h) => p.hands.length === 1 && natural(h.cards);
+const isBlackjack = (p, h) => !isSplit(p, h) && natural(h.cards);
+
+// ---- side bets ----
+// Both are decided by cards everybody can see once the deal is done: a player's first two, and the dealer's open card.
+// The house always pays them, also when a player deals, so nobody's bank can be emptied by a 100 to 1 shot.
+// What they pay follows the number of decks, so that the house keeps less than 4 percent at every table (test/blackjack-extras.test.js).
+const PAIRS = { 2: [45, 12, 6], 4: [30, 12, 6], 6: [27, 12, 6], 8: [26, 12, 6] };
+const THREES = { 2: [100, 40, 30, 11, 6], 4: [100, 40, 30, 11, 5], 6: [100, 50, 30, 10, 5], 8: [100, 40, 30, 10, 5] };
+export const PAIR_NAMES = ["perfect", "coloured", "mixed"];
+export const THREE_NAMES = ["suited", "straightflush", "trips", "straight", "flush"];
+export const sidePays = (decks) => ({ pair: PAIRS[decks], three: THREES[decks] });
+const suitOf = (c) => c.at(-2);
+const red = (c) => "HD".includes(suitOf(c));
+export function pairHit([a, b]) {
+  if (rankOf(a) !== rankOf(b)) return null;
+  return suitOf(a) === suitOf(b) ? "perfect" : red(a) === red(b) ? "coloured" : "mixed";
+}
+export function threeHit(cards) {
+  const n = cards.map((c) => ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"].indexOf(rankOf(c)) + 1).sort((x, y) => x - y);
+  const suited = cards.every((c) => suitOf(c) === suitOf(cards[0]));
+  if (n[0] === n[2]) return suited ? "suited" : "trips";
+  const run = (n[1] === n[0] + 1 && n[2] === n[1] + 1) || (n[0] === 1 && n[1] === 12 && n[2] === 13);
+  return run ? (suited ? "straightflush" : "straight") : suited ? "flush" : null;
+}
 
 // ---- settings ----
 function settingsError(s) {
@@ -50,6 +75,8 @@ function settingsError(s) {
   if (typeof s.rebuy !== "boolean") return "Buying more chips is either on or off.";
   if (![15, 25, 40, 0].includes(s.turnTime)) return "Turn time can be 15, 25 or 40 seconds, or no limit.";
   if (typeof s.playerDealer !== "boolean") return "A player as dealer is either allowed or not.";
+  if (![1, 2, 3].includes(s.hands)) return "Players can play 1, 2 or 3 hands.";
+  if (typeof s.sideBets !== "boolean") return "Side bets are either on or off.";
   return null;
 }
 const pick = (base, from) => {
@@ -80,7 +107,7 @@ export function buyIn(s, raw) {
 
 // ---- the shoe ----
 /**
- * The most cards one round can ever use: every bettor splits, and every hand, the dealer's too,
+ * The most cards one round can ever use: every hand that is bet on splits, and every hand, the dealer's too,
  * is the longest the lowest cards of the whole shoe allow. A count only, so it shows nothing.
  */
 export function worstCase(decks, bettors) {
@@ -97,10 +124,10 @@ const left = (g) => g.shoe.cards.length - g.shoe.used;
 const draw = (g) => g.shoe.cards[g.shoe.used++];
 /** Cards that must be left for a hand to start: the worst case, and never less than a quarter of the shoe. */
 const reserve = (shoe, bettors) => Math.max(worstCase(shoe.decks, bettors), Math.ceil(shoe.cards.length / 4));
-/** How many people the cards left can serve whatever happens. */
+/** How many hands the cards left can serve whatever happens. */
 function room(g) {
   let n = 0;
-  while (n < SPOTS && worstCase(g.shoe.decks, n + 1) <= left(g)) n++;
+  while (n < SPOTS * HANDS && worstCase(g.shoe.decks, n + 1) <= left(g)) n++;
   return n;
 }
 
@@ -115,7 +142,8 @@ function openShoe(g, make = makeShoe) {
 /** A new shoe when this one is too low for the people at the table, or has the wrong number of decks. Only before any bet. */
 function fit(g, make) {
   if (g.phase !== "bet" || g.players.some((p) => p.bet)) return;
-  const bettors = Math.max(1, g.players.filter((p) => p.id !== g.dealerId).length);
+  // As many hands as people played last time, and room for one person to play more.
+  const bettors = Math.max(1, g.players.filter((p) => p.id !== g.dealerId).reduce((n, p) => n + Math.min(p.boxes, g.settings.hands), 0)) + g.settings.hands - 1;
   if (g.shoe.decks === g.settings.decks && (!g.shoe.used || left(g) >= reserve(g.shoe, bettors))) return;
   openShoe(g, make);
   g.shuffled = true;
@@ -123,7 +151,7 @@ function fit(g, make) {
 
 export function createTable({ settings, make } = {}) {
   const g = {
-    v: 2, phase: "bet", round: 0, settings: cleanSettings(settings), next: null, shoe: null, last: null,
+    v: 3, phase: "bet", round: 0, settings: cleanSettings(settings), next: null, shoe: null, last: null,
     shuffled: false, voided: false, dealer: [], dealerId: null, share: null, house: 0, players: [], book: {}, turn: null, deadline: null, ready: null, nudge: null,
   };
   openShoe(g, make);
@@ -148,7 +176,7 @@ export function addPlayer(g, id, spot, chips = buyIn(g.settings, null).amount, {
   // Where buying more is off, whoever comes back sits down with exactly the chips they left with.
   const back = !g.settings.rebuy && Number.isInteger(was.left);
   if (back) chips = was.left;
-  g.players.push({ id, spot, chips, bought: was.bought + (back ? 0 : chips), out: was.out - (back ? chips : 0), bet: 0, last: 0, hands: [] });
+  g.players.push({ id, spot, chips, bought: was.bought + (back ? 0 : chips), out: was.out - (back ? chips : 0), bet: 0, last: 0, boxes: 1, pair: 0, three: 0, said: null, extras: [], hands: [] });
   g.players.sort((a, b) => a.spot - b.spot); // the dealer goes round in this order
   trim(g);
   fit(g, make);
@@ -172,10 +200,10 @@ function spare(g) {
   const b = bank(g);
   if (!b) return Infinity;
   let n = b.chips;
-  for (const p of g.players) if (p !== b) n -= playing(g) ? owed(p) : g.phase === "bet" ? p.bet * 1.5 : 0;
+  for (const p of g.players) if (p !== b) n -= playing(g) ? owed(p) : g.phase === "bet" ? p.bet * p.boxes * 1.5 : 0;
   return n;
 }
-/** The biggest bet a bank of these chips covers for each of the other people at the table, at 3 to 2. */
+/** The most all the hands of one person can be bet: what a bank of these chips covers for each of the other people at the table, at 3 to 2. */
 function betShare(g, dealerId = g.dealerId) {
   const b = dealerId ? find(g, dealerId) : null;
   if (!b) return Infinity;
@@ -185,13 +213,26 @@ function betShare(g, dealerId = g.dealerId) {
 function trim(g) {
   if (g.phase !== "bet") return;
   const share = betShare(g);
-  for (const p of g.players) if (p.bet > share) p.bet = share >= g.settings.minBet ? share : 0;
+  for (const p of g.players) if (p.bet * p.boxes > share) {
+    const each = tens(share / p.boxes);
+    p.bet = each >= g.settings.minBet ? each : 0;
+    p.pair = Math.min(p.pair, p.bet); p.three = Math.min(p.three, p.bet);
+  }
 }
-/** The most this person may have as their bet right now. */
+/** Everything a bet costs: every hand, with its side bets. */
+const cost = (p) => (p.bet ? (p.bet + p.pair + p.three) * p.boxes : 0);
+/** Chips of this person on the table that are not settled yet. */
+const staked = (p) => p.hands.reduce((n, h) => n + (h.result ? 0 : h.bet), 0) + p.extras.reduce((n, x) => n + (x.done ? 0 : x.pair + x.three) + (x.insDone ? 0 : x.ins), 0);
+/** How many hands this person can play this round: what the cards left can serve, with one kept for everybody who has not bet. */
+function mostHands(g, p) {
+  const others = (idle) => g.players.reduce((n, x) => n + (x === p || x.id === g.dealerId ? 0 : x.bet ? x.boxes : idle), 0), n = room(g);
+  return Math.min(g.settings.hands, Math.max(n - others(1), n - others(0) >= 1 ? 1 : 0));
+}
+/** The most this person may have as their bet on one hand right now. */
 export function mostBet(g, id) {
   const p = seat(g, id);
   if (!p || g.phase !== "bet" || p.id === g.dealerId) return 0;
-  if (!p.bet && g.players.filter((x) => x.bet).length >= room(g)) return 0;
+  if (!mostHands(g, p)) return 0;
   const most = Math.min(g.settings.maxBet, tens(p.chips), betShare(g));
   return most >= g.settings.minBet ? most : 0;
 }
@@ -202,7 +243,7 @@ function coverLeft(g, id) {
   const p = find(g, id);
   return Math.max(0, g.share - (p && p.hands.length ? owed(p) : 0));
 }
-const mayTake = (g, p) => { const share = betShare(g, p.id); return g.players.every((x) => x === p || x.bet <= share); };
+const mayTake = (g, p) => { const share = betShare(g, p.id); return g.players.every((x) => x === p || x.bet * x.boxes <= share); };
 function mayDeal(g, id) {
   const p = seat(g, id);
   return !!p && g.phase === "bet" && g.settings.playerDealer && !g.dealerId && p.chips >= g.settings.minBet * 3 && mayTake(g, p);
@@ -254,28 +295,41 @@ export function planBets(g, { now, here }) {
     g.nudge = dealerHere && g.deadline > Math.max(now, g.ready) ? "start" : null;
     return;
   }
+  // Insurance waits for everybody who is here and can take it, and no longer.
+  if (g.phase === "insure") {
+    if (!g.players.some((p) => here.has(p.id) && !p.gone && insurance(g, p))) g.deadline = Math.min(g.deadline, now + TIME.peek);
+    return;
+  }
   // A player dealer who is not here sets no pace: the cards come when they are ready.
   if (g.nudge && !dealerHere) { g.nudge = null; g.deadline = Math.min(g.deadline, Math.max(now, g.ready)); }
   // No turn limit: wait for somebody who is here, but not for an empty chair.
   if (g.phase === "play" && !g.settings.turnTime) g.deadline = here.has(g.turn.id) ? null : g.deadline ?? now + TIME.away;
 }
 
-export function placeBet(g, id, amount) {
+/** The same bet on 1 to 3 hands, and if wanted the same side bets beside each. */
+export function placeBet(g, id, amount, { hands = 1, pair = 0, three = 0 } = {}) {
   const p = seat(g, id);
   if (!p) return fail("Sit down first.");
   if (g.phase !== "bet") return fail("Wait for the next hand.");
   if (p.id === g.dealerId) return fail("The dealer does not bet.");
   if (!Number.isInteger(amount) || amount < 0 || amount % STEP) return fail("That bet is not valid.");
   const s = g.settings;
+  if (![hands, pair, three].every(Number.isInteger) || hands < 1 || pair < 0 || three < 0 || pair % STEP || three % STEP) return fail("That bet is not valid.");
   if (amount) {
-    if (amount > p.chips) return fail("You do not have that many chips.");
+    if (hands > s.hands) return fail(s.hands === 1 ? "This table plays one hand each." : `You can play up to ${s.hands} hands.`);
+    if ((pair || three) && !s.sideBets) return fail("This table has no side bets.");
+    if (pair > amount || three > amount) return fail("A side bet cannot be bigger than the bet on the hand.");
+    if ((amount + pair + three) * hands > p.chips) return fail("You do not have that many chips.");
     if (amount < s.minBet) return fail(`The smallest bet is ${s.minBet}.`);
     if (amount > s.maxBet) return fail(`The most you can bet is ${s.maxBet}.`);
-    if (!p.bet && g.players.filter((x) => x.bet).length >= room(g)) return fail("The shoe is nearly done. You are in from the next hand.");
-    const most = betShare(g);
-    if (amount > most) return fail(most >= s.minBet ? `The dealer's chips cover a bet of ${most} for each player.` : "The dealer's chips cannot cover a bet right now.");
+    const free = mostHands(g, p);
+    if (!free) return fail("The shoe is nearly done. You are in from the next hand.");
+    if (hands > free) return fail(`This shoe has cards for ${free} of your hands right now.`);
+    const most = tens(betShare(g) / hands);
+    if (amount > most) return fail(most >= s.minBet ? `The dealer's chips cover a bet of ${most} for each player${hands > 1 ? ", on each hand" : ""}.` : "The dealer's chips cannot cover a bet right now.");
   }
   p.bet = amount;
+  if (amount) Object.assign(p, { boxes: hands, pair, three });
   return done;
 }
 
@@ -306,7 +360,8 @@ function useSettings(g, s, make) {
   g.settings = s;
   g.next = null;
   // A new deck count means a new seal, and a seal comes before the bets.
-  for (const p of g.players) if (p.bet && (decks || p.bet < s.minBet || p.bet > s.maxBet)) p.bet = 0;
+  for (const p of g.players) if (p.bet && (decks || p.bet < s.minBet || p.bet > s.maxBet || p.boxes > s.hands || (!s.sideBets && p.pair + p.three))) p.bet = 0;
+  for (const p of g.players) { p.boxes = Math.min(p.boxes, s.hands); if (!s.sideBets) p.pair = p.three = 0; }
   tidy(g, make);
 }
 /** The host changes the table. In force now if nobody is playing a hand, else from the next betting time. */
@@ -334,7 +389,8 @@ function deal(g, { now, make }) {
   if (b) b.bet = 0;
   trim(g); // every bet was checked when it was placed: this is the same sum once more, where it counts
   const list = g.players.filter((p) => p.bet && p !== b);
-  if (!list.length || left(g) < worstCase(g.shoe.decks, list.length)) {
+  const boxes = list.reduce((n, p) => n + p.boxes, 0);
+  if (!list.length || left(g) < worstCase(g.shoe.decks, boxes)) {
     const short = list.length > 0;
     for (const p of g.players) p.bet = 0;
     g.deadline = g.ready = g.nudge = null;
@@ -343,20 +399,88 @@ function deal(g, { now, make }) {
   }
   g.round++;
   for (const p of list) {
-    p.chips -= p.bet;
+    p.chips -= cost(p);
     p.last = p.bet;
-    p.hands = [{ cards: [], bet: p.bet, over: false, result: null, paid: 0 }];
+    p.said = null;
+    p.hands = Array.from({ length: p.boxes }, (_, box) => ({ box, cards: [], bet: p.bet, over: false, result: null, paid: 0 }));
+    p.extras = p.hands.map(() => ({ pair: p.pair, three: p.three, ins: 0, pairHit: null, threeHit: null, pairPaid: 0, threePaid: 0, insPaid: 0, done: !(p.pair + p.three), insDone: true }));
   }
   g.share = b ? Math.floor(b.chips / list.length) : null; // each hand's part of the bank, for doubles and splits
   g.dealer = [];
   for (let i = 0; i < 2; i++) {
-    for (const p of list) p.hands[0].cards.push(draw(g));
+    for (const p of list) for (const h of p.hands) h.cards.push(draw(g));
     g.dealer.push(draw(g));
   }
   g.phase = "deal";
   g.shuffled = false;
   g.ready = g.nudge = null;
-  g.deadline = now + (list.length + 1) * 2 * TIME.card + TIME.land;
+  g.pace = Math.round(Math.max(200, Math.min(TIME.card, 6000 / (boxes * 2 + 2)))); // a full table is dealt a little quicker
+  g.deadline = now + (boxes + 1) * 2 * g.pace + TIME.land;
+}
+
+/** Side bets are settled as soon as the cards they are about lie open, before anybody plays. */
+function settleSides(g) {
+  const pays = sidePays(g.shoe.decks);
+  let any = false, hit = false;
+  for (const p of inRound(g)) p.extras.forEach((x, i) => {
+    if (x.done) return;
+    any = x.done = true;
+    const cards = p.hands[i].cards; // nobody has split yet
+    if (x.pair) { x.pairHit = pairHit(cards); if (x.pairHit) x.pairPaid = x.pair * (1 + pays.pair[PAIR_NAMES.indexOf(x.pairHit)]); }
+    if (x.three) { x.threeHit = threeHit([...cards, g.dealer[0]]); if (x.threeHit) x.threePaid = x.three * (1 + pays.three[THREE_NAMES.indexOf(x.threeHit)]); }
+    const paid = x.pairPaid + x.threePaid;
+    hit ||= paid > 0;
+    p.chips += paid;
+    g.house += x.pair + x.three - paid;
+  });
+  return any ? (hit ? "hit" : "lost") : null;
+}
+
+/** What insurance costs this person: half the bet on every hand. 0 when it is not theirs to take. */
+function insurance(g, p) {
+  if (g.phase !== "insure" || !p.hands.length || p.said !== null) return 0;
+  const n = p.hands.reduce((sum, h) => sum + h.bet / 2, 0);
+  return n <= p.chips ? n : 0;
+}
+/** Yes or no to insurance, for all of your hands at once. */
+export function insure(g, id, yes) {
+  const p = seat(g, id);
+  if (typeof yes !== "boolean") return fail("That message is not valid.");
+  if (g.phase !== "insure" || !p || !p.hands.length) return fail("There is no insurance to take right now.");
+  if (p.said !== null) return fail("You have answered already.");
+  if (yes) {
+    const n = insurance(g, p);
+    if (!n) return fail("You do not have the chips for insurance.");
+    p.chips -= n;
+    p.hands.forEach((h, i) => { p.extras[i].ins = h.bet / 2; p.extras[i].insDone = false; });
+  }
+  p.said = yes;
+  return done;
+}
+/** Insurance pays 2 to 1. The bank that takes the bets pays it, and a lost bet always covers it. */
+function settleInsurance(g, won) {
+  const b = bank(g);
+  for (const p of inRound(g)) for (const x of p.extras) {
+    if (x.insDone) continue;
+    x.insDone = true;
+    x.insPaid = won ? x.ins * 3 : 0;
+    p.chips += x.insPaid;
+    if (b) b.chips += x.ins - x.insPaid; else g.house += x.ins - x.insPaid;
+  }
+}
+
+/** The deal is done and the side bets are settled: insurance if the dealer shows an ace, else straight to the peek. */
+function offer(g, now) {
+  if (rankOf(g.dealer[0]) !== "A") return peek(g, now);
+  g.phase = "insure";
+  g.deadline = now + TIME.insure;
+}
+/** The dealer looks at the hole card first, so nobody doubles into a blackjack. */
+function peek(g, now) {
+  const bj = natural(g.dealer);
+  if (!bj) settleInsurance(g, false);
+  for (const p of inRound(g)) for (const h of p.hands) if (bj || natural(h.cards)) h.over = true;
+  next(g, now, TIME.peek);
 }
 
 /** Why a move is refused, or null. */
@@ -364,7 +488,7 @@ function refusal(g, p, h, move) {
   if (move === "hit" || move === "stand") return null;
   const word = move === "split" ? "split" : "double";
   if (h.cards.length !== 2) return `You cannot ${word} that hand.`;
-  if (move === "split" && (p.hands.length !== 1 || points(h.cards[0]) !== points(h.cards[1]))) return "You cannot split that hand.";
+  if (move === "split" && (isSplit(p, h) || points(h.cards[0]) !== points(h.cards[1]))) return "You cannot split that hand.";
   if (p.chips < h.bet) return `You do not have the chips to ${word}.`;
   if (bank(g) && owed(p) + h.bet > g.share) return "The dealer's chips cannot cover that.";
   return null;
@@ -387,7 +511,7 @@ function apply(g, p, i, move, now) {
   if (move === "split") {
     p.chips -= h.bet;
     const aces = rankOf(h.cards[0]) === "A";
-    p.hands = h.cards.map((c) => ({ cards: [c, draw(g)], bet: h.bet, over: aces, result: null, paid: 0 }));
+    p.hands.splice(i, 1, ...h.cards.map((c) => ({ box: h.box, cards: [c, draw(g)], bet: h.bet, over: aces, result: null, paid: 0 })));
   }
   for (const x of p.hands) if (score(x.cards).total >= 21) x.over = true;
   return true;
@@ -421,6 +545,7 @@ function settle(g, now) {
   const house = score(g.dealer).total;
   const houseBj = natural(g.dealer);
   const b = bank(g);
+  settleInsurance(g, houseBj);
   for (const p of inRound(g)) for (const h of p.hands) {
     const mine = score(h.cards).total;
     const bj = isBlackjack(p, h);
@@ -438,6 +563,10 @@ function settle(g, now) {
 
 /** The round cannot go on (no card left): every bet goes back as it was, to everybody. */
 function callOff(g, now) {
+  for (const p of inRound(g)) for (const x of p.extras) {
+    if (!x.done) { x.done = true; x.pairPaid = x.pair; x.threePaid = x.three; p.chips += x.pair + x.three; }
+    if (!x.insDone) { x.insDone = true; x.insPaid = x.ins; p.chips += x.ins; }
+  }
   for (const p of inRound(g)) for (const h of p.hands) {
     if (h.result) continue;
     h.over = true;
@@ -454,7 +583,7 @@ function callOff(g, now) {
 
 function reset(g, { make } = {}) {
   for (const p of g.players.filter((x) => x.gone)) goes(g, p);
-  for (const p of g.players) { p.bet = 0; p.hands = []; }
+  for (const p of g.players) { p.bet = 0; p.hands = []; p.extras = []; p.said = null; }
   g.dealer = [];
   g.turn = null;
   g.phase = "bet";
@@ -475,11 +604,14 @@ export function tick(g, ctx) {
   switch (g.phase) {
     case "bet": return deal(g, ctx);
     case "deal": {
-      // The dealer looks at the hole card first, so nobody doubles into a blackjack.
-      const bj = natural(g.dealer);
-      for (const p of inRound(g)) if (bj || natural(p.hands[0].cards)) p.hands[0].over = true;
-      return next(g, now, TIME.peek);
+      const sides = settleSides(g);
+      if (!sides) return offer(g, now);
+      g.phase = "side";
+      g.deadline = now + (sides === "hit" ? TIME.side : TIME.sideLost);
+      return;
     }
+    case "side": return offer(g, now);
+    case "insure": return peek(g, now); // no answer is a no
     case "play": {
       const p = find(g, g.turn.id);
       p.hands[g.turn.h].over = true; // out of time is a stand
@@ -499,17 +631,18 @@ export function act(g, id, move, { now }) {
   if (!MOVES.includes(move)) return fail("That move is not valid.");
   const p = seat(g, id);
   if (g.phase !== "play" || !p || g.turn.id !== id) return fail("It is not your turn.");
-  const error = refusal(g, p, p.hands[g.turn.h], move);
+  const h = p.hands[g.turn.h];
+  const error = refusal(g, p, h, move);
   if (error) return fail(error);
   if (!apply(g, p, g.turn.h, move, now)) return done;
-  if (p.hands[g.turn.h].over) next(g, now, move === "stand" ? TIME.stand : score(p.hands.at(-1).cards).total > 21 ? TIME.bust : TIME.think); // a hand that went over is seen, and taken away, first
+  if (p.hands[g.turn.h].over) next(g, now, move === "stand" ? TIME.stand : score(h.cards).total > 21 ? TIME.bust : TIME.think); // a hand that went over is seen, and taken away, first
   else g.deadline = turnEnd(g, now);
   return done;
 }
 
 /** Nobody is left to watch: the round is played to its end at once. */
 function runOut(g, ctx) {
-  for (let i = 0; i < 100 && g.phase !== "bet" && g.deadline !== null; i++) tick(g, { ...ctx, now: g.deadline });
+  for (let i = 0; i < 200 && g.phase !== "bet" && g.deadline !== null; i++) tick(g, { ...ctx, now: g.deadline });
   if (g.phase === "bet") return;
   callOff(g, ctx.now);
   reset(g, ctx);
@@ -536,7 +669,7 @@ export function removePlayer(g, id, ctx) {
 // ---- what is sent ----
 /** What one person may see: never the shoe or its salt, and the hole card only once it is turned. */
 export function viewFor(g, id) {
-  const hidden = ["deal", "play", "wait"].includes(g.phase);
+  const hidden = ["deal", "side", "insure", "play", "wait"].includes(g.phase);
   const me = seat(g, id);
   const s = g.shoe;
   return {
@@ -544,11 +677,14 @@ export function viewFor(g, id) {
     dealer: hidden ? g.dealer.map((c, i) => (i ? null : c)) : g.dealer,
     dealerId: g.dealerId,
     players: g.players.map((p) => ({
-      id: p.id, spot: p.spot, chips: p.chips, bought: p.bought, out: p.out, bet: p.bet, last: p.last, gone: !!p.gone, ...(p.name ? { name: p.name } : {}),
-      hands: p.hands.map((h) => ({ cards: h.cards, bet: h.bet, over: h.over, result: h.result, paid: h.paid })),
+      id: p.id, spot: p.spot, chips: p.chips, bought: p.bought, out: p.out, bet: p.bet, last: p.last, boxes: p.boxes, pair: p.pair, three: p.three, staked: g.phase === "bet" ? cost(p) : staked(p), said: p.said, gone: !!p.gone, ...(p.name ? { name: p.name } : {}),
+      extras: p.extras.map((x) => ({ pair: x.pair, three: x.three, ins: x.ins, pairHit: x.pairHit, threeHit: x.threeHit, pairPaid: x.pairPaid, threePaid: x.threePaid, insPaid: x.insPaid, done: x.done, insDone: x.insDone })),
+      hands: p.hands.map((h) => ({ box: h.box, split: isSplit(p, h), cards: h.cards, bet: h.bet, over: h.over, result: h.result, paid: h.paid })),
     })),
     settings: g.next ?? g.settings,
     decks: s.decks,
+    pays: sidePays(s.decks),
+    pace: g.pace ?? TIME.card,
     shoe: { left: left(g), total: s.cards.length },
     coverLeft: coverLeft(g, id),
     can: {
@@ -557,6 +693,8 @@ export function viewFor(g, id) {
       dealer: mayDeal(g, id),
       rebuy: !!me && g.phase === "bet" && g.settings.rebuy && me.chips < g.settings.minBet,
       bet: mostBet(g, id),
+      hands: me && g.phase === "bet" && g.dealerId !== id ? mostHands(g, me) : 0,
+      insure: me ? insurance(g, me) : 0,
     },
     fair: { seal: s.seal, shoeNo: s.no, last: g.last },
   };
@@ -564,7 +702,7 @@ export function viewFor(g, id) {
 
 // ---- saved tables ----
 function sound(g) {
-  if (!isObject(g) || g.v !== 2 || !PHASES.includes(g.phase)) return false;
+  if (!isObject(g) || g.v !== 3 || !PHASES.includes(g.phase)) return false;
   if (!isObject(g.settings) || settingsError(g.settings) || (g.next !== null && (!isObject(g.next) || settingsError(g.next)))) return false;
   const s = g.shoe;
   if (!isObject(s) || !Array.isArray(s.cards) || !s.cards.every((c) => isText(c) && rankOf(c)) || new Set(s.cards).size !== s.cards.length) return false;
@@ -577,9 +715,11 @@ function sound(g) {
   const table = [...g.dealer];
   for (const p of g.players) {
     if (!isObject(p) || !isText(p.id) || !Number.isInteger(p.spot) || p.spot < 0 || p.spot >= SPOTS || !Array.isArray(p.hands)) return false;
-    if (![p.chips, p.bought, p.out, p.bet, p.last].every(count) || p.hands.length > 2) return false;
+    if (![p.chips, p.bought, p.out, p.bet, p.last, p.pair, p.three].every(count) || p.hands.length > HANDS * 2) return false;
+    if (![1, 2, 3].includes(p.boxes) || ![null, true, false].includes(p.said) || !Array.isArray(p.extras) || (p.hands.length ? p.extras.length !== p.boxes : p.extras.length)) return false;
+    for (const x of p.extras) if (!isObject(x) || ![x.pair, x.three, x.ins, x.pairPaid, x.threePaid, x.insPaid].every(count) || typeof x.done !== "boolean" || typeof x.insDone !== "boolean") return false;
     for (const h of p.hands) {
-      if (!isObject(h) || !Array.isArray(h.cards) || !h.cards.length || !count(h.bet) || !h.bet || typeof h.over !== "boolean" || !Number.isFinite(h.paid)) return false;
+      if (!isObject(h) || !Number.isInteger(h.box) || !p.extras[h.box] || !Array.isArray(h.cards) || !h.cards.length || !count(h.bet) || !h.bet || typeof h.over !== "boolean" || !Number.isFinite(h.paid)) return false;
       table.push(...h.cards);
     }
   }
@@ -620,10 +760,11 @@ export function restore(raw, { settings, make, force = false } = {}) {
     if (!isObject(p) || !isText(p.id) || p.gone || find(g, p.id)) continue;
     let chips = whole(p.chips);
     if (open && Array.isArray(p.hands)) for (const h of p.hands) if (isObject(h) && h.result == null) chips += whole(h.bet);
+    if (open && Array.isArray(p.extras)) for (const x of p.extras) if (isObject(x)) chips += (x.done ? 0 : whole(x.pair) + whole(x.three)) + (x.insDone ? 0 : whole(x.ins));
     const spot = Number.isInteger(p.spot) && p.spot >= 0 && p.spot < SPOTS && !g.players.some((x) => x.spot === p.spot) ? p.spot : freeSpot(g, [0, 1, 2, 3, 4, 5]);
     if (spot === undefined) continue;
     const bought = Number.isFinite(p.bought) ? whole(p.bought) : BUY * (1 + whole(p.refills)); // the old version gave 1,000 at a time
-    g.players.push({ id: p.id, spot, chips, bought, out: whole(p.out), bet: 0, last: whole(p.last), hands: [] });
+    g.players.push({ id: p.id, spot, chips, bought, out: whole(p.out), bet: 0, last: whole(p.last), boxes: 1, pair: 0, three: 0, said: null, extras: [], hands: [] });
   }
   if (isObject(raw.book)) for (const [id, b] of Object.entries(raw.book).slice(-BOOK)) if (isObject(b) && !find(g, id)) g.book[id] = { bought: whole(b.bought), out: whole(b.out), ...(b.left === undefined ? {} : { left: Math.min(whole(b.left), whole(b.out)) }) };
   g.players.sort((a, b) => a.spot - b.spot);

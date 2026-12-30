@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
 import {
-  BUY, DEFAULTS, SPOTS, TIME, act, addPlayer, botBet, botMove, buyIn, choices, cleanSettings, createTable, mostBet, patchSettings, placeBet,
+  BUY, DEFAULTS, SPOTS, TIME, act, addPlayer, botBet, botMove, buyIn, choices, cleanSettings, createTable, insure, mostBet, patchSettings, placeBet,
   planBets, pressDeal, rebuy, removePlayer, restore, score, setDealer, setSettings, tick, viewFor, worstCase,
 } from "../src/blackjack.js";
 import { BlackjackRoom } from "../src/blackjack-room.js";
@@ -55,7 +55,7 @@ function assertNoSecrets(g, sent, note = "") {
   assert.ok(!text.includes(g.shoe.salt), "salt " + note);
   assert.ok(!/"(salt|cards\w*)":\s*"/.test(text.replace(/"cards":\[/g, "")), "no stray secret field " + note);
   const hidden = g.shoe.cards.slice(g.shoe.used);
-  if (["deal", "play", "wait"].includes(g.phase)) hidden.push(g.dealer[1]);
+  if (["deal", "side", "insure", "play", "wait"].includes(g.phase)) hidden.push(g.dealer[1]);
   for (const c of hidden) assert.ok(!text.includes(`"${c}"`), `hidden card ${c} in phase ${g.phase} ${note}`);
 }
 
@@ -65,7 +65,7 @@ test("scores aces both ways", () => {
 });
 
 test("settings: defaults, good patches, and bad ones refused whole with a sentence", () => {
-  assert.deepEqual(DEFAULTS, { decks: 4, minBuy: 500, maxBuy: 5000, minBet: 10, maxBet: 1000, rebuy: true, turnTime: 25, playerDealer: true });
+  assert.deepEqual(DEFAULTS, { decks: 4, minBuy: 500, maxBuy: 5000, minBet: 10, maxBet: 1000, rebuy: true, turnTime: 25, playerDealer: true, hands: 3, sideBets: true });
   assert.deepEqual(createTable().settings, DEFAULTS);
   for (const patch of [{ decks: 2 }, { decks: 8, turnTime: 0 }, { minBuy: 100, maxBuy: 100000, maxBet: 100000 }, { minBet: 500, maxBet: 500 }, { rebuy: false, playerDealer: false }, { turnTime: 40 }, {}]) {
     const out = patchSettings(DEFAULTS, patch);
@@ -74,7 +74,7 @@ test("settings: defaults, good patches, and bad ones refused whole with a senten
   }
   for (const patch of [
     { decks: 3 }, { decks: "4" }, { decks: 1 }, { minBuy: 90 }, { minBuy: 105 }, { minBuy: 6000 }, { maxBuy: 100010 }, { maxBuy: 400 }, { minBet: 0 }, { minBet: 15 },
-    { minBet: 2000 }, { maxBet: 5010 }, { maxBet: 5 }, { maxBet: 10.5 }, { rebuy: 1 }, { turnTime: 30 }, { turnTime: null }, { playerDealer: "yes" },
+    { minBet: 2000 }, { maxBet: 5010 }, { maxBet: 5 }, { maxBet: 10.5 }, { rebuy: 1 }, { turnTime: 30 }, { turnTime: null }, { playerDealer: "yes" }, { hands: 0 }, { hands: 4 }, { hands: "2" }, { sideBets: 1 },
     { decks: 6, maxBet: 999999 }, null, "x", 5, [],
   ]) {
     const out = patchSettings(DEFAULTS, patch);
@@ -243,7 +243,7 @@ test("the reshuffle point: no round can ever run the shoe dry", () => {
   }
   // A table reshuffles when the cards left could not serve everybody sitting there, and never under a quarter of the shoe.
   for (const [decks, seats, need] of [[2, 6, 73], [2, 1, 29], [8, 1, 104], [6, 6, 112], [4, 3, 65]]) {
-    const g = Object.assign(createTable({ settings: { decks } }), { t: 0 });
+    const g = Object.assign(createTable({ settings: { decks, hands: 1 } }), { t: 0 });
     for (let i = 0; i < seats; i++) addPlayer(g, "p" + i, i, 1000);
     const roundEndingWith = (left) => {
       placeBet(g, "p0", 10);
@@ -260,7 +260,7 @@ test("the reshuffle point: no round can ever run the shoe dry", () => {
     assert.deepEqual([g.shoe.no, g.shuffled, g.shoe.used], [2, true, 0], `${decks} decks, ${seats} seats: ${need - 1} left is a new shoe`);
   }
   // Somebody who sits down after the bets, when the cards left cannot serve one more, plays from the next hand.
-  const g = createTable({ settings: { decks: 2 } });
+  const g = createTable({ settings: { decks: 2, hands: 1 } });
   addPlayer(g, "a", 0, 1000); addPlayer(g, "b", 1, 1000);
   g.shoe.used = 104 - worstCase(2, 2);
   placeBet(g, "a", 10);
@@ -272,7 +272,7 @@ test("the reshuffle point: no round can ever run the shoe dry", () => {
 });
 
 test("a new shoe is sealed before any bet, and the old one is published and proves itself", () => {
-  const g = createTable({ settings: { decks: 2 } });
+  const g = createTable({ settings: { decks: 2, hands: 1 } });
   for (let i = 0; i < 3; i++) addPlayer(g, "p" + i, i, 100000);
   let now = 0;
   const seen = new Map(); // shoe number -> cards that were on the table
@@ -360,10 +360,10 @@ test("the hole card, the shoe and the salt never leave the server early, for any
   g.players[0].secret = "x"; g.players[0].hands[0].secret = "y"; g.secret = "z";
   const v = viewFor(g, "p0");
   assert.ok(!JSON.stringify(v).includes("secret"));
-  assert.deepEqual(Object.keys(v).sort(), ["can", "coverLeft", "deadline", "dealer", "dealerId", "decks", "fair", "phase", "players", "round", "settings", "shoe", "shuffled", "turn", "voided"]);
-  assert.deepEqual(Object.keys(v.players[0]).sort(), ["bet", "bought", "chips", "gone", "hands", "id", "last", "out", "spot"]);
-  assert.deepEqual(Object.keys(v.players[0].hands[0]).sort(), ["bet", "cards", "over", "paid", "result"]);
-  assert.deepEqual(Object.keys(v.can).sort(), ["bet", "deal", "dealer", "double", "hit", "rebuy", "split", "stand"]);
+  assert.deepEqual(Object.keys(v).sort(), ["can", "coverLeft", "deadline", "dealer", "dealerId", "decks", "fair", "pace", "pays", "phase", "players", "round", "settings", "shoe", "shuffled", "turn", "voided"]);
+  assert.deepEqual(Object.keys(v.players[0]).sort(), ["bet", "bought", "boxes", "chips", "extras", "gone", "hands", "id", "last", "out", "pair", "said", "spot", "staked", "three"]);
+  assert.deepEqual(Object.keys(v.players[0].hands[0]).sort(), ["bet", "box", "cards", "over", "paid", "result", "split"]);
+  assert.deepEqual(Object.keys(v.can).sort(), ["bet", "deal", "dealer", "double", "hands", "hit", "insure", "rebuy", "split", "stand"]);
   assert.deepEqual(Object.keys(v.fair).sort(), ["last", "seal", "shoeNo"]);
   assert.deepEqual(Object.keys(v.shoe).sort(), ["left", "total"]);
 });
@@ -806,23 +806,24 @@ test("20,000 wild rounds: random settings, leaving, dealer changes and saving; n
   const make = (n) => makeShoe(n, pick);
   let g = createTable({ make });
   const IDS = ["a", "b", "c", "d", "e", "f", "g", "h"];
-  let now = 0, house = 0, rounds = 0, banked = 0, voided = 0, left = 0, swaps = 0, saves = 0, shoes = 0, looks = 0, pressed = 0;
+  let many = 0, sideWins = 0, insured = 0;
+  let now = 0, rounds = 0, banked = 0, voided = 0, left = 0, swaps = 0, saves = 0, shoes = 0, looks = 0, pressed = 0;
   const seals = new Map();
   /** Everything every person ever had, against what they bought: only the house's own hands may move it. */
+  const cost = (p) => (p.bet + p.pair + p.three) * p.boxes;
   const audit = (where) => {
     let sum = 0;
     for (const p of g.players) {
       assert.ok(Number.isInteger(p.chips) && p.chips >= 0, `${where}: chips ${p.chips}`);
-      sum += p.chips + p.out - p.bought + p.hands.reduce((n, h) => n + (h.result ? 0 : h.bet), 0);
+      sum += p.chips + p.out - p.bought + p.hands.reduce((n, h) => n + (h.result ? 0 : h.bet), 0) + p.extras.reduce((n, x) => n + (x.done ? 0 : x.pair + x.three) + (x.insDone ? 0 : x.ins), 0);
     }
     for (const b of Object.values(g.book)) sum += b.out - b.bought;
-    assert.equal(sum, house + unseen, where);
-    assert.equal(g.house + house + unseen, 0, "the table's own count of what the house won");
+    assert.equal(sum + g.house, 0, where + ": what people are up is exactly what the house is down");
     const on = tableCards(g);
     assert.equal(new Set(on).size, on.length, where);
     const b = g.dealerId && who(g, g.dealerId);
     if (b && !["bet", "pay"].includes(g.phase)) {
-      const owed = g.players.reduce((n, p) => n + p.hands.reduce((m, h) => m + (h.result ? 0 : p.hands.length === 1 && h.cards.length === 2 && score(h.cards).total === 21 ? h.bet * 1.5 : h.bet), 0), 0);
+      const owed = g.players.reduce((n, p) => n + p.hands.reduce((m, h) => m + (h.result ? 0 : !p.hands.some((x) => x !== h && x.box === h.box) && h.cards.length === 2 && score(h.cards).total === 21 ? h.bet * 1.5 : h.bet), 0), 0);
       assert.ok(owed <= b.chips, `${where}: the bank owes ${owed} at worst and holds ${b.chips}`);
     }
   };
@@ -830,8 +831,8 @@ test("20,000 wild rounds: random settings, leaving, dealer changes and saving; n
     assert.equal(g.phase, "pay");
     rounds++;
     if (g.voided) voided++;
-    if (g.dealerId) { banked++; return; }
-    for (const p of g.players) for (const h of p.hands) house += h.paid - h.bet;
+    if (g.dealerId) banked++;
+    for (const p of g.players) { if (p.boxes > 1 && p.hands.length) many++; for (const x of p.extras) { if (x.pairPaid + x.threePaid) sideWins++; if (x.ins) insured++; } }
   };
   /** A new shoe: its seal is there before any bet, and the one before it proves itself. */
   const noteShoe = () => {
@@ -849,7 +850,7 @@ test("20,000 wild rounds: random settings, leaving, dealer changes and saving; n
     const minBet = one([10, 10, 20, 50, 100]);
     const maxBet = Math.max(minBet, one([100, 200, 500, 1000]));
     const maxBuy = Math.max(maxBet, one([1000, 2000, 5000]));
-    return { decks: one([2, 2, 4, 6, 8]), minBet, maxBet, maxBuy, minBuy: Math.min(maxBuy, one([100, 500, 1000])), rebuy: chance(0.8), turnTime: one([15, 25, 40, 0]), playerDealer: chance(0.8) };
+    return { decks: one([2, 2, 4, 6, 8]), minBet, maxBet, maxBuy, minBuy: Math.min(maxBuy, one([100, 500, 1000])), rebuy: chance(0.8), turnTime: one([15, 25, 40, 0]), playerDealer: chance(0.8), hands: one([1, 2, 3, 3]), sideBets: chance(0.8) };
   };
   const sit = () => {
     const id = one(IDS);
@@ -861,13 +862,10 @@ test("20,000 wild rounds: random settings, leaving, dealer changes and saving; n
     addPlayer(g, id, spot, buy.amount, { make });
     noteShoe();
   };
-  let unseen = 0; // hands settled at once because the last people left: nobody saw them paid
   const leave = () => {
     if (!g.players.length) return;
-    const was = [g.phase, g.house];
     removePlayer(g, one(g.players).id, { now, make });
     left++;
-    if (was[0] !== "bet" && was[0] !== "pay" && g.phase === "bet") unseen -= g.house - was[1];
     noteShoe();
   };
   /** Saved and read back, as a restart would. */
@@ -896,6 +894,10 @@ test("20,000 wild rounds: random settings, leaving, dealer changes and saving; n
       if (most < g.settings.minBet) { assert.equal(placeBet(g, p.id, g.settings.minBet).ok, false); continue; }
       const n = g.settings.minBet + 10 * pick((most - g.settings.minBet) / 10 + 1);
       assert.ok(placeBet(g, p.id, n).ok, `bet ${n} of ${most}`);
+      // Several hands and side bets on top: taken or refused whole, and never more hands than the view offered.
+      const v = viewFor(g, p.id), hands = 1 + pick(3), side = () => (chance(0.4) ? 10 * (1 + pick(5)) : 0);
+      const small = Math.min(n, g.settings.minBet + 10 * pick(5)), more = placeBet(g, p.id, small, { hands, pair: side(), three: side() });
+      if (more.ok) assert.ok(hands <= v.can.hands && cost(p) <= p.chips);
       assert.equal(placeBet(g, p.id, most + 10).ok, false, "one chip more than the view allows is refused");
     }
     if (chance(0.05)) sit(); // somebody sits after the bets: a bank's shares shrink
@@ -905,7 +907,7 @@ test("20,000 wild rounds: random settings, leaving, dealer changes and saving; n
     const before = g.round;
     planBets(g, { now, here: here() });
     for (let i = 0; g.phase !== "bet" || g.round === before; i++) {
-      assert.ok(i < 400, "the table moves on");
+      assert.ok(i < 600, "the table moves on");
       if (g.phase === "bet" && !g.players.some((p) => p.bet)) break; // everybody who had bet has left
       const was = g.phase;
       mischief();
@@ -921,6 +923,10 @@ test("20,000 wild rounds: random settings, leaving, dealer changes and saving; n
         const out = act(g, id, move, { now });
         assert.equal(out.ok, v.can[move], `${move}: the view and the rules agree`);
         if (!out.ok) assert.equal(g.shoe.used, used);
+      } else if (g.phase === "insure" && chance(0.8)) {
+        const p = one(g.players), n = viewFor(g, p.id).can.insure, had = p.chips;
+        const out = insure(g, p.id, chance(0.6));
+        if (n) assert.ok(out.ok && (p.said ? p.chips === had - n : p.chips === had)); else assert.ok(!out.ok || p.said === false);
       } else {
         now = Math.max(now, g.deadline);
         tick(g, { now, make });
@@ -933,7 +939,7 @@ test("20,000 wild rounds: random settings, leaving, dealer changes and saving; n
   }
   audit("end");
   // every kind of thing happened often enough to mean something
-  assert.ok(rounds > 15000 && banked > 1500 && left > 3000 && swaps > 300 && saves > 100 && shoes > 800 && looks > 1000 && pressed > 500, JSON.stringify({ rounds, banked, left, swaps, saves, shoes, looks, pressed }));
+  assert.ok(rounds > 15000 && banked > 1500 && left > 3000 && swaps > 300 && saves > 100 && shoes > 800 && looks > 1000 && pressed > 500 && many > 3000 && sideWins > 500 && insured > 500, JSON.stringify({ many, sideWins, insured, rounds, banked, left, swaps, saves, shoes, looks, pressed }));
   assert.equal(voided, 0, "no shoe ever ran dry in the middle of a hand");
 });
 
