@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { BlackjackRoom } from "./blackjack-room.js";
 import { DiceRoom } from "./dice-room.js";
+import { pageFor } from "./pages.js";
 import { PokerRoom } from "./poker-room.js";
 import { TeenpattiRoom } from "./teenpatti-room.js";
 import { MAX_OPEN, MAX_SOCKETS, Room, Rooms, makeClock, newToken, validToken } from "./rooms.js";
@@ -142,13 +143,13 @@ async function onRequest(req, res, rooms, mayCreate) {
     return reply(req, res, 405, "Method not allowed", { "Content-Type": TYPES[".txt"], Allow: "GET, HEAD" });
   }
   if (pathname === "/healthz") return reply(req, res, 200, "ok", { "Content-Type": TYPES[".txt"] });
-  if (pathname === "/") return serveFile(req, res, path.join(PUBLIC, "home/index.html"));
-  if (/^\/fair\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "fair/index.html"));
-  if (/^\/bluff\/?$/.test(pathname) || /^\/r\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "index.html"));
-  if (/^\/blackjack\/?$/.test(pathname) || /^\/b\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "blackjack/index.html"));
-  if (/^\/poker\/?$/.test(pathname) || /^\/p\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "poker/index.html"));
-  if (/^\/dice\/?$/.test(pathname) || /^\/d\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "dice/index.html"));
-  if (/^\/teenpatti\/?$/.test(pathname) || /^\/t\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "teenpatti/index.html"));
+  const page = pageFor(pathname);
+  if (page) return reply(req, res, 200, page, { "Content-Type": TYPES[".html"], "Cache-Control": "no-cache" });
+  if (/^\/r\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "index.html"));
+  if (/^\/b\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "blackjack/index.html"));
+  if (/^\/p\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "poker/index.html"));
+  if (/^\/d\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "dice/index.html"));
+  if (/^\/t\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "teenpatti/index.html"));
   // Seat photos: only for people who know the table and the photo's own random key.
   const seat = /^\/photo\/([a-z2-9]{8})\/([A-Za-z0-9_-]{22})$/.exec(pathname);
   if (seat) {

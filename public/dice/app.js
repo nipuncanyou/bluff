@@ -289,7 +289,7 @@ function view() {
   if (!S.room) return [h("main", { key: "wait", class: "gone" }, h("p", null, S.conn === "lost" ? "Cannot reach the table. Trying again." : "Opening the table"))];
   const g = game(), modal = !!(S.menu || S.panel);
   return [
-    h("header", { key: "bar", class: "bar", inert: modal }, h("span", { class: "mark" }, "LIAR'S DICE"), h("p", { class: "info fit" }, g.phase === "lobby" || g.phase === "over" ? "" : `Round ${g.round}${g.settings.ones ? " · 1s are wild" : ""}`),
+    h("header", { key: "bar", class: "bar", inert: modal }, h("span", { class: "mark" }, h("img", { src: "/site/logo.svg", alt: "", width: 26, height: 26 }), "Liar's Dice"), h("p", { class: "info fit" }, g.phase === "lobby" || g.phase === "over" ? "" : `Round ${g.round}${g.settings.ones ? " · 1s are wild" : ""}`),
       h("div", { class: "tools" }, btn(navigator.share ? "Invite" : S.copied ? "Copied" : "Copy link", invite, "flat"), btn("Menu", () => { S.panel = null; S.menu = true; render(); focusPanel(); }, "flat", { id: "menu", "aria-haspopup": "dialog" }))),
     h("div", { key: "labels", class: "labels" + (L?.plate.w > 130 ? " wide" : ""), inert: modal }, g.players.filter((p) => p.id !== S.you).map(plate), middle()),
     dock(), S.menu ? menu() : S.panel ? PANELS[S.panel]() : null, note(),

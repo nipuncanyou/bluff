@@ -15,7 +15,7 @@ export const S = {
   says: new Map(), // seat id -> index of the word it is showing
   words: false, // the reaction row is open
   hold: null, // while a reveal plays out: the counts from before it
-  theme: load("theme") || "red",
+  theme: load("theme") || "green",
   rank: null,
   name: load("name") || "",
   drawer: false,

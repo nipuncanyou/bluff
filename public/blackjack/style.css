@@ -184,3 +184,10 @@ input:focus-visible { outline-color: var(--ink); }
 @media (hover: hover) and (pointer: fine) { .moves .btn[data-key]::after { content: attr(data-key); margin-left: 10px; font-size: 13px; font-weight: 700; opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; } .shout { animation: none; } }
 .moves .btn:has(.tip)::after { display: none; }
+/* The site logo and the name of the game. */
+.mark { display: inline-flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 700; font-stretch: 100%; letter-spacing: -.01em; white-space: nowrap; } .mark img { display: block; flex: none; width: 26px; height: 26px; }
+/* Sitting down looks like the rest of the site: white paper, the green button. */
+.dock.sitting, .sit { background: var(--white); color: var(--ink); } .sit .bring { color: #57534F; }
+.sit input { border: 1px solid #77736F; } .sit .btn:not(.help) { background: #17573F; color: var(--white); } .sit .help { color: var(--ink); }
+.sit .pick { background: var(--white); border-color: #77736F; color: var(--ink); } .sit .pick.on { background: var(--ink); border-color: var(--ink); color: var(--white); } .sit .pick:disabled { color: #8A8682; }
+.sit :focus-visible { outline-color: var(--ink); }

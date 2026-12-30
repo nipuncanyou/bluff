@@ -751,7 +751,7 @@ function view() {
   if (!S.room) return [h("main", { key: "wait", class: "gone" }, h("p", null, S.conn === "lost" ? "Cannot reach the table. Trying again." : "Opening the table"))];
   const g = game(), modal = S.menu || S.panel;
   return [
-    h("header", { key: "bar", class: "bar", inert: !!modal }, h("span", { class: "mark" }, "POKER"), h("p", { class: "rules" }, h("b", { "aria-label": `Small blind ${money(g.settings.smallBlind)}, big blind ${money(g.settings.bigBlind)}` }, `Blinds ${money(g.settings.smallBlind)} / ${money(g.settings.bigBlind)}`), g.hand ? h("span", null, about(g)) : null),
+    h("header", { key: "bar", class: "bar", inert: !!modal }, h("span", { class: "mark" }, h("img", { src: "/site/logo.svg", alt: "", width: 26, height: 26 }), "Poker"), h("p", { class: "rules" }, h("b", { "aria-label": `Small blind ${money(g.settings.smallBlind)}, big blind ${money(g.settings.bigBlind)}` }, `Blinds ${money(g.settings.smallBlind)} / ${money(g.settings.bigBlind)}`), g.hand ? h("span", null, about(g)) : null),
       h("div", { class: "tools" }, btn(navigator.share ? "Invite" : S.copied ? "Copied" : "Copy link", invite, "flat"), btn("Menu", () => { S.panel = null; S.menu = true; render(); focusPanel(); }, "flat", { id: "menu", "aria-haspopup": "dialog" }))),
     h("div", { key: "labels", class: "labels", inert: !!modal }, labels()),
     h("section", { key: "dock", class: "dock" + (me() ? can() && !S.sent && !S.barred ? " now" : "" : " sitting"), inert: !!modal, "aria-label": "Your move" }, dock()),

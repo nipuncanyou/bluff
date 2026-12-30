@@ -77,7 +77,7 @@ i { font-style: normal; }
 .mid .count.short { background: var(--red); }
 .mid .of { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 18px; line-height: 24px; font-weight: 700; }
 .mid .of .die { width: 22px; height: 22px; }
-.mid .title { max-width: 100%; font-size: calc(var(--say) * .62); line-height: 1.05; font-weight: 900; white-space: normal; }
+.mid .title { max-width: 100%; font-size: clamp(20px, calc(var(--say) * .3), 30px); line-height: 1.15; font-weight: 700; white-space: normal; }
 @media (prefers-reduced-motion: no-preference) {
   .mid .say.new { animation: push .26s ease-out; } .mid .count.new { animation: tick .2s ease-out; } .mid .liar { animation: stamp .2s ease-in; }
   @keyframes push { from { transform: translateY(10px); } }
@@ -204,3 +204,10 @@ input:focus-visible { outline-color: var(--red); }
   .home h1 { left: 52%; font-size: 64px; } .homedock { left: 52%; gap: 4px; } .homedock .btn.big { min-height: 48px; }
 }
 @media (prefers-reduced-motion: reduce) { .moves .btn:active { transform: none; } }
+/* The site logo and the name of the game. */
+.mark { display: inline-flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 700; font-stretch: 100%; letter-spacing: -.01em; white-space: nowrap; } .mark img { display: block; flex: none; width: 26px; height: 26px; }
+/* Sitting down looks like the rest of the site: white paper, the green button. */
+.dock.sitting { padding-top: 10px; } .dock.sitting, .sit { background: var(--white); color: var(--ink); } .sit .bring { color: #57534F; }
+.sit input { border: 1px solid #77736F; } .sit .btn:not(.help) { background: #17573F; color: var(--white); } .sit .help { color: var(--ink); }
+.sit .pick { background: var(--white); border-color: #77736F; color: var(--ink); } .sit .pick.on { background: var(--ink); border-color: var(--ink); color: var(--white); } .sit .pick:disabled { color: #8A8682; }
+.sit :focus-visible { outline-color: var(--ink); }

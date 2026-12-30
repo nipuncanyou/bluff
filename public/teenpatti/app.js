@@ -6,6 +6,7 @@ import { shrink } from "../photo.js";
 import { cardFace } from "../poker/flat.js";
 import { createFlat } from "./flat.js";
 import { lie } from "./layout.js";
+import { follow } from "../poker/laid.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("table"), flatRoot = $("flat"), app = $("app"), live = $("live");
@@ -350,7 +351,7 @@ function view() {
   if (!S.room) return [h("main", { key: "wait", class: "gone" }, h("p", null, S.conn === "lost" ? "Cannot reach the table. Trying again." : "Opening the table"))];
   const g = game(), modal = S.menu || S.panel, mine = can() && !S.sent && !S.barred;
   return [
-    h("header", { key: "bar", class: "bar", inert: !!modal }, h("span", { class: "mark" }, "TEEN PATTI"), h("p", { class: "rules" }, h("b", null, `Boot ${money(g.settings.boot)}`), h("span", null, g.limit ? `Pot limit ${money(g.limit)}` : "No pot limit")),
+    h("header", { key: "bar", class: "bar", inert: !!modal }, h("span", { class: "mark" }, h("img", { src: "/site/logo.svg", alt: "", width: 26, height: 26 }), "Teen Patti"), h("p", { class: "rules" }, h("b", null, `Boot ${money(g.settings.boot)}`), h("span", null, g.limit ? `Pot limit ${money(g.limit)}` : "No pot limit")),
       h("div", { class: "tools" }, btn(navigator.share ? "Invite" : S.copied ? "Copied" : "Copy link", invite, "flat"), btn("Menu", () => { S.panel = null; S.menu = true; render(); focusPanel(); }, "flat", { id: "menu", "aria-haspopup": "dialog" }))),
     h("div", { key: "labels", class: "labels", inert: !!modal }, labels()),
     h("section", { key: "dock", class: "dock" + (me() ? (mine ? " now" : "") : " sitting"), inert: !!modal, "aria-label": "Your move" }, dock()),

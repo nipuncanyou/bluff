@@ -131,7 +131,7 @@ input:not([type=radio]):focus-visible { outline-offset: -4px; outline-color: var
 .how li { margin-top: 10px; color: var(--soft); max-width: 34em; }
 
 .message { min-height: 100%; padding: 24px 16px; display: grid; gap: 14px; align-content: center; justify-items: start; max-width: 480px; margin: 0 auto; }
-.message h1 { font-size: 34px; line-height: 1.05; font-weight: 900; font-stretch: 115%; }
+.message h1 { font-size: 32px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; }
 .mark { font-weight: 900; font-stretch: 125%; letter-spacing: -.03em; font-size: 20px; }
 
 /* Room frame */
@@ -151,7 +151,7 @@ input:not([type=radio]):focus-visible { outline-offset: -4px; outline-color: var
 .lobby { height: 100%; display: flex; flex-direction: column; }
 .sheet { flex: 1; min-height: 0; overflow-y: auto; padding: 8px var(--pad) 24px; }
 .first { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-content: start; }
-.sheet h1 { font-size: 34px; line-height: 1.05; font-weight: 900; font-stretch: 115%; margin-bottom: 14px; overflow-wrap: anywhere; }
+.sheet h1 { font-size: 32px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; margin-bottom: 14px; overflow-wrap: anywhere; }
 .sheet h2 { display: flex; justify-content: space-between; margin-bottom: 8px; }
 .sheet h2 span { color: var(--soft); font-weight: 500; }
 .invite output { flex: 1; min-width: 0; height: 48px; line-height: 46px; padding: 0 12px; border: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
@@ -607,3 +607,5 @@ kbd { display: inline-block; min-width: 26px; padding: 2px 6px; margin: 6px 6px 
 }
 .sealed code { display: block; margin: 8px 0; font: 500 13px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
 .sealed a { color: inherit; font-weight: 700; }
+/* The site logo and the name of the game. */
+.mark { display: inline-flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 700; font-stretch: 100%; letter-spacing: -.01em; white-space: nowrap; } .mark img { display: block; flex: none; width: 26px; height: 26px; }

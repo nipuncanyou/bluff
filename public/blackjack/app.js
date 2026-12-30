@@ -505,7 +505,7 @@ function view() {
   if (S.gone) return [h("main", { key: "gone", class: "gone" }, h("h1", null, "This table is gone"), h("p", null, "Tables close after a day without players."), btn("Create a table", create, "solid big")), note()];
   if (!S.room) return [h("main", { key: "wait", class: "gone" }, h("p", null, S.conn === "lost" ? "Cannot reach the table. Trying again." : "Opening the table"))];
   return [
-    h("header", { key: "bar", class: "bar" }, h("span", { class: "mark" }, "BLACKJACK"), strip(), h("div", { class: "tools" }, btn(navigator.share ? "Invite" : S.copied ? "Link copied" : "Copy link", navigator.share ? invite : copy, "flat"), me() ? btn("React", () => { S.words = !S.words; render(); }, "flat", { "aria-expanded": String(S.words) }) : null, btn("Menu", () => { S.panel = null; S.menu = !S.menu; render(); }, "flat"))),
+    h("header", { key: "bar", class: "bar" }, h("span", { class: "mark" }, h("img", { src: "/site/logo.svg", alt: "", width: 26, height: 26 }), "Blackjack"), strip(), h("div", { class: "tools" }, btn(navigator.share ? "Invite" : S.copied ? "Link copied" : "Copy link", navigator.share ? invite : copy, "flat"), me() ? btn("React", () => { S.words = !S.words; render(); }, "flat", { "aria-expanded": String(S.words) }) : null, btn("Menu", () => { S.panel = null; S.menu = !S.menu; render(); }, "flat"))),
     h("div", { key: "labels", class: "labels" }, labels()),
     S.words ? h("div", { key: "words", class: "words" }, WORDS.map((w, k) => h("button", { key: k, type: "button", onclick: () => { S.words = false; send({ t: "react", k }); render(); } }, w))) : null,
     h("section", { key: "dock", class: "dock" }, dock()),

@@ -16,7 +16,7 @@ import * as seal from "./seal.js";
 const root = document.getElementById("app");
 const PAGE = { red: "#9E0E14", green: "#0A2A20", white: "#D3D7D5" };
 function dress() {
-  if (!PAGE[S.theme]) S.theme = "red";
+  if (!PAGE[S.theme]) S.theme = "green";
   document.documentElement.dataset.theme = S.theme;
   document.querySelector("meta[name=theme-color]").content = PAGE[S.theme];
 }
@@ -27,42 +27,16 @@ let opener = null;
 
 /* Screens */
 
-function homeView() {
-  return h("main", { class: "home", key: "home" },
-    h("a", { class: "games", href: "/" }, "All games"),
-    h("h1", { "aria-label": "Bluff" }, [..."BLUFF"].map((c, i) => h("span", { key: i, "aria-hidden": "true", style: { "--i": i } }, c))),
-    h("div", { class: "sample", "aria-hidden": "true", onclick: act.again },
-      h("p", null, "\u201C3 Kings\u201D"),
-      h("div", { class: "trio", key: "take" + S.take },
-        [["KS0", 500], ["KH0", 720]].map(([id, at]) => h("span", { key: id, class: "slot" }, turned(id, at))),
-        h("span", { key: "joker", class: "slot joker" },
-          h("span", { class: "turn", style: { "--at": "1500ms" } },
-            h("span", { class: "card" }, h("img", { src: "/cards/joker.jpg", alt: "" }), h("b", null, "Trust me bro")),
-            h("i", { class: "back" }))))),
-    h("div", { class: "pitch" },
-      h("p", { class: "what" }, "Put cards face down, say what they are, and get rid of your hand before anyone else."),
-      btn(S.creating ? "Creating" : "Create a table", act.create, "solid big", { disabled: S.creating }),
-      h("p", { class: "note" }, "2 to 10 players. No sign-up."),
-      themes("Table colour")),
-    h("section", { class: "how" },
-      h("h2", null, "How it works"),
-      h("ol", null,
-        h("li", null, "The leader puts cards face down and names a rank, true or not."),
-        h("li", null, "Everyone after that adds cards and claims the same rank, or passes."),
-        h("li", null, "Call bluff on the last play and its cards are turned over."),
-        h("li", null, "If it was a lie, the liar takes the pile. If it was true, the caller does."))));
-}
-
 const message = (title, text, extra) => h("main", { class: "message", key: "message" },
-  h("span", { class: "mark" }, "BLUFF"), h("h1", null, title), text ? h("p", null, text) : null,
+  h("span", { class: "mark" }, h("img", { src: "/site/logo.svg", alt: "", width: 26, height: 26 }), "Bluff"), h("h1", null, title), text ? h("p", null, text) : null,
   title ? btn("Create a table", act.create, "solid big", { disabled: S.creating }) : null, extra);
 
 function view() {
-  if (!S.roomId) return [homeView(), notice()];
+  if (!S.roomId) { location.replace("/bluff"); return []; } // its front page is one of the site's own
   if (S.gone === "noroom") return [message("This table is gone", "Tables close after a day without players."), notice()];
   if (S.gone === "kicked") return [message("You were removed", "The host took you off this table. You can still watch.", btn("Watch the table", enter, "line big")), notice()];
   if (!S.room) {
-    return [h("main", { class: "message", key: "wait" }, h("span", { class: "mark" }, "BLUFF"),
+    return [h("main", { class: "message", key: "wait" }, h("span", { class: "mark" }, h("img", { src: "/site/logo.svg", alt: "", width: 26, height: 26 }), "Bluff"),
       h("p", null, S.conn === "lost" ? "Cannot reach the table. Trying again." : "Opening the table"))];
   }
   const covered = S.drawer && !wide.matches;

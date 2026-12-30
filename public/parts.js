@@ -60,7 +60,7 @@ export const themes = (label) => h("fieldset", { class: "setting themes", key: "
 
 export function topbar(copy = true) {
   return h("header", { class: "bar" },
-    h("span", { class: "mark" }, "BLUFF"),
+    h("span", { class: "mark" }, h("img", { src: "/site/logo.svg", alt: "", width: 26, height: 26 }), "Bluff"),
     h("div", { class: "tools" },
       playing() && mySeat() ? btn("React", act.words, "flat", { "aria-expanded": String(S.words) }) : copy ? copyBtn("flat copy") : null,
       wide.matches ? null : btn(["Chat", S.unread ? h("b", { class: "num" }, S.unread) : null],
