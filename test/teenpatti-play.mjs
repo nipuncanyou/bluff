@@ -37,7 +37,7 @@ try {
   const a = await open({ width: 1280, height: 800 }, false), b = await open({ width: 375, height: 812 }, true);
   await a.goto(base + "/teenpatti");
   await a.click("text=Create a table"); await a.waitForURL(/\/t\//);
-  await a.fill("#name", "Nia"); await a.click(".go"); await a.waitForTimeout(500); await a.click(".dock >> text=Add a bot"); // a tap counts only after the button has been there for a moment
+  await a.fill("#name", "Nia"); await a.click(".go"); await a.waitForSelector(".dock >> text=Add a bot"); await a.waitForTimeout(700); await a.click(".dock >> text=Add a bot"); // a tap counts only after the button has been there for a moment
   await b.goto(a.url()); await b.fill("#name", "Dev"); await b.tap(".go");
   await a.waitForFunction(() => window.__scene);
   await a.click("#menu"); await a.waitForTimeout(600); await a.click(".menu >> text=Add a bot"); await a.waitForTimeout(600); await a.click(".menu .shut");
