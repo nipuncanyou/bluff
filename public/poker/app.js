@@ -371,7 +371,7 @@ function plate(p, up) {
     : p.state === "waiting" && g.phase !== "wait" ? ["Next hand", "word"] : p.chips === 0 && !on ? ["No chips", "word"] : did ? [did, "did"] : [stack(chipsOf(p)), "chips"];
   return h("div", { key: "n" + p.id, class: "tag" + (up ? " won" : turn ? " now" : !on && g.phase !== "wait" || p.sittingOut ? " off" : ""), "data-at": p.id, "data-kind": "tag" },
     s?.photo ? h("img", { key: s.photo, class: "face", src: `/photo/${S.room.id}/${s.photo}`, alt: "" }) : h("span", { key: "initial", class: "face letter", "aria-hidden": "true" }, [...name][0]?.toUpperCase() ?? ""),
-    h("span", { key: "text", class: "text" }, h("span", { class: "name" }, h("b", { class: "fit" }, (s?.photo || g.nit) && slim() ? name.split(" ")[0] : name), table?.flat && g.button === p.id && g.phase !== "wait" ? h("em", { class: "d", title: "Dealer" }, "D") : null, winsOf(p.id)), look === "odds" ? meter(p.id, "i", "fit line-odds") : h("i", { key: look === "beat" || look === "loss" ? look : "line", class: "fit line-" + look }, line)),
+    h("span", { key: "text", class: "text" }, h("span", { class: "name" }, h("b", { class: "fit" }, (s?.photo || g.nit) && slim() ? name.replace(/^Bot (?=\S)/, "").split(" ")[0] : name), table?.flat && g.button === p.id && g.phase !== "wait" ? h("em", { class: "d", title: "Dealer" }, "D") : null, winsOf(p.id)), look === "odds" ? meter(p.id, "i", "fit line-odds") : h("i", { key: look === "beat" || look === "loss" ? look : "line", class: "fit line-" + look }, line)),
     turn ? h("span", { key: "sr", class: "sr" }, "to act") : null, turn ? clock(g.turn.deadline, turnMs()) : null);
 }
 /** The nit game: one small square for each win needed, filled once it is there. */
