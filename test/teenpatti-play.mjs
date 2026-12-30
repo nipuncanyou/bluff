@@ -22,12 +22,12 @@ async function open(size, phone) {
   page.on("websocket", (ws) => ws.on("framereceived", (f) => {
     const m = JSON.parse(f.payload);
     if (m.t !== "state") return;
-    const g = page.g = m.room.game; page.room = m.room;
+    const g = page.g = m.room.game; page.room = m.room; if (g.players.some((p) => p.id === m.room.youId)) page.since ??= g.hand; // whoever sits down during a hand plays from the next one
     // No card of anybody else before it is shown, and none of your own before you look.
     for (const p of g.players) if (p.cards?.[0] && !p.shown && !(p.id === m.room.youId && p.seen) && g.side?.step !== "compare") page.bad.push(`leak: ${p.name} in ${g.phase}`);
     const all = g.players.reduce((n, p) => n + p.chips, 0) + (g.phase === "wait" ? 0 : g.pot), bank = g.players.reduce((n, p) => n + p.bought, 0);
     if (["play", "side", "wait"].includes(g.phase) && all !== bank) page.bad.push(`chips: ${all} of ${bank} in ${g.phase}`);
-    if (g.phase === "pay") { seenHands.add(g.hand); saw.add(g.reason); rulesPlayed.add(g.settings.variation); if (page.room.youId && !g.players.find((p) => p.id === page.room.youId)?.total) page.bad.push(`not dealt in: hand ${g.hand}`); }
+    if (g.phase === "pay") { seenHands.add(g.hand); saw.add(g.reason); rulesPlayed.add(g.settings.variation); if (page.room.youId && page.since < g.hand && !g.players.find((p) => p.id === page.room.youId)?.total) page.bad.push(`not dealt in: hand ${g.hand}`); }
   }));
   return page;
 }
