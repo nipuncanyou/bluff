@@ -504,7 +504,8 @@ test("the clock checks or folds, and twice in a row sits a player out", async ()
   const { players, room } = await table(["Riya", "Aman"], { turnTime: 15 }, { speed: 100 });
   const p = await mover(players);
   const { deadline } = p.g.turn;
-  assert.ok(deadline - p.now > 10_000 && deadline - p.now <= 15_000);
+  // 100 times faster: a hiccup of 50 ms here is 5 s there. That the time is given in full is checked in the next test.
+  assert.ok(deadline - p.now > 0 && deadline - p.now <= 15_000);
   await upTo(() => room.game.players.some((x) => x.sittingOut), "somebody sat out");
   await players[0].until((r) => r.game.phase === "wait");
   assert.ok(room.log.some((l) => /ran out of time/.test(l.text)));
