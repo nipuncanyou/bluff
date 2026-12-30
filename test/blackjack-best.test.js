@@ -9,9 +9,10 @@ test("hard hands", () => {
   const want = { "3 5": "HHHHHHHHHH", "4 5": "HDDDDHHHHH", "4 6": "DDDDDDDDHH", "5 6": "DDDDDDDDDH", "10 2": "HHSSSHHHHH", "10 3": "SSSSSHHHHH", "10 4": "SSSSSHHHHH", "10 5": "SSSSSHHHHH", "10 6": "SSSSSHHHHH", "10 7": "SSSSSSSSSS" };
   for (const [k, w] of Object.entries(want)) assert.equal(row(...k.split(" "), all), w, k);
 });
-// Ace and 2 against a 5: many printed charts double. Counted out, hitting is better by less than a hundredth of a bet.
+// Two near-ties where many printed charts double: ace and 2 against a 5, ace and 4 against a 4. Counted with every rank equally
+// likely, hitting is better there, by less than a hundredth of a bet.
 test("hands with an ace", () => {
-  const want = { "A 2": "HHHHDHHHHH", "A 3": "HHHDDHHHHH", "A 4": "HHDDDHHHHH", "A 5": "HHDDDHHHHH", "A 6": "HDDDDHHHHH", "A 7": "SDDDDSSHHH", "A 8": "SSSSSSSSSS", "A 9": "SSSSSSSSSS" };
+  const want = { "A 2": "HHHHDHHHHH", "A 3": "HHHDDHHHHH", "A 4": "HHHDDHHHHH", "A 5": "HHDDDHHHHH", "A 6": "HDDDDHHHHH", "A 7": "SDDDDSSHHH", "A 8": "SSSSSSSSSS", "A 9": "SSSSSSSSSS" };
   for (const [k, w] of Object.entries(want)) assert.equal(row(...k.split(" "), all), w, k);
 });
 test("pairs", () => {
