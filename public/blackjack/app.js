@@ -468,7 +468,7 @@ function fair() {
     h("p", null, "Before the first bet of a shoe, the table fixes the order of every card and shows its seal: a fingerprint that only that order can make. When the shoe ends, the whole order is published. This page then checks that it matches the seal, and that every card you saw came from it."),
     f?.seal ? h("section", { key: "now" }, h("h3", null, `This shoe, number ${f.shoeNo}`), g.shoe ? h("p", null, `${g.shoe.left} of ${g.shoe.total} cards left${decks() ? `, ${decks()} decks` : ""}.`) : null, h("p", { class: "small" }, "Its seal"), seal(f.seal)) : h("p", { key: "none" }, "This table does not publish its shuffle."),
     last ? h("section", { key: "last" }, h("h3", null, `The shoe before, number ${last.shoeNo}`), h("p", { class: "verdict" + (c?.done ? (c.ok ? " good" : " bad") : "") }, verdict), h("p", { class: "small" }, "Its seal"), seal(last.seal))
-      : f?.seal ? h("p", { key: "wait" }, "The check runs by itself when this shoe ends.") : null), h("p", null, h("a", { href: "/fair", target: "_blank", rel: "noopener" }, "How the cards are dealt"));
+      : f?.seal ? h("p", { key: "wait" }, "The check runs by itself when this shoe ends.") : null, h("p", null, h("a", { href: "/fair", target: "_blank", rel: "noopener" }, "How the cards are dealt")));
 }
 
 /** What the side bets pay at this table. */

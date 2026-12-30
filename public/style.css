@@ -605,7 +605,7 @@ kbd { display: inline-block; min-width: 26px; padding: 2px 6px; margin: 6px 6px 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
-.sealed code { display: block; margin: 8px 0; font: 500 13px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+.sealed code { display: block; margin: 8px 0; font-size: 13px; line-height: 1.5; font-weight: 500; font-family: inherit; overflow-wrap: anywhere; }
 .sealed a { color: inherit; font-weight: 700; }
 /* The site logo and the name of the game. */
 .mark { display: inline-flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 700; font-stretch: 100%; letter-spacing: -.01em; white-space: nowrap; } .mark img { display: block; flex: none; width: 26px; height: 26px; }

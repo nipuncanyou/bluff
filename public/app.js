@@ -231,7 +231,7 @@ act.take = (list) => { S.selected = new Set(list); buzz(8); render(); };
 act.clear = () => { S.selected.clear(); S.rank = null; render(); };
 
 /* Fingers on the hand: slide across cards to pick them, hold one to pick its whole rank. */
-const buzz = (ms) => { if (!sound.muted) try { navigator.vibrate?.(ms); } catch { /* not allowed */ } };
+const buzz = (ms) => { if (!sound.muted && navigator.userActivation?.hasBeenActive) try { navigator.vibrate?.(ms); } catch { /* not allowed */ } };
 const cardAt = (x, y) => document.elementFromPoint(x, y)?.closest?.(".hand .card")?._v.key;
 let slide = null;
 let skipClick = false;

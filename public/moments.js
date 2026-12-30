@@ -14,7 +14,7 @@ let game = 0;
 let fib = null; // your own play, if it was a lie
 let out = [];
 
-const buzz = (p) => { if (!sound.muted) try { navigator.vibrate?.(p); } catch { /* not allowed */ } };
+const buzz = (p) => { if (!sound.muted && navigator.userActivation?.hasBeenActive) try { navigator.vibrate?.(p); } catch { /* not allowed */ } };
 
 export function clear() {
   waits.forEach(clearTimeout);

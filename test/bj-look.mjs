@@ -38,7 +38,7 @@ const split = (n) => { const r = room(n, { can: { ...no, hit: true, stand: true,
 const edit = (r, fn) => { fn(r); return r; };
 /** Somebody at the table deals: they hold no hand and no bet. */
 const bank = (r, id, chips = 4200) => edit(r, () => { r.game.dealerId = id; Object.assign(r.game.players.find((x) => x.id === id), { hands: [], bet: 0, chips, bought: 4000 }); });
-const menu = (label) => async (page) => { await page.click("text=Menu"); if (label) await page.click(`text=${label}`); await page.waitForTimeout(250); };
+const menu = (label) => async (page) => { await page.click(".bar .btn:text-is(\"Menu\")"); if (label) await page.click(`text=${label}`); await page.waitForTimeout(250); };
 
 const X = (o = {}) => ({ pair: 0, three: 0, ins: 0, pairHit: null, threeHit: null, pairPaid: 0, threePaid: 0, insPaid: 0, done: true, insDone: true, ...o });
 /** Several hands each: counts[i] is how many hands person i plays. The cards are all different. */

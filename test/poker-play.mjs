@@ -151,6 +151,6 @@ for (const p of [a, b]) {
   bad.push(...new Set(p.logs), ...(p.odd ?? []));
 }
 check(b.sat, "sitting out and coming back works");
-await a.click("#menu"); await a.click("text=Check the shuffle"); const verdict = await a.textContent(".verdict"); check(/came from the right places/.test(verdict), "the shuffle check passes: " + verdict);
+await a.click("#menu"); await a.click("text=/^(Check the shuffle|Shuffle check: hand \\d+ passed)$/"); const verdict = await a.textContent(".verdict"); check(/came from the right places/.test(verdict), "the shuffle check passes: " + verdict);
 await a.screenshot({ path: "test/shots/poker-live-fair.png" });
 console.log(bad.length ? "FAULTS\n" + bad.join("\n") : "Everything works"); await k.done(); process.exit(bad.length ? 1 : 0);
