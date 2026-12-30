@@ -82,6 +82,10 @@ export async function openFixture(browser, base, size, make, opts = {}) {
 }
 
 export function watch(page) {
+  // A failed check of the deal is a fault, wherever the table says it.
+  page.addInitScript(() => addEventListener("DOMContentLoaded", () => new MutationObserver(() => {
+    const t = document.body.innerText.match(/[^.\n]*did not pass[^\n]*/); if (t && !window.told) { window.told = 1; console.error("deal check: " + t[0]); }
+  }).observe(document.body, { childList: true, subtree: true, characterData: true })));
   const out = [];
   page.on("console", (m) => { if (["error", "warning"].includes(m.type())) out.push(m.text()); });
   page.on("pageerror", (e) => out.push("pageerror " + e.message));

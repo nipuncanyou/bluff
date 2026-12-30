@@ -4,12 +4,14 @@ import { load, save } from "../store.js";
 import * as sound from "../sound.js";
 import { shrink } from "../photo.js";
 import { cardFace, createFlat } from "./flat.js";
-import { percent } from "./odds.js";
+import { odds, percent } from "./odds.js";
+import { why } from "./read.js";
+import { follow } from "./laid.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("table"), flatRoot = $("flat"), app = $("app"), live = $("live");
 const roomId = /^\/p\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
-const WORDS = ["Liar", "Trust me", "No way", "Too easy", "Hurry up", "Ouch", "Bad beat", "So lucky", "Rigged"];
+const WORDS = ["Liar", "Trust me", "No way", "Too easy", "Hurry up", "Ouch", "Bad beat", "So lucky", "Good hand"];
 const BEAT_WORDS = [6, 7, 8]; // said with one tap after a bad beat
 const OLD = { smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true, game: "holdem", twice: false, bomb: 0, seven: 0, nit: 0 };
 const UNIT = 5;
@@ -72,8 +74,13 @@ const allIn = "all";
 /** The nearest amount the table takes. Everything is only ever reached by asking for it, never by rounding. */
 const snap = (n, c) => (n >= c.max ? c.max : Math.max(c.min, Math.min(c.max - UNIT, Math.round(n / UNIT) * UNIT)));
 const digits = (t) => Number(t.replace(/\D/g, "")) || 0;
-/** The amount belongs to one decision: a new one starts again at the smallest raise, with nothing asked for. */
-const freshRaise = () => (can()?.canRaise ? { key: moment(), to: can().min, all: false, open: false } : null);
+/** The amount belongs to one decision: a new one starts again at a normal bet, with nothing asked for. */
+const freshRaise = () => (can()?.canRaise ? { key: moment(), to: normal(), all: false, open: false } : null);
+/** Half the pot, or before the flop two and a half times the bet. With few chips left the smallest raise: a normal bet never costs more than a third of them. */
+function normal() {
+  const c = can(), n = game().street === "preflop" ? times(2.5) : potRaise(0.5);
+  return n > c.min && n - me().bet <= me().chips / 3 ? snap(n, c) : c.min;
+}
 const only = (c = can()) => !!c?.canRaise && c.min >= c.max;
 /** What the Raise button would do right now. A number being typed counts as it stands. */
 function aim() {
@@ -204,6 +211,8 @@ let watcher = null, watching = null, checker = null;
 const BOOK = "poker.seal." + roomId;
 const fairness = () => (checker ??= import("./fair.js").then((m) => (watcher = m.watchHand()), () => null));
 const opened = (proof) => { for (const k of ["opened", "open", "seen", "cards"]) if (Array.isArray(proof?.[k])) return proof[k].filter((x) => x && x.card); return []; };
+const laid = follow({ load: (k) => load(`${BOOK}.${k}`), save: (k, v) => save(`${BOOK}.${k}`, v) });
+const lay = (g) => laid.note(g.hand, { dealing: g.phase === "deal", button: g.buttonSpot ?? -1, holes: g.settings.game === "omaha" ? 4 : 2, players: g.players, board: g.board, board2: g.board2, twice: g.twice });
 async function note4check(hand, proof) {
   if (!proof?.root && !proof?.seals) return;
   await fairness();
@@ -223,8 +232,8 @@ async function runCheck(hand) {
   if (S.checks?.hand === hand && S.checks.checked >= opened(game()?.proof).length) return;
   await fairness();
   if (!watcher || watcher.hand !== hand || !watching?.sealed) return;
-  const { before, swapped } = watching ?? {}, out = await watcher.check();
-  S.checks = { hand, done: true, before, ok: out.ok && !swapped, checked: out.checked, reason: swapped ? "The seals were changed after the deal." : out.reason };
+  const { before, swapped } = watching ?? {}, plan = laid.plan(hand), out = await watcher.check(plan && { slots: plan });
+  S.checks = { hand, done: true, before: before && !!plan, ok: out.ok && !swapped, checked: out.checked, reason: swapped ? "The seals were changed after the deal." : out.reason };
   if (!S.checks.ok) say(`Hand ${hand} did not pass the shuffle check. Open Menu, then Check the shuffle.`);
   else render();
 }
@@ -371,7 +380,7 @@ function plate(p, up) {
     : p.state === "waiting" && g.phase !== "wait" ? ["Next hand", "word"] : p.chips === 0 && !on ? ["No chips", "word"] : did ? [did, "did"] : [stack(chipsOf(p)), "chips"];
   return h("div", { key: "n" + p.id, class: "tag" + (up ? " won" : turn ? " now" : !on && g.phase !== "wait" || p.sittingOut ? " off" : ""), "data-at": p.id, "data-kind": "tag" },
     s?.photo ? h("img", { key: s.photo, class: "face", src: `/photo/${S.room.id}/${s.photo}`, alt: "" }) : h("span", { key: "initial", class: "face letter", "aria-hidden": "true" }, [...name][0]?.toUpperCase() ?? ""),
-    h("span", { key: "text", class: "text" }, h("span", { class: "name" }, h("b", { class: "fit" }, (s?.photo || g.nit) && slim() ? name.replace(/^Bot (?=\S)/, "").split(" ")[0] : name), table?.flat && g.button === p.id && g.phase !== "wait" ? h("em", { class: "d", title: "Dealer" }, "D") : null, winsOf(p.id)), look === "odds" ? meter(p.id, "i", "fit line-odds") : h("i", { key: look === "beat" || look === "loss" ? look : "line", class: "fit line-" + look }, line)),
+    h("span", { key: "text", class: "text" }, h("span", { class: "name" }, h("b", { class: "fit" }, (s?.photo || g.nit) && slim() && !s?.bot ? name.split(" ")[0] : name), table?.flat && g.button === p.id && g.phase !== "wait" ? h("em", { class: "d", title: "Dealer" }, "D") : null, winsOf(p.id)), look === "odds" ? meter(p.id, "i", "fit line-odds") : h("i", { key: look === "beat" || look === "loss" ? look : "line", class: "fit line-" + look }, line)),
     turn ? h("span", { key: "sr", class: "sr" }, "to act") : null, turn ? clock(g.turn.deadline, turnMs()) : null);
 }
 /** The nit game: one small square for each win needed, filled once it is there. */
@@ -422,8 +431,16 @@ function won4() {
     const mine = r.winners.some((w) => w.id === S.you), many = r.winners.length > 1, share = (same ? by : [r]).reduce((n, x) => n + (x.winners.find((w) => w.id === S.you)?.amount ?? 0), 0);
     const who = many ? (mine ? "You split it" : `${people(r.winners.map((w) => w.id))} split`) : mine ? "You win" : `${nameOf(r.winners[0].id)} wins`;
     const pot = list.length < 2 ? null : r.run != null ? (r.run ? "Second board" : "First board") : r.pot === 0 || i === 0 && r.pot == null ? "Main pot" : list.length > 2 ? `Side pot ${r.pot ?? i}` : "Side pot";
-    return { mine, who, few: many && !mine ? `${r.winners.length} players split` : null, sum: money(many && mine ? share : r.amount), with: same && by.length > 1 && by[0].run != null ? "Both boards" : r.winners[0].name ?? (g.players.filter(inHand).length < 2 ? "All others folded" : ""), pot };
+    return { mine, who, few: many && !mine ? `${r.winners.length} players split` : null, sum: money(many && mine ? share : r.amount), with: same && by.length > 1 && by[0].run != null ? "Both boards" : (list.length < 2 && !many && r.run == null && beaten(r.winners[0])) || (r.winners[0].name ?? (g.players.filter(inHand).length < 2 ? "All others folded" : "")), pot };
   });
+}
+/** "Flush beats pair of 9s": against you when you were still in, or else against the best other hand that was shown. */
+function beaten(w) {
+  const g = game(), lost = g.players.filter((p) => p.id !== w.id && inHand(p) && p.handName && p.cards?.[0]);
+  if (!w.name || !lost.length || g.board.length < 5) return "";
+  let p = lost.find((x) => x.id === S.you) ?? lost[0];
+  if (p.id !== S.you && lost.length > 1) try { const o = odds(lost.map((x) => x.cards), g.board); p = lost[o.findIndex((x) => x.win || x.tie)] ?? p; } catch { /* the first one will do */ }
+  return why(w.name, p.handName);
 }
 /** Said once, in the middle of the table; the next hand never waits for it. */
 function result() {
@@ -521,7 +538,7 @@ function sizes(c, key) {
   const list = pre ? [["2.5x", times(2.5)], ["3x", times(3)]] : [["Half pot", potRaise(0.5)], ["Pot", potRaise(1)]];
   const size = (label, v, on, run, more) => btn([h("span", { class: "fit" }, label), v ? h("small", { class: "fit" }, v) : null], run, "size" + (on ? " on" : ""), { key: label, "aria-pressed": String(!!on), "data-do": `${key}.${label}`, ...more });
   return h("div", { key: "sizes", class: "sizes", role: "group", "aria-label": raiseWord() },
-    list.map(([t, v]) => size(t, money(v), !a.all && S.raise.touched && a.to === v, () => setRaise(v, { touched: true }), { disabled: v < c.min || v >= c.max })),
+    list.map(([t, v]) => size(t, money(v), !a.all && a.to === v, () => setRaise(v, { touched: true }), { disabled: v < c.min || v >= c.max })),
     upright() && !only(c) ? size("Other", "amount", S.raise.open, openRaise, { id: "other", "aria-pressed": null, "aria-expanded": String(!!S.raise.open), "aria-label": "Another amount" }) : null,
     size("All in", money(c.max), a.all, askAll, { id: "ask-all" }));
 }
@@ -645,7 +662,7 @@ function menu() {
       host && S.room.seats.length < 8 ? btn("Add a bot", () => send({ t: "addBot" }), "line") : null,
       btn(host ? "Table settings" : "Table rules", () => open("setup"), "line"),
       btn("What beats what", () => open("ranks"), "line"),
-      btn("Check the shuffle", () => open("fair"), "line"),
+      btn(S.checks?.ok && S.checks.checked ? `Shuffle check: hand ${S.checks.hand} passed` : "Check the shuffle", () => open("fair"), "line"),
       p && g.canRebuy && p.chips > 0 && room4(p) ? btn("Add chips", () => open("chips"), "line") : null,
       p && p.chips > 0 ? p.sittingOut ? btn("I am back", () => { send({ t: "sitout", on: false }); shut(); }, "line") : p.state === "in" ? sure("out", "Sit out", () => { send({ t: "sitout", on: true }); shut(); }, "line", "Fold and sit out?") : btn("Sit out", () => { send({ t: "sitout", on: true }); shut(); }, "line") : null,
       p ? btn(s?.photo ? "Change your photo" : "Add your photo", pickPhoto, "line") : null,
@@ -699,13 +716,13 @@ function fair() {
   const f = S.checks, root = watching?.root;
   const verdict = !f ? "The first check runs at the end of a hand." : !f.ok ? `Hand ${f.hand} did not pass. ${f.reason}`
     : !f.checked ? `Hand ${f.hand}: you were not shown any cards, so there was nothing to check.`
-      : f.before ? `Hand ${f.hand} was fair: ${f.checked === 1 ? "the 1 card" : `all ${f.checked} cards`} you saw match the seals from before the deal.`
+      : f.before ? `Hand ${f.hand}: ${f.checked === 1 ? "the 1 card" : `all ${f.checked} cards`} you saw match the seals from before the deal, and came from the right places in the deck.`
         : `Hand ${f.hand}: all ${f.checked} cards you saw match their seals. You arrived after the deal, so this page did not have the seals beforehand.`;
   return aside("fair", "Check the shuffle", true,
     h("p", { class: "lead" }, "Before each hand every card is sealed with its own code, and this page keeps all 52 codes. When you see a card, the page checks that it is the one that was sealed."),
     h("p", { class: "verdict" + (f && !f.ok ? " bad" : "") }, verdict),
     root ? h("section", null, h("p", { class: "small" }, `One code for the whole deck, hand ${watching.hand}. It is the same on every screen, so you can compare it with a friend.`), h("code", { class: "seal" }, root.match(/.{1,8}/g).join(" "))) : null,
-    h("p", { class: "small" }, "Folded cards stay secret, so nobody can check those."));
+    h("p", { class: "small" }, "Folded cards stay secret, so nobody can check those."), h("p", null, h("a", { href: "/fair", target: "_blank", rel: "noopener" }, "How the cards are dealt")));
 }
 
 function pots() {
@@ -913,6 +930,7 @@ function onMessage(m) {
       if (S.panel === "pots" && g.pots.length < 2) S.panel = null;
       settleEarly();
       if (p && !worn) { worn = true; if (S.photo && !seat(S.you)?.photo) send({ t: "photo", data: S.photo }); }
+      if (g.hand && g.proof) lay(g);
       if (g.hand && g.proof) note4check(g.hand, g.proof).then(() => { if (g.phase === "pay") runCheck(g.hand); });
       if (can() && !S.sent && heard !== key) {
         heard = key; sound.play("turn"); live.textContent = `Your turn. ${situation(can())}`;

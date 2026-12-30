@@ -143,6 +143,7 @@ async function onRequest(req, res, rooms, mayCreate) {
   }
   if (pathname === "/healthz") return reply(req, res, 200, "ok", { "Content-Type": TYPES[".txt"] });
   if (pathname === "/") return serveFile(req, res, path.join(PUBLIC, "home/index.html"));
+  if (/^\/fair\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "fair/index.html"));
   if (/^\/bluff\/?$/.test(pathname) || /^\/r\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "index.html"));
   if (/^\/blackjack\/?$/.test(pathname) || /^\/b\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "blackjack/index.html"));
   if (/^\/poker\/?$/.test(pathname) || /^\/p\/[^/]+\/?$/.test(pathname)) return serveFile(req, res, path.join(PUBLIC, "poker/index.html"));

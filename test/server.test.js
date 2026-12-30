@@ -40,12 +40,18 @@ function assertClean(msg, raw) {
   const allowed = new Set([
     ...(msg.room?.game?.hand ?? []), ...(msg.room?.game?.reveal?.cards ?? []),
     ...(msg.event?.type === "call" ? msg.event.cards : []),
+    ...(msg.room?.game?.phase === "over" ? msg.room.fair?.last?.cards ?? [] : []), // the sealed deck, once nothing is secret
   ]);
+  if (msg.t === "state" && msg.room.fair) {
+    assert.deepEqual(Object.keys(msg.room.fair).sort(), ["last", "seal"]);
+    if (msg.room.game?.phase !== "over") assert.equal(msg.room.fair.last, null);
+  }
+  if (msg.t !== "state") assert.ok(!raw.includes('"salt"'));
   for (const [, card] of raw.matchAll(CARD)) assert.ok(allowed.has(card), `leaked ${card} in ${msg.t}`);
   if (msg.t !== "welcome") assert.ok(!raw.includes('"token"'));
   if (msg.t !== "state") return;
   if (msg.room.game && msg.room.game.phase !== "over") assert.equal(msg.room.awards, null, "awards name lies, so never during a game");
-  assert.deepEqual(Object.keys(msg.room).sort(), ["awards", "chat", "game", "gameNo", "hostId", "id", "log", "paused", "seats", "settings", "watchers", "youId"]);
+  assert.deepEqual(Object.keys(msg.room).sort(), ["awards", "chat", "fair", "game", "gameNo", "hostId", "id", "log", "paused", "seats", "settings", "watchers", "youId"]);
   for (const s of msg.room.seats) assert.deepEqual(Object.keys(s).sort(), ["bot", "id", "name", "online", "photo", "stats"]);
   if (msg.room.game) {
     assert.deepEqual(Object.keys(msg.room.game).sort(), ["asideCount", "can", "canCallIds", "deadline", "decks", "hand", "isLead", "lastPlay", "leaderId", "maxPlay", "mode", "passedIds", "phase", "pileCount", "players", "plays", "rank", "results", "reveal", "turnId", "windowEndsAt"]);

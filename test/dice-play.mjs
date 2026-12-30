@@ -84,7 +84,7 @@ try {
   assert.ok(done >= rounds, `only ${done} rounds`);
   assert.ok(reloaded, "never reloaded");
   await phone.click("#menu"); await phone.click("text=Check the dice"); await phone.waitForTimeout(200); await shot(phone, "fair");
-  const verdict = await phone.textContent(".menu .verdict"); assert.match(verdict, /was fair/); console.log(verdict);
+  const verdict = await phone.textContent(".menu .verdict"); assert.match(verdict, /match the seal/); console.log(verdict);
   // Nothing moves by itself while the table waits.
   for (const p of [big, phone]) assert.deepEqual(p.problems, [], p.name);
   console.log(`played ${done} rounds, ${turns} own turns, no console errors`);

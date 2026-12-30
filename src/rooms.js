@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { checkShoe, makeShoe, sealShoe } from "./fair.js";
 import {
   RANKS, act, botAction, createGame, nextDeadline, normalizeSettings, rankOf, removePlayer, tick, viewFor,
 } from "./engine.js";
@@ -154,6 +155,7 @@ export class Room {
     this.lastLoserId = null;
     this.tally = {}; // this game only
     this.awards = null; // set when a game ends
+    this.fair = null; // Bluff: {seal, salt, cards} of this game. Salt and cards stay here until it is over.
     this.members = new Set(); // connected sockets after hello: {id, send(json)}
     this.open = new Set(); // {member, ws} for each of them
     this.sentAt = -Infinity;
@@ -250,6 +252,7 @@ export class Room {
       seats: this.seats.map((s) => ({ id: s.id, name: s.name, bot: s.bot, online: s.bot || online.has(s.id), photo: this.photos.get(s.id)?.key ?? null, stats: { ...s.stats } })),
       watchers: [...online].filter((id) => !this.seat(id)).length,
       chat: this.chat, log: this.log, awards: this.playing() ? null : this.awards,
+      fair: this.game && this.fair ? { seal: this.fair.seal, last: this.playing() ? null : { ...this.fair } } : null,
     };
   }
 
@@ -551,6 +554,7 @@ export class Room {
         if (this.seats.length >= this.maxSeats) return "The table is full.";
         const name = cleanText(msg.name, 16);
         if (!name) return "Type a name first.";
+        if (/^bot\b/i.test(name)) return "Names that begin with Bot are only for bots.";
         const seat = { id: member.id, name: this.uniqueName(name), bot: false, stats: newStats(), offlineSince: null };
         this.seats.push(seat);
         this.seated(seat);
@@ -568,6 +572,7 @@ export class Room {
         if (!me) return "Sit down first.";
         const name = cleanText(msg.name, 16);
         if (!name) return "Type a name first.";
+        if (/^bot\b/i.test(name)) return "Names that begin with Bot are only for bots.";
         const next = this.uniqueName(name, me.id);
         if (next === me.name) return;
         this.addLog(`${me.name} is now called ${next}.`);
@@ -619,12 +624,16 @@ export class Room {
       case "start": {
         if (this.playing()) return "A game is already running.";
         if (this.seats.length < 2) return "You need at least 2 players.";
+        let cards = null;
         this.game = createGame({
+          deck: (decks) => (cards = makeShoe(decks)),
           players: this.seats.map(({ id, name }) => ({ id, name })),
           settings: this.settings, rng, now: this.gameNow(),
           leaderId: this.seat(this.lastLoserId) ? this.lastLoserId : undefined,
         });
         this.gameNo++;
+        this.fair = { ...sealShoe(cards), cards };
+        this.sendAll({ t: "seal", no: this.gameNo, seal: this.fair.seal }); // before any message that holds a card
         this.tally = {};
         this.awards = null;
         this.paused = false;
@@ -692,7 +701,7 @@ export class Room {
     return {
       v: 1, kind: this.constructor.kind, id: this.id, settings: this.settings, hostId: this.hostId, paused: this.paused, gameNo: this.gameNo,
       seats: this.seats.map(({ id, name, bot, stats }) => ({ id, name, bot, stats })),
-      chat: this.chat, log: this.log, kicked: this.kicked, game: this.game, lastLoserId: this.lastLoserId, tally: this.tally, awards: this.awards,
+      chat: this.chat, log: this.log, kicked: this.kicked, game: this.game, lastLoserId: this.lastLoserId, tally: this.tally, awards: this.awards, fair: this.fair,
       lastActive: this.lastActive, gameAt: this.gameNow(),
     };
   }
@@ -713,6 +722,7 @@ export class Room {
     room.lastLoserId = data.lastLoserId ?? null;
     room.tally = isObject(data.tally) ? data.tally : {};
     room.awards = Array.isArray(data.awards) ? data.awards : null;
+    room.fair = data.game && checkShoe(data.fair) ? data.fair : null;
     room.lastActive = Number(data.lastActive) || room.clock.now();
     if (data.game && Number.isFinite(data.gameAt)) {
       try {

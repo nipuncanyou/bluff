@@ -94,7 +94,7 @@ const SCENES = {
   setupHost: { steps: [bet(3)], act: menu("Table setup") },
   setupGuest: { steps: [bet(3, {}, { hostId: "p1" })], act: menu("Table rules") },
   menu: { steps: [bank(room(5), "p2")], act: menu() },
-  fair: { steps: [bet(6, { ...shoe2, shoe: { left: 208, total: 208 } }), room(6, shoe2), bet(6, ended())], act: menu("Check the shuffle"), wants: /Fair\./ },
+  fair: { steps: [bet(6, { ...shoe2, shoe: { left: 208, total: 208 } }), room(6, shoe2), bet(6, ended())], act: menu("Check the shuffle"), wants: /The cards fit the seal/ },
   fairLate: { steps: [room(6, shoe2), bet(6, ended())], act: menu("Check the shuffle"), wants: /part way/ },
   unfair: { steps: [room(6, shoe2), bet(6, ended([...ORDER.slice(0, 3), ORDER[4], ORDER[3], ...ORDER.slice(5)]))], act: menu("Check the shuffle"), wants: /did not pass/ },
   askDealer: { steps: [bet(4, { can: { ...no, dealer: true } })], act: async (page) => { await page.click(".take"); await page.waitForTimeout(250); } },

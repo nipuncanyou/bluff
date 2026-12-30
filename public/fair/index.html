@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How the cards are dealt</title>
+<meta name="description" content="How the shuffle works on this site, how your own browser checks it, and what that check cannot show.">
+<meta name="theme-color" content="#14110F">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/fair/style.css">
+</head>
+<body>
+<main>
+<p><a href="/">All games</a></p>
+<h1>How the cards are dealt</h1>
+<p class="lead">Every deck is shuffled fresh by the server's secure random source, the kind used for passwords. The shuffle does not know who you are, what you hold or who is winning.</p>
+
+<h2>Sealed before the deal</h2>
+<p>Before you see a card, the table sends your browser a code made from the shuffled cards. Change one card and the code no longer fits. Your browser keeps it and does the check itself.</p>
+<dl>
+<dt>Poker and Teen Patti</dt><dd>Each of the 52 cards has its own code. After every hand your browser checks each card you saw: that it is the sealed one, and that it came from its right place in the deck. Folded hands stay secret.</dd>
+<dt>Blackjack</dt><dd>The whole shoe has one code. When the shoe ends its full order is published and checked against every card you saw.</dd>
+<dt>Bluff</dt><dd>The whole deck has one code. When the game is over the full order is published and checked against the hand you were dealt.</dd>
+<dt>Liar's Dice</dt><dd>Every roll has one code, checked when the cups go up.</dd>
+</dl>
+<p>Open the menu at any table to see the last result. If a check ever fails, the table tells you at once.</p>
+
+<h2>The same for everybody</h2>
+<p>The host gets the same cards and the same view as any player. Bots are always named Bot, and they decide from what a player in their seat would see. Nobody can buy anything here. The chips are for play and are never worth money.</p>
+
+<h2>What a check cannot show</h2>
+<p>It shows that nothing was changed after the shuffle. It cannot show that the shuffle itself was random. The server also has to know the cards, because it deals them.</p>
+
+<h2>Bad luck is real</h2>
+<p>A hand that wins 80 times in 100 still loses the other 20. In a long evening you will see it happen more than once.</p>
+</main>
+</body>
+</html>

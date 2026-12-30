@@ -14,6 +14,9 @@
 //         cards not seen are null. With it every card must also come from its own place in
 //         the dealing order, and a burned or never dealt card must not have been opened.
 //
+//         Or { slots: [{ cards, at }] } for any other deal (laid.js): each card must come from the
+//         place named beside it, and nothing else may have been opened.
+//
 // What this proves: the cards shown were fixed before the deal and nobody's were swapped.
 // What it cannot prove: anything about cards that stayed hidden. That is the price of never
 // showing folded hands.
@@ -61,7 +64,18 @@ export async function checkHand(seals, root, seen, dealt = null, subtle = global
       checked++;
     }
 
-    if (dealt != null) {
+    if (Array.isArray(dealt?.slots)) {
+      const used = new Set();
+      for (const { cards, at: where } of dealt.slots) for (let i = 0; i < cards.length; i++) {
+        const c = cards[i];
+        if (c == null) continue;
+        if (!at.has(c)) return bad(`${typeof c === "string" && CARD.test(c) ? say(c) : "A card"} came without its proof.`);
+        if (used.has(c)) return bad(`${say(c)} was shown twice.`);
+        if (at.get(c) !== where[i]) return bad(`${say(c)} did not come from its place in the deck.`);
+        used.add(c);
+      }
+      for (const c of at.keys()) if (!used.has(c)) return bad(`${say(c)} was opened but is not on the table.`);
+    } else if (dealt != null) {
       const { players, hands = [], board = [] } = dealt;
       if (!Number.isInteger(players) || players < 2 || players > 8 || !Array.isArray(hands) || !Array.isArray(board) || board.length > 5) return bad("The deal could not be read.");
       const n = 2 * players, boardAt = [n + 1, n + 2, n + 3, n + 5, n + 7], used = new Set();

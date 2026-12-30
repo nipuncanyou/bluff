@@ -36,7 +36,8 @@ export function normalizeSettings(raw) {
   };
 }
 
-export function createGame({ players, settings, rng, now, leaderId = null }) {
+/** deck(decks) may hand over a whole deck that is already shuffled, first card first. */
+export function createGame({ players, settings, rng, now, leaderId = null, deck = null }) {
   if (!Array.isArray(players) || players.length < 2 || players.length > 10) {
     throw new Error('A game needs 2 to 10 players.');
   }
@@ -72,7 +73,7 @@ export function createGame({ players, settings, rng, now, leaderId = null }) {
     results: null,
   };
   // The leader is dealt first, so any extra card goes to the player with the lead.
-  shuffledDeck(decks, rng).forEach((card, i) => game.players[(lead + i) % n].hand.push(card));
+  (deck ? deck(decks) : shuffledDeck(decks, rng)).forEach((card, i) => game.players[(lead + i) % n].hand.push(card));
   for (const p of game.players) p.hand.sort(compareCards);
   startLead(game, players[lead].id, now);
   return game;

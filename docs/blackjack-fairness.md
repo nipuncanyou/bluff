@@ -1,10 +1,10 @@
 # Is Blackjack fair?
 
-Checked on the engine as it stands before Blackjack 2 (6 decks, dealer stands on every 17). Re-run when the new rules land: `node --test test/fair.test.js`, `node test/fair-edge.mjs`.
+The measurements below are from the first version (6 decks, dealer stands on every 17), before several hands and side bets. Run them again with `node --test test/fair.test.js` and `node test/fair-edge.mjs`. Problems 1 to 6 describe that first version.
 
 ## Short answer
 
-The cards are fair, nobody at the table is favoured, and nothing a player is sent holds a hidden card. Proof was missing. It is now built (`src/fair.js`, `public/blackjack/fair.js`) but not yet wired in.
+The cards are fair, nobody at the table is favoured, and nothing a player is sent holds a hidden card. Every shoe is sealed before its first bet and checked by the page when it ends (`src/fair.js`, `public/blackjack/fair.js`).
 
 ## What was measured
 

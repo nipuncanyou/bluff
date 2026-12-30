@@ -243,7 +243,7 @@ function menu() {
     h("ol", null, rows.map((x) => h("li", { key: x.id }, h("b", null, x.name), h("span", null, `${x.stats.wins} ${x.stats.wins === 1 ? "win" : "wins"}`), host() && x.id !== S.you ? sure("k" + x.id, "Remove", () => send({ t: "kick", id: x.id }), "text") : null))),
     h("div", { class: "grid" },
       btn(S.copied ? "Link copied" : "Copy link", copy, "line"), host() && S.room.seats.length < 8 ? btn("Add a bot", () => send({ t: "addBot" }), "line") : null,
-      btn(host() ? "Table settings" : "Table rules", () => open("setup"), "line"), btn("How to play", () => open("howto"), "line"), btn("Check the dice", () => open("fair"), "line"),
+      btn(host() ? "Table settings" : "Table rules", () => open("setup"), "line"), btn("How to play", () => open("howto"), "line"), btn(S.check?.ok ? `Dice check: round ${S.check.label.split(".")[1]} passed` : "Check the dice", () => open("fair"), "line"),
       p ? btn(s?.photo ? "Change your photo" : "Add your photo", pickPhoto, "line") : null, s?.photo ? btn("Take your photo off", () => { S.photo = ""; save("photo", ""); send({ t: "photo", data: null }); }, "line") : null,
       host() && busy ? sure("end", "End this game", () => { send({ t: "endGame" }); shut(); }, "line") : null,
       p ? sure("stand", "Leave seat", () => { send({ t: "stand" }); shut(); }, "line", busy && p.state === "in" ? "Give up and leave?" : "Sure?") : null),
@@ -273,12 +273,12 @@ function howto() {
 }
 function fair() {
   const f = S.check, seal = book?.seal, text = !f || f.busy ? "The first check runs when the cups go up." : !f.ok ? `Round ${f.label.split(".")[1]} did not pass. ${f.reason}`
-    : f.early ? `Round ${f.label.split(".")[1]} was fair: all ${f.dice} dice match the seal from before the first bid${f.mine ? ", and yours are the ones you saw" : ""}.` : `Round ${f.label.split(".")[1]}: all ${f.dice} dice match their seal. You came after the cups were up, so this page did not have the seal beforehand.`;
+    : f.early ? `Round ${f.label.split(".")[1]}: all ${f.dice} dice match the seal from before the first bid${f.mine ? ", and yours are the ones you saw" : ""}.` : `Round ${f.label.split(".")[1]}: all ${f.dice} dice match their seal. You came after the cups were up, so this page did not have the seal beforehand.`;
   return aside("fair", "Check the dice", true,
     h("p", { class: "lead" }, "Every roll is sealed with a code before anybody sees a die. When the cups go up, this page works the code out again from the dice on the table. If one die had been changed, it would not fit."),
     h("p", { class: "verdict" + (f && !f.busy && !f.ok ? " bad" : "") }, text),
     seal ? h("section", null, h("p", { class: "small" }, `The code of round ${book.label.split(".")[1]}. It is the same on every screen, so you can compare it with a friend.`), h("code", { class: "seal" }, seal.match(/.{1,8}/g).join(" "))) : null,
-    h("p", { class: "small" }, "Each die is rolled on its own by the server's random source, with a new secret every round."));
+    h("p", { class: "small" }, "Each die is rolled on its own by the server's random source, with a new secret every round."), h("p", null, h("a", { href: "/fair", target: "_blank", rel: "noopener" }, "How the site keeps it fair")));
 }
 
 const note = () => (S.note ? h("p", { key: "note", class: "note", role: "alert" }, S.note) : null);

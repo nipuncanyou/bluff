@@ -126,6 +126,8 @@ function pickPhoto() {
 let watcher = null, watching = null, checker = null;
 const BOOK = "teenpatti.seal." + roomId;
 const fairness = () => (checker ??= import("../poker/fair.js").then((m) => (watcher = m.watchHand()), () => null));
+const laid = follow({ load: (k) => load(`${BOOK}.${k}`), save: (k, v) => save(`${BOOK}.${k}`, v) });
+const lay = (g) => laid.note(g.hand, { dealing: g.phase === "deal", button: g.dealerSpot ?? -1, holes: 3, players: g.players, extra: g.joker });
 async function note4check(hand, proof) {
   if (!proof?.root) return;
   await fairness();
@@ -145,8 +147,8 @@ async function runCheck(hand) {
   if (S.checks?.hand === hand && S.checks.checked >= (game()?.proof?.seen.length ?? 0)) return;
   await fairness();
   if (!watcher || watcher.hand !== hand || !watching?.sealed) return;
-  const { before, swapped } = watching, out = await watcher.check();
-  S.checks = { hand, before, ok: out.ok && !swapped, checked: out.checked, reason: swapped ? "The seals were changed after the deal." : out.reason };
+  const { before, swapped } = watching, plan = laid.plan(hand), out = await watcher.check(plan && { slots: plan });
+  S.checks = { hand, before: before && !!plan, ok: out.ok && !swapped, checked: out.checked, reason: swapped ? "The seals were changed after the deal." : out.reason };
   if (!S.checks.ok) say(`Hand ${hand} did not pass the shuffle check. Open Menu, then Check the shuffle.`); else render();
 }
 
@@ -289,7 +291,7 @@ function menu() {
       host && S.room.seats.length < 8 ? btn("Add a bot", () => send({ t: "addBot" }), "line") : null,
       btn(host ? "Table settings" : "Table rules", () => open("setup"), "line"),
       btn("How to play", () => open("ranks"), "line"),
-      btn("Check the shuffle", () => open("fair"), "line"),
+      btn(S.checks?.ok && S.checks.checked ? `Shuffle check: hand ${S.checks.hand} passed` : "Check the shuffle", () => open("fair"), "line"),
       p && g.canRebuy && p.chips > 0 ? btn(`Refill to ${money(rules().buyIn)}`, () => { if (send({ t: "rebuy" })) shut(); }, "line") : null,
       p && p.chips > 0 ? p.sittingOut ? btn("I am back", () => { send({ t: "sitout", on: false }); shut(); }, "line") : p.state === "in" ? sure("out", "Sit out", () => { send({ t: "sitout", on: true }); shut(); }, "line", "Pack and sit out?") : btn("Sit out", () => { send({ t: "sitout", on: true }); shut(); }, "line") : null,
       p ? btn(s?.photo ? "Change your photo" : "Add your photo", pickPhoto, "line") : null,
@@ -332,12 +334,12 @@ function ranks() {
 }
 function fair() {
   const f = S.checks, root = watching?.root;
-  const verdict = !f ? "The first check runs at the end of a hand." : !f.ok ? `Hand ${f.hand} did not pass. ${f.reason}` : !f.checked ? `Hand ${f.hand}: you were not shown any cards, so there was nothing to check.` : f.before ? `Hand ${f.hand} was fair: the ${f.checked} cards you saw match the seals from before the deal.` : `Hand ${f.hand}: the ${f.checked} cards you saw match their seals. You arrived after the deal, so this page did not have the seals beforehand.`;
+  const verdict = !f ? "The first check runs at the end of a hand." : !f.ok ? `Hand ${f.hand} did not pass. ${f.reason}` : !f.checked ? `Hand ${f.hand}: you were not shown any cards, so there was nothing to check.` : f.before ? `Hand ${f.hand}: the ${f.checked} cards you saw match the seals from before the deal, and came from the right places in the deck.` : `Hand ${f.hand}: the ${f.checked} cards you saw match their seals. You arrived after the deal, so this page did not have the seals beforehand.`;
   return aside("fair", "Check the shuffle", true,
     h("p", { class: "lead" }, "Before each hand every card is sealed with its own code, and this page keeps all 52 codes. When you see a card, the page checks that it is the one that was sealed."),
     h("p", { class: "verdict" + (f && !f.ok ? " bad" : "") }, verdict),
     root ? h("section", null, h("p", { class: "small" }, `One code for the whole deck, hand ${watching.hand}. It is the same on every screen, so you can compare it with a friend.`), h("code", { class: "seal" }, root.match(/.{1,8}/g).join(" "))) : null,
-    h("p", { class: "small" }, "Cards nobody showed stay secret. Your own cards are not sent to your screen before you look."));
+    h("p", { class: "small" }, "Cards nobody showed stay secret. Your own cards are not sent to your screen before you look."), h("p", null, h("a", { href: "/fair", target: "_blank", rel: "noopener" }, "How the cards are dealt")));
 }
 
 const note = () => (S.note ? h("p", { key: "note", class: "note", role: "alert" }, S.note) : null);
@@ -455,6 +457,7 @@ function onMessage(m) {
       if (S.sent && S.sent.key !== key) S.sent = null;
       if (S.looking && (S.looking !== g.hand || p?.seen)) S.looking = 0;
       if (p && !worn) { worn = true; if (S.photo && !seat(S.you)?.photo) send({ t: "photo", data: S.photo }); }
+      if (g.hand && g.proof) lay(g);
       if (g.hand && g.proof) note4check(g.hand, g.proof).then(() => { if (g.phase === "pay") runCheck(g.hand); });
       const mine = can() && `${g.hand}.${g.turn.id}.${g.pot}.${g.side?.step}`;
       if (mine && !S.sent && heard !== mine) {

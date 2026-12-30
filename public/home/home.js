@@ -71,7 +71,7 @@ const joining = () => h("form", { key: "join", class: "join", novalidate: true, 
 
 const view = () => [
   h("main", { key: "stage", class: "stage", onpointerdown: down, onpointermove: move, onpointerup: up, onpointercancel: up }, S.pile.map(shot)),
-  S.at < 0 ? h("header", { key: "all", class: "top all" }, h("h1", null, "Card table"), S.asking ? null : h("button", { type: "button", id: "ask", onclick: () => ask(true) }, "Join", h("span", { class: "sr" }, " a friend's table")))
+  S.at < 0 ? h("header", { key: "all", class: "top all" }, h("h1", null, "Card table"), S.asking ? null : h("a", { href: "/fair" }, "Fair play"), S.asking ? null : h("button", { type: "button", id: "ask", onclick: () => ask(true) }, "Join", h("span", { class: "sr" }, " a friend's table")))
   : h("header", { key: "top", class: "top" }, h("h1", { class: "sr" }, "Card table"), h("button", { type: "button", class: "back", onclick: all }, "All games"), h("p", null, h("span", { class: "keys", "aria-hidden": "true" }, "\u2190 \u2192 choose, Enter creates"), h("a", { href: GAMES[S.at].page }, `About ${GAMES[S.at].name}`))),
   ...(S.at < 0 && !S.asking ? [] : [h("div", { key: "dock", class: "dock" }, S.asking ? joining() : choosing())]),
 ];

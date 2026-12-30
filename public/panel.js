@@ -2,6 +2,7 @@ import { h } from "./vdom.js";
 import { S, act, wide, isHost, mySeat, playing } from "./state.js";
 import { btn, confirmBtn, copyBtn, themes } from "./parts.js";
 import { muted } from "./sound.js";
+import * as seal from "./seal.js";
 
 const TABS = [["chat", "Chat"], ["log", "Log"], ["scores", "Scores"], ["game", "Game"]];
 const clock = (at) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -68,6 +69,11 @@ function game() {
         s.photo ? confirmBtn("pic" + s.id, "Photo off", "Sure?", () => act.send({ t: "photoOff", id: s.id }), "text") : null,
         s.bot ? null : confirmBtn("host" + s.id, "Make host", "Sure?", () => act.send({ t: "makeHost", id: s.id }), "text"),
         confirmBtn("kick" + s.id, "Remove", "Sure?", () => act.send({ t: "kick", id: s.id }), "text"))))) : null,
+    S.room.fair ? h("section", { key: "seal", class: "sealed" },
+      h("h2", null, "Check the shuffle"),
+      h("p", null, seal.verdict()),
+      seal.code() ? h("code", null, seal.code().match(/.{1,8}/g).join(" ")) : null,
+      h("p", null, h("a", { href: "/fair", target: "_blank", rel: "noopener" }, "How the cards are dealt"))) : null,
     h("section", { key: "keys", class: "keys" },
       h("h2", null, "Keys"),
       h("p", null, h("kbd", null, "Enter"), " play"), h("p", null, h("kbd", null, "P"), " pass"), h("p", null, h("kbd", null, "B"), " call bluff"),

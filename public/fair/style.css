@@ -1,0 +1,14 @@
+@font-face { font-family: "Archivo Variable"; src: url("/fonts/archivo-latin-standard-normal.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #14110F; color: #fff; font: 500 17px/1.5 "Archivo Variable", sans-serif; -webkit-text-size-adjust: 100%; }
+main { max-width: 680px; padding: 8px 16px 64px; margin: 0 auto; }
+a { color: inherit; display: inline-flex; align-items: center; min-height: 44px; font-weight: 800; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+h1 { margin: 24px 0 20px; font-size: clamp(40px, 11vw, 76px); line-height: .92; font-weight: 900; letter-spacing: -.03em; }
+h2 { margin: 44px 0 8px; font-size: 24px; line-height: 1.15; font-weight: 900; }
+.lead { font-size: 20px; line-height: 1.4; }
+p + p { margin-top: 12px; }
+dl { margin: 20px 0; }
+dt { padding-top: 14px; border-top: 1px solid #5C5854; font-weight: 900; }
+dd { padding-bottom: 14px; }
+@media (min-width: 700px) { main { padding-top: 24px; } dl { display: grid; grid-template-columns: 180px 1fr; } dd { padding-top: 14px; border-top: 1px solid #5C5854; } }

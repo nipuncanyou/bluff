@@ -11,6 +11,7 @@ import { btn, turned, themes } from "./parts.js";
 import { lobbyView } from "./lobby.js";
 import { playView } from "./play.js";
 import { panelView } from "./panel.js";
+import * as seal from "./seal.js";
 
 const root = document.getElementById("app");
 const PAGE = { red: "#9E0E14", green: "#0A2A20", white: "#D3D7D5" };
@@ -463,6 +464,7 @@ function onMessage(m) {
       const fresh = !S.room;
       S.conn = "open";
       onState(m.room);
+      seal.watch(m.room, (r) => { if (!r.ok) say(`Game ${r.no} did not pass the shuffle check. Open Menu, then Game.`); else render(); });
       render();
       const g = m.room.game;
       motion.after(g?.lastPlay);
@@ -474,6 +476,7 @@ function onMessage(m) {
       if (g?.phase === "over" && old && old.phase !== "over") motion.cascade();
       return;
     }
+    case "seal": return seal.sealed(S.room?.id, m);
     case "event": if (S.room) onEvent(m.event); return;
     case "chat": {
       if (!S.room) return;

@@ -69,6 +69,7 @@ export const SCENES = {
   pre2: [[pre(2)]], pre8: [[pre(8)]],
   turn2: [[facing(2)]], turn6: [[facing(6)]], turn8: [[facing(8)]],
   free6: [[free(6)]],
+  lostwhy6: [[pay(6, "p1", [0, 1])]],
   first6: [[facing(6)], null, "new"], firstfree: [[free(6)], null, "new"],
   huge8: [[huge()]], short4: [[short()]], shortyes: [[short()], (p) => p.click("#ask-all")], callall: [[room(3, { toCall: 1400, ...yours({ callAmount: 1240, min: null, max: null, canRaise: false }) }, (i) => (i === 1 ? { state: "allin", chips: 0, bet: 1400, last: "raise" } : {}))]],
   moved6: [[room(6, { turn: { id: "p3", deadline: Date.now() + 14000 }, toCall: 40 }, (i) => (i === 1 ? { bet: 40, last: "bet" } : {})), later(room(6, { turn: { id: "p3", deadline: Date.now() + 14000 }, toCall: 40 }, (i) => (i === 1 || i === 2 ? { bet: 40, last: "bet" } : {})), "p2", "call")]],

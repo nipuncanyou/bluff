@@ -57,6 +57,7 @@ a { color: inherit; text-underline-offset: 3px; }
 .top.all { height: 56px; }
 .all h1 { font-size: 20px; }
 .all button, .back { pointer-events: auto; min-height: var(--tap); font-weight: 800; }
+.top.all { gap: 12px; } .top.all a { margin-left: auto; white-space: nowrap; font-weight: 700; } @media (max-width: 340px) { .all h1 { font-size: 17px; } }
 .all button { min-width: 84px; padding: 0 var(--edge); background: var(--white); color: var(--ink); font-size: var(--t-text); }
 .all button:focus-visible { outline-offset: 2px; }
 .back { min-width: var(--tap); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
