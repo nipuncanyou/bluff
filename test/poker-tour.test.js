@@ -106,3 +106,33 @@ test("when all but one leave between two hands it is over", () => {
   removePlayer(t, "p0", { now: 1, deck });
   assert.equal(t.tour.over[0].id, "p1"); check(t, 2);
 });
+// ---- at a real table, with a clock that jumps ----
+import { PokerRoom } from "../src/poker-room.js";
+import { randomBytes } from "node:crypto";
+function clockwork() {
+  let now = 1e12; const jobs = new Set();
+  return { now: () => now, after: (ms, fn) => { const j = { at: now + ms, fn, unref() {}, [Symbol.toPrimitive]: () => 0 }; jobs.add(j); return j; },
+    next(room) { const j = room.timer; if (!j) return false; now = Math.max(now, j.at); j.fn(); return true; } };
+}
+test("a table with bots plays tournaments to the end by itself: joining late, being away, coming back, saving", { timeout: 100_000 }, () => {
+  for (const game of ["holdem", "choice", "triple"]) {
+    const clock = clockwork(), manager = { clock, save() {}, remove() {}, delete() {} }, room = new PokerRoom(manager, "abcdefgh", { tour: true, stack: 500, levelTime: 1, rebuys: 1, late: 3, bounty: 25, game });
+    const said = [], add = room.addLog.bind(room); room.addLog = (x) => { said.push(x); add(x); }; const join = () => { const m = { send: (x) => { const d = JSON.parse(x); if (d.t === "state") m.last = d.room; } }; room.join(m, randomBytes(24).toString("base64url")); return m; };
+    const a = join(), b = join();
+    assert.equal(room.handle(a, { t: "sit", name: "Nia" }) ?? null, null);
+    for (let i = 0; i < 4; i++) assert.equal(room.handle(a, { t: "addBot" }) ?? null, null);
+    assert.equal(room.handle(a, { t: "start" }) ?? null, null);
+    let steps = 0, sat = false;
+    while (!(room.game.tour.over && room.game.phase === "wait")) {
+      assert.ok(clock.next(room), "the clock keeps running"); assert.ok(++steps < 20000);
+      const v = room.gameView(a.id);
+      for (const t of v.players) assert.ok(t.chips >= 0);
+      if (!sat && room.game.hand >= 2) { sat = true; assert.equal(room.handle(b, { t: "sit", name: "Riya" }) ?? null, null); assert.ok(room.game.tour.in.includes(b.id)); }
+      if (steps % 97 === 0) JSON.parse(JSON.stringify(room.toJSON()));
+    }
+    const over = room.gameView(a.id).tour.over, names = room.gameView(a.id).tour.names, log = said.join("\n");
+    assert.equal(over.length, 6); assert.ok(over.every((x) => names[x.id])); assert.match(log, /wins the tournament/); assert.match(log, /Blinds go up/); assert.doesNotMatch(log, /undefined|hit a problem/);
+    assert.equal(over.reduce((n, x) => n + x.points, 0), Object.values(room.game.tour.entries).reduce((x, y) => x + y, 0) * ENTRY);
+    assert.equal(room.handle(a, { t: "start" }) ?? null, null, "and another one"); assert.ok(room.game.hand && !room.game.tour.over);
+  }
+});

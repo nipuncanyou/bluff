@@ -57,7 +57,7 @@ test("every game: bots play whole hands, the right number of cards, and the page
       if (v.hand !== hand) { hand = v.hand; seen.clear(); }
       for (const p of v.players) if (p.cards) assert.equal(p.cards.length, cardsIn(game));
       if (v.phase === "wait") continue;
-      laid.note(v.hand, { dealing: v.phase === "deal", button: v.buttonSpot, holes: cardsIn(v.settings.game), players: v.players, board: v.board, board2: v.board2, twice: v.twice });
+      laid.note(v.hand, { dealing: v.phase === "deal", button: v.buttonSpot, holes: cardsIn(v.settings.game), players: v.players, board: v.board, ...(v.boards > 1 ? { boards: [v.board, v.board2, v.board3].filter(Boolean) } : { board2: v.board2, twice: v.twice }) });
       const cards = Object.values(v.proof).find((x) => Array.isArray(x) && x[0]?.card) ?? [];
       for (const x of cards) seen.set(x.place, x);
       if (v.phase === "pay") { hands++; assert.ok(seen.size >= cardsIn(game)); const out = await checkHand(v.proof.seals, v.proof.root, [...seen.values()], { slots: laid.plan(v.hand) }); assert.ok(out.ok, `${game}: ${out.reason}`); }

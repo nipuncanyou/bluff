@@ -1,4 +1,4 @@
-// The all-in moments as a strip of pictures: node test/poker-allin-film.mjs [toss|run|bust] [width] [height]
+// The all-in moments as a strip of pictures: node test/poker-allin-film.mjs [toss|run|bust|raise|call|great] [width] [height]
 import { readFileSync, writeFileSync } from "node:fs";
 import { setup, watch } from "./ui-kit.mjs";
 import { SCENES } from "./poker-look.mjs";
@@ -8,7 +8,10 @@ g.actionSeq++; g.lastAct = { id: p.id, move: "raise", amount: p.chips, allIn: tr
 const run0 = room("chance3"), run1 = structuredClone(run0); run0.game.board = run0.game.board.slice(0, 3); run0.game.street = "flop";
 const river = structuredClone(run1); river.game.board = ["KD", "8C", "3S", "QH", "2D"]; river.game.street = "river";
 const end = room("xbeat3", 1); Object.assign(end.game.players[0], { chips: 0, state: "allin" }); run1.game.players[1].chips = 0;
-const states = { toss: [before, push], run: [run0, run1, river], bust: [run1, river, end] }[part], at = { toss: [900, 1500, 1900, 2300, 2700, 3000, 3300, 3900], run: [900, 2500, 3600, 4200, 5400, 6400, 7000, 8200], bust: [600, 2600, 3800, 4600, 5000, 5300, 5700, 6600] }[part];
+const bigger = (from, id, move, to) => { const r = structuredClone(from), q = r.game.players.find((x) => x.id === id), put = to - q.bet; r.game.actionSeq++; r.game.lastAct = { id, move, amount: put, allIn: false }; Object.assign(q, { bet: to, total: q.total + put, chips: q.chips - put, last: move }); r.game.toCall = Math.max(to, r.game.toCall); return r; };
+const big1 = bigger(before, "p2", "raise", 600), big2 = bigger(big1, "p3", "call", 600);
+const g0 = room("xbeatwin"), g1 = structuredClone(g0); g1.game.board.push("7D"); g1.game.street = "river"; const g2 = structuredClone(g1); Object.assign(g2.game, { phase: "pay", pots: [], results: [{ pot: 0, run: null, half: null, step: null, takes: false, amount: 1840, winners: [{ id: "p1", amount: 1840, name: "Flush, Ace high", best: ["AH", "QH", "10H", "8H", "3H"] }] }] }); g2.game.players[1].chips = 1840;
+const states = { raise: [before, big1], call: [big1, big2], great: [g1, g2], toss: [before, push], run: [run0, run1, river], bust: [run1, river, end] }[part], at = { raise: [300, 700, 1000, 1300, 1600, 2000, 2600, 3600], call: [300, 700, 1000, 1300, 1600, 2000, 2600, 3600], great: [300, 600, 900, 1200, 1500, 2000, 2600, 3600], toss: [900, 1500, 1900, 2300, 2700, 3000, 3300, 3900], run: [900, 2500, 3600, 4200, 5400, 6400, 7000, 8200], bust: [600, 2600, 3800, 4600, 5000, 5300, 5700, 6600] }[part];
 const ctx = await k.browser.newContext({ viewport: { width: +W, height: +H } }), page = await ctx.newPage(), bad = watch(page);
 await page.addInitScript(() => localStorage.setItem("bluff.poker.learned", "check,call"));
 await page.route(/\/p\/fixture1$/, (r) => r.fulfill({ body: file, contentType: "text/html; charset=utf-8", headers: { "content-security-policy": csp } }));

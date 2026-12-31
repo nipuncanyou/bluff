@@ -10,7 +10,7 @@ import { follow } from "../public/poker/laid.js";
 import { odds } from "../public/poker/odds.js";
 import { GROUPS, KINDS, canTwice, deckOf, kindsOf } from "../public/poker/games.js";
 
-const NEW = ["triple", "triplesplit", "twoboards", "doubleholdem", "doubleomaha", "pirate"], BOARDS = NEW.filter((g) => KINDS[g].boards);
+const NEW = ["triple", "triplesplit", "twoboards", "doubleholdem", "doubleomaha", "pirate", "tripleholdem", "doubleomaha5", "pirateomaha"], BOARDS = NEW.filter((g) => KINDS[g].boards);
 const boardsOf = (v) => [v.board, v.board2, v.board3].filter(Boolean).slice(0, v.boards);
 const random = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 /** The best hand by trying every five cards. */

@@ -72,7 +72,7 @@ small { font-size: 13px; }
 .name b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; line-height: 18px; font-weight: 600; }
 .tag i.fit { min-width: 0; padding: 0 5px; overflow: hidden; font-size: 16px; line-height: 18px; font-weight: 800; }
 .tag i.line-word { font-size: 15px; line-height: 18px; }
-.tag i.line-did { background: var(--felt); font-size: 15px; }
+.tag i.line-did { background: var(--felt); color: var(--white); font-size: 15px; }
 .meter { --w: 100%; position: relative; background: var(--ink); color: var(--white); font-variant-numeric: tabular-nums; } .tag i.meter { font-size: 18px; font-weight: 900; }
 .meter .over { position: absolute; inset: 0; padding: inherit; background: #2E7559; clip-path: inset(0 var(--w) 0 0); } .meter.ahead .over { background: var(--white); color: var(--ink); }
 .tag i:is(.line-beat, .line-loss) { background: var(--red); color: var(--white); font-weight: 900; }
@@ -381,13 +381,14 @@ input:focus-visible { outline-color: var(--ink); }
 @media (max-height: 479px) and (orientation: landscape) { .dock .laying { grid-row: 2 / -1; gap: 2px; align-self: end; } .laycard { padding: 1px; } .two { gap: 0; } }
 @media (prefers-reduced-motion: reduce) { .podium li { animation: none; } .laycard { transition: none; } }
 
-/* ---- big moments: a big bet turns the plate over for as long as it is said, a great hand is spelled out ---- */
-.tag.big.raise { background: var(--felt); } .tag.big.call { background: var(--white); color: var(--ink); }
+/* ---- big moments: the plate of a big bet leans in for as long as it is said, a great hand is spelled out ---- */
+.tag.big { z-index: 3; animation: lean 3200ms ease-in-out; }
+@keyframes lean { 10%, 82% { scale: 1.16; } }
 .tag.big .line-did { font-size: 20px; line-height: 22px; font-weight: 900; animation: said 420ms cubic-bezier(.2, .8, .2, 1); }
 @keyframes said { from { transform: translateX(-24px); opacity: 0; } }
-.great { flex-basis: 100%; display: flex; justify-content: center; font-style: normal; font-size: 34px; line-height: 38px; font-weight: 900; font-stretch: 100%; text-transform: uppercase; white-space: nowrap; }
+.great { flex-basis: 100%; display: flex; justify-content: center; font-style: normal; font-size: 42px; line-height: 44px; font-weight: 900; font-stretch: 100%; text-transform: uppercase; white-space: nowrap; }
 .great i { font-style: normal; animation: letter 360ms cubic-bezier(.2, .8, .2, 1) calc(var(--k) * 70ms + 200ms) backwards; }
 @keyframes letter { from { transform: translateY(-26px); opacity: 0; } }
 .slender .great { flex-basis: auto; font-size: 17px; line-height: 21px; font-stretch: 75%; }
-@media (max-width: 699px) { .great { font-size: 25px; line-height: 29px; font-stretch: 88%; } }
-@media (prefers-reduced-motion: reduce) { .great i, .tag.big .line-did { animation: none; } }
+@media (max-width: 699px) { .great { font-size: 32px; line-height: 35px; font-stretch: 88%; } }
+@media (prefers-reduced-motion: reduce) { .great i, .tag.big, .tag.big .line-did { animation: none; } }

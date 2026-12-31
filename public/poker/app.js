@@ -957,6 +957,7 @@ function place() {
   }).sort((p, q) => p.order - q.order);
   for (const { el, at, w, h2, stay } of want) {
     el.style.setProperty("visibility", at ? "visible" : "hidden");
+    if (at && el.dataset.kind === "tag") el.style.setProperty("transform-origin", `${at.x < (view.l + view.r) * 0.35 ? "left" : at.x > (view.l + view.r) * 0.65 ? "right" : "center"} ${at.y > (view.t + view.b) / 2 ? "bottom" : "top"}`);
     if (!at) continue;
     const fit = (x, y) => rect(Math.max(view.l + w / 2, Math.min(view.r - w / 2, x)), Math.max(view.t + h2 / 2, Math.min(view.b - h2 / 2, y)), w, h2);
     const over = (r) => taken.reduce((n, t) => n + (hit(r, t) ? (Math.min(r.r, t.r) - Math.max(r.l, t.l) + 2) * (Math.min(r.b, t.b) - Math.max(r.t, t.t) + 1) : 0), 0);

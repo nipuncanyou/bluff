@@ -53,6 +53,7 @@ export class PokerRoom extends Room {
     this.minds = newMinds(); // what the bots remember of everybody here, and their moods
     this.choiceAt = null; // {key, id, at}: when a bot picks the game
     this.saying = null; // {id, k, at}: what a bot says next, in engine time
+    this.small = Infinity; // the small blind last spoken of
     this.names = {}; // everybody who played in the tournament, also once they have left
     this.sealed = null; // root of the last deck whose seals were sent out
   }
@@ -103,9 +104,10 @@ export class PokerRoom extends Room {
   }
 
   /** What a tournament has to say to everybody. */
-  tell(was, now) {
+  tell(was, now, small) {
     if (now.on && !was?.on) this.addLog(`The tournament has started: ${now.entries} players.`);
-    if (now.on && was?.on && now.level > was.level) this.addLog(`Blinds go up to ${num(now.blinds.smallBlind)} and ${num(now.blinds.bigBlind)}.`);
+    if (now.on && was?.on && small > this.small) this.addLog(`Blinds go up to ${num(small)} and ${num(small * 2)}.`);
+    if (!this.playing() || small > this.small || !was?.on) this.small = small;
     for (const o of now.out.slice(was?.on ? was.out.length : 0)) if (was?.on && !now.over) this.addLog(`${this.names[o.id] ?? "Someone"} is out in place ${o.place}${o.by ? `, knocked out by ${this.names[o.by] ?? "someone"}` : ""}.`);
     if (now.over && !was?.over) this.addLog(`${this.names[now.over[0]?.id] ?? "Someone"} wins the tournament.`);
   }
@@ -120,7 +122,7 @@ export class PokerRoom extends Room {
     if (out?.ok === false) return out;
     this.game = copy;
     const after = this.look();
-    if (after.tour) { for (const s of this.seats) this.names[s.id] = s.name; this.tell(before.tour, after.tour); }
+    if (after.tour) { for (const s of this.seats) this.names[s.id] = s.name; this.tell(before.tour, after.tour, after.settings.smallBlind); }
     this.report(before, after, acted);
     this.learn(before, after, acted);
     return { ok: true };

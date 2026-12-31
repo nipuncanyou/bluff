@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as poker from "../src/poker.js";
 import { bestHand, lowHand, rank } from "../src/poker-hands.js";
-import { KINDS, cardsIn, moreOf } from "../public/poker/games.js";
+import { KINDS, boardsIn, cardsIn, moreOf } from "../public/poker/games.js";
 import { newDeck, openCard } from "../src/poker-fair.js";
 
 const { DEFAULTS, SPOTS, TIME, UNIT, act, addPlayer, choices, cleanSettings, createTable, nextDeadline, payTime, rebuy, removePlayer, setSettings, show, sitOut, start, tick, viewFor } = poker;
@@ -606,7 +606,7 @@ test("showdown: order, mucking, and choosing to show", () => {
   assert.deepEqual([see(g, "p2").canShow, see(g, "p0").canShow, see(g).canShow], [true, false, false]);
   assert.ok(show(g.t, "p2").ok);
   assert.deepEqual(seeP(g, "p2", "p0").cards, ["QS", "QH"]);
-  assert.deepEqual(see(g).results, [{ pot: 0, run: null, half: null, amount: 30, winners: [{ id: "p0", amount: 30, name: "Pair of Aces", best: rank(["AS", "AH", "2D", "7D", "9C", "10C", "3H"]).best }] }]);
+  assert.deepEqual(see(g).results, [{ pot: 0, run: null, half: null, step: null, takes: false, amount: 30, winners: [{ id: "p0", amount: 30, name: "Pair of Aces", best: rank(["AS", "AH", "2D", "7D", "9C", "10C", "3H"]).best }] }]);
   step(g);
   assert.ok(see(g).players.every((p) => !p.shown));
   // p2 bets the river and is called by p0: p2 shows first, and p0 next.
@@ -815,8 +815,12 @@ test("a seat freed in the middle of a hand can be taken, and the newcomer waits"
 /** Every card and every salt this viewer may not have. Worked out here, apart from the engine's own code. */
 function leaks(t, viewer, open = new Set()) {
   if (!t.deck) return [];
-  const n = t.dealt;
-  const allowed = new Set([1, 2, 3, 5, 7].slice(0, t.board).map((i) => n * (cardsIn(t.live.game)) + i));
+  const n = t.dealt, open4 = t.live.game, many = boardsIn(open4), first = n * cardsIn(open4);
+  // Several boards: the flops one after another, then a turn for each, then a river for each, and no burned cards.
+  const allowed = new Set(many > 1 ? Array.from({ length: many }, (_, b) => [3 * b, 3 * b + 1, 3 * b + 2, 3 * many + b, 4 * many + b].slice(0, t.board).map((i) => first + i)).flat() : [1, 2, 3, 5, 7].slice(0, t.board).map((i) => first + i));
+  // Pirate: the cards dealt last lie face up, until they are thrown away.
+  const up = KINDS[open4].up ?? 0;
+  if (up) for (const p of t.players) if (p.places && !p.mucked && (p.state === "in" || p.state === "allin")) p.places.slice(-up).forEach((i) => allowed.add(i));
   if (t.twice != null) [1, 2, 3, 5, 7].slice(0, t.board).forEach((i, k) => { if (k >= t.twice) allowed.add(n * (cardsIn(t.live.game)) + i + 8); });
   for (const p of t.players) if (p.places && (p.shown || (p.id === viewer && !p.left))) p.places.forEach((i) => allowed.add(i));
   const fine = new Set(open);
@@ -825,8 +829,8 @@ function leaks(t, viewer, open = new Set()) {
   if (t.proof) assert.deepEqual(view.proof.seals.splice(0), t.proof.seals); // the seals are for everybody
   return (JSON.stringify(view).match(/"(?:(?:\d+|[JQKA])[SHDC]|s(?:alt)?\d+\.?)"/g) ?? []).map((x) => x.slice(1, -1)).filter((x) => !fine.has(x));
 }
-const VIEW = ["hand", "phase", "street", "actionSeq", "settings", "nextSettings", "button", "buttonSpot", "blinds", "mode", "choosing", "bomb", "twice", "board2", "bonus", "nit", "board", "pots", "toCall", "minTo", "turn", "lastAct", "players", "can", "canShow", "canRebuy", "canStart", "results", "returned", "proof", "deadline"];
-const PLAYER = ["id", "spot", "chips", "bet", "total", "state", "sittingOut", "left", "bought", "cards", "shown", "handName", "handName2", "last", "waiting"];
+const VIEW = ["hand", "phase", "street", "actionSeq", "settings", "nextSettings", "button", "buttonSpot", "blinds", "mode", "choosing", "bomb", "boards", "twice", "board2", "board3", "setting", "bonus", "nit", "board", "pots", "toCall", "minTo", "turn", "lastAct", "players", "can", "canShow", "tour", "canRebuy", "canStart", "results", "returned", "proof", "deadline"];
+const PLAYER = ["id", "spot", "chips", "bet", "total", "state", "sittingOut", "left", "bought", "cards", "order", "ready", "shown", "handName", "handName2", "last", "waiting"];
 
 test("a view has exactly the agreed fields, is a copy, and opens the seals it should", () => {
   const g = begin([1000, 1000, 1000], { cards: newDeck });
@@ -1032,7 +1036,7 @@ test("random play: chips, cards, turns, secrets and saving hold after every step
         if (p.state === "in" && t.phase !== "pay") assert.ok(p.chips > 0, where);
       }
       if (t.deck) {
-        const places = [...t.players.flatMap((p) => p.places ?? []), ...[1, 2, 3, 5, 7, ...(t.twice != null ? [9, 10, 11, 13, 15] : [])].map((i) => t.dealt * (cardsIn(t.live.game)) + i)];
+        const places = [...t.players.flatMap((p) => p.places ?? []), ...(boardsIn(t.live.game) > 1 ? Array.from({ length: boardsIn(t.live.game) * 5 }, (_, i) => i) : [1, 2, 3, 5, 7, ...(t.twice != null ? [9, 10, 11, 13, 15] : [])]).map((i) => t.dealt * (cardsIn(t.live.game)) + i)];
         assert.ok(Math.max(...places) < 52, where);
         assert.equal(new Set(places.map((i) => t.deck[i])).size, places.length, `a card twice: ${where}`);
       }
@@ -1058,7 +1062,7 @@ test("random play: chips, cards, turns, secrets and saving hold after every step
       if (t.phase === "pay") {
         const paid = t.results.flatMap((r) => r.winners);
         for (const r of t.results) assert.equal(r.winners.reduce((n, w) => n + w.amount, 0), r.amount, where);
-        if (fair) {
+        if (fair && boardsIn(t.live.game) < 2) { // several boards are paid again, the slow way, in poker-boards.test.js
           for (const [id, want] of fair) {
             const got = paid.filter((w) => w.id === id).reduce((n, w) => n + w.amount, 0);
             assert.ok(Math.abs(got - want) < UNIT * t.results.length, `${id} got ${got}, fair is ${want}: ${where}`);
