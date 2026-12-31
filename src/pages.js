@@ -7,7 +7,7 @@ const GAMES = [
   { id: "poker", name: "Poker", line: "Hold'em, Omaha and more", players: "2 to 8 players", table: "/p/",
     intro: "No-limit Hold'em, Omaha and more at a private table, as a cash game or a tournament. You choose the blinds, the chips and the time for each turn.",
     how: ["Everybody gets two cards that only they can see. Other games deal up to six.", "Five cards are opened in the middle: three, then one, then one. There is a round of betting before each and after the last.", "On your turn you fold, check or call, or raise. All in is always one of the buttons.", "Whoever is left at the end with the best five cards takes the pot. In Omaha you use exactly two of your own."],
-    facts: [["Blinds", "5 and 10 to start with, set by the host"], ["Buy-in", "200 to 2,000 chips, set by the host"], ["Time to act", "30 seconds, set by the host"], ["Tournaments", "Starting chips, blind levels, late entry, rebuys, knockouts and prize places, all set by the host"], ["Games", `${kindsOf.length} kinds of poker, or a new one every hand`], ["Extras", "Run it twice, bomb pots, the 7-2 game and the nit game, all off until the host turns them on"], ["All in", "When everybody is all in the hands are opened and each one's exact chance is shown"]] },
+    facts: [["Blinds", "5 and 10 to start with, set by the host"], ["Buy-in", "200 to 2,000 chips, set by the host"], ["Time to act", "30 seconds, set by the host"], ["Tournaments", "Starting chips, blind levels, joining late, buying in again, knockouts and prize places, all set by the host"], ["Games", `${kindsOf.length} kinds of poker, or a new one every hand`], ["Extras", "Run it twice, bomb pots, the 7-2 game and the nit game, all off until the host turns them on"], ["All in", "When everybody is all in the hands are opened and each one's exact chance is shown"]] },
   { id: "blackjack", name: "Blackjack", line: "Everybody against the dealer", players: "1 to 6 players", table: "/b/",
     intro: "Sit at one table with your friends and play against the dealer. Or be the dealer yourself.",
     how: ["Put a bet down before the deal. You can play up to three hands at once.", "Get closer to 21 than the dealer without going over. Picture cards count 10, an ace counts 1 or 11.", "Hit for another card, stand to stop, double for one card and twice the bet, or split a pair.", "The dealer draws to 17. A blackjack pays 3 to 2."],
@@ -107,7 +107,7 @@ ${GROUPS.slice(1).map((g) => `<details><summary>${esc(g.name)}<small>${g.games.l
 ${g.games.map(kindChoice).join("\n")}
 </div></details>`).join("\n")}
 </fieldset>
-<p class="small">You can change it at the table at any time.</p>
+<p class="small">You can change it at the table before a tournament or between hands.</p>
 `;
 const gamePage = (g) => shell({ path: "/" + g.id, game: g.id, title: `${g.name} with friends: Card Table`, about: `${g.intro} ${g.players}. Free, no sign-up.`, main: `
 <section class="play">
