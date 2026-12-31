@@ -117,7 +117,7 @@ const faults = () => {
   for (const x of document.querySelectorAll(".moves .btn, .fit, .head strong, .result strong, .result b, .tell")) if (x.scrollWidth > x.clientWidth + 1 || x.scrollHeight > x.clientHeight + 2) out.push("cut: " + x.textContent);
   return out;
 };
-const look = (p) => p.evaluate(() => ({ head: document.querySelector(".head")?.textContent ?? "", hand: document.querySelector(".rules")?.textContent, result: document.querySelector(".result")?.textContent, on: [...document.querySelectorAll(".dock .btn:not(:disabled), .dock .early")].map((e) => e.id || e.textContent) }));
+const look = (p) => p.evaluate(() => ({ head: document.querySelector(".head")?.textContent ?? "", hand: "Hand " + document.querySelector(".rules")?.dataset.hand, result: document.querySelector(".result")?.textContent, on: [...document.querySelectorAll(".dock .btn:not(:disabled), .dock .early")].map((e) => e.id || e.textContent) }));
 async function act(p) {
   const s = await look(p); p.hands.add(s.hand); if (s.result) p.wins.add(s.hand + s.result);
   for (const f of await p.evaluate(faults)) p.odd = (p.odd ?? new Set()).add(f);
@@ -135,7 +135,7 @@ async function act(p) {
 check(await b.locator("text=Waiting for Nia to deal").waitFor({ timeout: 6000 }).then(() => true, () => false), "without deals by itself, everybody else sees who deals");
 check((await b.locator("#do-deal").count()) === 0, "only the host has the Deal button");
 await a.waitForTimeout(400); await a.screenshot({ path: "test/shots/poker-live-deal.png" }); await a.dblclick("#do-deal");
-check(await b.waitForFunction(() => /Hand 1$/.test(document.querySelector(".rules")?.textContent ?? ""), null, { timeout: 6000 }).then(() => true, () => false), "Deal the hand begins one hand, even with a double tap");
+check(await b.waitForFunction(() => document.querySelector(".rules")?.dataset.hand === "1", null, { timeout: 6000 }).then(() => true, () => false), "Deal the hand begins one hand, even with a double tap");
 await itself("Yes");
 const t0 = Date.now(); let fresh = 0, shots = 0, out = false;
 while (Date.now() - t0 < secs * 1000) {

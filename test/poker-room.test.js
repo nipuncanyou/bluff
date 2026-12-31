@@ -654,7 +654,7 @@ test("bots take their time, play on with a person, and never alone", async () =>
   const runBot = room.runBot;
   room.runBot = function (id) { turns.set(this.turn.key, this.gameNow() - this.turn.at); return runBot.call(this, id); };
   a.autoplay(free);
-  await upTo(() => room.game.hand >= 5, "five hands", 40_000);
+  await upTo(() => { if (room.game.canRebuy || (room.game.phase === "wait" && !room.game.players[0].chips)) a.send({ t: "rebuy", amount: 1000 }); return room.game.hand >= 5; }, "five hands", 40_000); // a player who calls everything goes broke now and then
   for (const ms of turns.values()) assert.ok(ms >= 900, `a bot moved after ${ms} ms`);
   assert.ok(turns.size >= 5);
   a.send({ t: "sitout", on: true });
