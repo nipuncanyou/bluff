@@ -1,13 +1,13 @@
 // The pages around the tables: the front page, one page for every game, and how the cards are dealt.
 // Plain HTML from the server, so they are there at once. Everything they say has to be true of the games as they are.
 import { createHash } from "node:crypto";
-import { KINDS, MODES, gamesOf, moreOf } from "../public/poker/games.js";
+import { GROUPS, KINDS, MODES, boardsIn, kindsOf } from "../public/poker/games.js";
 
 const GAMES = [
   { id: "poker", name: "Poker", line: "Hold'em, Omaha and more", players: "2 to 8 players", table: "/p/",
-    intro: "No-limit Hold'em, Omaha and twelve more kinds of poker at a private table. You choose the blinds, the buy-in and the time for each turn.",
+    intro: "No-limit Hold'em, Omaha and more at a private table, as a cash game or a tournament. You choose the blinds, the chips and the time for each turn.",
     how: ["Everybody gets two cards that only they can see. Other games deal up to six.", "Five cards are opened in the middle: three, then one, then one. There is a round of betting before each and after the last.", "On your turn you fold, check or call, or raise. All in is always one of the buttons.", "Whoever is left at the end with the best five cards takes the pot. In Omaha you use exactly two of your own."],
-    facts: [["Blinds", "5 and 10 to start with, set by the host"], ["Buy-in", "200 to 2,000 chips, set by the host"], ["Time to act", "30 seconds, set by the host"], ["Extras", "Run it twice, bomb pots, the 7-2 game and the nit game, all off until the host turns them on"], ["All in", "When everybody is all in the hands are opened and each one's exact chance is shown"]] },
+    facts: [["Blinds", "5 and 10 to start with, set by the host"], ["Buy-in", "200 to 2,000 chips, set by the host"], ["Time to act", "30 seconds, set by the host"], ["Tournaments", "Starting chips, blind levels, late entry, rebuys, knockouts and prize places, all set by the host"], ["Games", `${kindsOf.length} kinds of poker, or a new one every hand`], ["Extras", "Run it twice, bomb pots, the 7-2 game and the nit game, all off until the host turns them on"], ["All in", "When everybody is all in the hands are opened and each one's exact chance is shown"]] },
   { id: "blackjack", name: "Blackjack", line: "Everybody against the dealer", players: "1 to 6 players", table: "/b/",
     intro: "Sit at one table with your friends and play against the dealer. Or be the dealer yourself.",
     how: ["Put a bet down before the deal. You can play up to three hands at once.", "Get closer to 21 than the dealer without going over. Picture cards count 10, an ace counts 1 or 11.", "Hit for another card, stand to stop, double for one card and twice the bet, or split a pair.", "The dealer draws to 17. A blackjack pays 3 to 2."],
@@ -95,12 +95,17 @@ ${GAMES.map((g, i) => `<li><a href="/${g.id}">${picture(g, i < 2 ? "(min-width: 
 <div><dt>The shuffle</dt><dd>Sealed before every deal and checked by your own browser. <a href="/fair">How the cards are dealt</a></dd></div>
 </dl></section>` });
 
-const kindChoice = (k) => `<label><input type="radio" name="kind" value="${k}"${k === "holdem" ? " checked" : ""}><span><strong>${esc((KINDS[k] ?? MODES[k]).name)}</strong> <small>${esc((KINDS[k] ?? MODES[k]).line)}${KINDS[k]?.most ? ` Up to ${KINDS[k].most} players.` : ""}</small></span></label>`;
-const KIND_PICKER = `<fieldset id="kinds"><legend>Choose your game</legend>
-${gamesOf.filter((k) => !KINDS[k]?.more).map(kindChoice).join("\n")}
-<details><summary>Ten more games</summary><div>
-${moreOf.map(kindChoice).join("\n")}
-</div></details>
+const drawn = (k) => (KINDS[k] ? `<span class="dealt" aria-hidden="true"><span class="own">${Array.from({ length: KINDS[k].cards }, (_, i) => (i >= KINDS[k].cards - (KINDS[k].up ?? 0) ? '<i class="up"></i>' : "<i></i>")).join("")}</span><span class="rows">${`<span>${"<i></i>".repeat(5)}</span>`.repeat(boardsIn(k))}</span></span>` : "");
+const kindChoice = (k) => `<label><input type="radio" name="kind" value="${k}"${k === "holdem" ? " checked" : ""}><span>${drawn(k)}<strong>${esc((KINDS[k] ?? MODES[k]).name)}</strong> <small>${esc((KINDS[k] ?? MODES[k]).line)}${KINDS[k]?.most ? ` Up to ${KINDS[k].most} players.` : ""}</small></span></label>`;
+const KIND_PICKER = `<fieldset class="choose" id="ways"><legend>Play as</legend>
+<label><input type="radio" name="way" value="cash" checked><span><strong>Cash game</strong> <small>Buy in and leave when you like.</small></span></label>
+<label><input type="radio" name="way" value="tour"><span><strong>Tournament</strong> <small>Same chips for all. Blinds go up until one is left.</small></span></label>
+</fieldset>
+<fieldset class="choose" id="kinds"><legend>Choose your game</legend>
+${[...GROUPS[0].games, ...Object.keys(MODES)].map(kindChoice).join("\n")}
+${GROUPS.slice(1).map((g) => `<details><summary>${esc(g.name)}<small>${g.games.length} games</small></summary><div>
+${g.games.map(kindChoice).join("\n")}
+</div></details>`).join("\n")}
 </fieldset>
 <p class="small">You can change it at the table at any time.</p>
 `;

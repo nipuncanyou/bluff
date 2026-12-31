@@ -20,6 +20,7 @@
 //  - nit: whoever is the last without enough wins pays all the others. A win is the whole main pot.
 import { bestHand, lowHand } from "./poker-hands.js";
 import { houseWay, isOrder } from "./poker-set.js";
+import { TOUR, TOUR_DEFAULTS, blindsAt, enter, finish, levelAt, mayRebuy, out, rebought, running, settle, startTour, stillOpen, tourView } from "./poker-tour.js";
 import { KINDS, boardsIn, canTwice, cardsIn, deckOf, fits, gamesOf, mainOf } from "../public/poker/games.js";
 
 export const UNIT = 5; // smallest chip, and every amount is a multiple of it
@@ -28,9 +29,9 @@ export const SPOTS = 8;
 export const TIME = {
   card: 260, land: 2600, gather: 1900, settle: 1000, flop: 3300, turn: 2100, river: 2300, runout: 1500,
   showdown: 1300, show: 1800, pay: 4800, unseen: 3200, potsShown: 3, between: 1300, bonus: 4200,
-  boardFlop: 1250, boardCard: 850, set: 45_000, // what every further board adds to a street, and the time to lay out the cards
+  boardFlop: 1250, boardCard: 850, set: 45_000, away: 1400, rebuy: 7000, // what every further board adds to a street, and the time to lay out the cards
 };
-export const DEFAULTS = Object.freeze({ smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true, game: "holdem", twice: false, bomb: 0, seven: 0, nit: 0 });
+export const DEFAULTS = Object.freeze({ smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true, game: "holdem", twice: false, bomb: 0, seven: 0, nit: 0, ...TOUR_DEFAULTS });
 export const DEFAULT_BUY = 1000;
 export const SMALL_BLINDS = Object.freeze([5, 10, 25, 50, 100, 250, 500]);
 export const GAMES = gamesOf;
@@ -80,6 +81,7 @@ export function cleanSettings(patch, current = DEFAULTS) {
   if (!BOMBS.includes(s.bomb)) return fail("A bomb pot can come every 3, 5 or 10 hands, or never.");
   if (!SEVENS.includes(s.seven)) return fail("The 7-2 game can pay 1, 2, 5 or 10 big blinds, or nothing.");
   if (!NITS.includes(s.nit)) return fail("The nit game can ask for 1, 2 or 3 wins, or be off.");
+  for (const [k, list] of Object.entries(TOUR)) if (!list.includes(s[k])) return fail("That tournament setting is not one of the choices.");
   if (!TURN_TIMES.includes(s.turnTime)) return fail("The time for a turn can be 15, 30 or 60 seconds, or no limit.");
   return { ok: true, settings: s };
 }
@@ -100,6 +102,7 @@ export function createTable({ settings = {} } = {}) {
     turn: null, aggressor: null, lastAct: null, faceUp: false, queue: [], results: null, returned: null,
     bomb: false, redo: null, twice: null, bonus: null, nit: null, mode: null, mix: null, choosing: null, lastGame: null, // mode: how the game of this hand came about; mix: {i, left}; choosing: {id, game}; redo: the button and blinds as they were before a bomb pot; twice: how many board cards both boards share
     bank: { in: 0, out: 0 }, // every chip ever bought and cashed out
+    tour: null, scores: {}, // see poker-tour.js
     cashed: {}, // id -> {chips, bought, waits} of people who left, so that leaving wipes no loss and sells no chips
   };
 }
@@ -107,7 +110,15 @@ export function createTable({ settings = {} } = {}) {
 export function setSettings(t, patch) {
   const clean = cleanSettings(patch, t.settings);
   if (!clean.ok) return clean;
-  t.settings = clean.settings;
+  const now = clean.settings, set = (k) => now[k] !== t.settings[k];
+  if (running(t) && ["smallBlind", "autoStart", ...Object.keys(TOUR)].some(set)) return fail("The tournament is on. This can be changed when it is over.");
+  if (t.settings.tour && !running(t) && now.stack !== t.settings.stack && !t.tour) for (const p of t.players) if (p.prov) { t.bank.out += p.chips; p.chips = p.bought = now.stack; t.bank.in += p.chips; }
+  t.settings = now;
+  if (!now.tour) { // back to a normal table: tournament chips become a normal stack again
+    const all = !!t.tour;
+    t.tour = null;
+    for (const p of t.players) if (all || p.prov) { p.prov = false; t.bank.out += p.chips; p.chips = p.bought = defaultBuy(now); t.bank.in += p.chips; p.waits = false; }
+  }
   recheckStart(t);
   return done();
 }
@@ -119,9 +130,12 @@ const byId = (t, id) => t.players.find((p) => p.id === id);
 const isLive = (p) => p.state === "in" || p.state === "allin";
 const liveOnes = (t) => t.players.filter(isLive);
 const open = (t) => t.players.filter((p) => p.state === "in");
-const ready = (t) => t.players.filter((p) => !p.sittingOut && !p.left && p.chips > 0);
+/** In a tournament everybody who is still in is dealt in, also whoever is away: their blinds are paid and their hand is folded. */
+const ready = (t) => t.players.filter((p) => !p.left && (running(t) ? p.chips > 0 && t.tour.in.includes(p.id) : !p.sittingOut && (p.chips > 0 || t.settings.tour)));
+/** Hands follow one another by themselves. A tournament is started by the host, and then never waits. */
+const flows = (t) => running(t) || (t.settings.autoStart && !t.settings.tour);
 /** Waits for the big blind. Only while two others play on: a table never stops for this. */
-const isWaiting = (t, p) => p.waits && !p.sittingOut && !p.left && !isLive(p) && p.chips > 0
+const isWaiting = (t, p) => !running(t) && p.waits && !p.sittingOut && !p.left && !isLive(p) && p.chips > 0
   && t.players.filter((x) => !x.waits && !x.sittingOut && !x.left && (x.chips > 0 || isLive(x))).length >= 2;
 const inPlay = (t) => t.phase !== "wait" && t.phase !== "pay"; // chips are at stake
 /** Once nothing is left to decide, a hand plays on even if its owner walks away. */
@@ -137,8 +151,9 @@ const place = ({ id, spot }) => ({ id, spot });
 const canStart = (t) => t.phase === "wait" && ready(t).length >= 2;
 function recheckStart(t) {
   if (t.phase !== "wait") return;
+  if (running(t) && t.tour.in.length < 2) finish(t);
   if (t.choosing) { if (canStart(t) && t.settings.game === "choice") return; t.choosing = null; t.deadline = null; }
-  if (!(t.settings.autoStart && canStart(t))) t.deadline = null;
+  if (!(flows(t) && canStart(t))) t.deadline = null;
 }
 
 const blank = () => ({ state: null, places: null, bet: 0, total: 0, acted: false, shown: false, mucked: false, last: null, order: null });
@@ -149,17 +164,27 @@ const MAX_CASHED = 200;
 /** Somebody's chips leave the table with them. */
 function cashOut(t, p) {
   t.bank.out += p.chips;
+  if (running(t)) return out(t, p.id, t.tour.busts.find((b) => b.id === p.id)?.by ?? null); // whoever leaves a tournament is out of it, chips and all
   t.cashed = { ...t.cashed, [p.id]: { chips: p.chips, bought: p.bought, waits: p.waits } };
   const ids = Object.keys(t.cashed);
   if (ids.length > MAX_CASHED) delete t.cashed[ids[0]];
 }
 
-export function addPlayer(t, id, spot, buyIn = defaultBuy(t.settings)) {
+/** now: only a tournament that is on needs it, to know whether one can still come in. */
+export function addPlayer(t, id, spot, buyIn = defaultBuy(t.settings), now = null) {
   if (typeof id !== "string" || !id) return fail("That player is not valid.");
   if (seated(t, id)) return fail("You are already at the table.");
   if (byId(t, id)) return fail("Your last hand is still being played. Sit down when it is over.");
   if (!Number.isInteger(spot) || spot < 0 || spot >= SPOTS) return fail("There is no such seat.");
   if (t.players.some((p) => p.spot === spot)) return fail("That seat is taken.");
+  if (t.settings.tour) { // the same chips for everybody; once it is on, for the first levels only
+    const joins = running(t) && !t.tour.entries[id] && Number.isFinite(now) && stillOpen(t, now), chips = !running(t) || joins ? t.settings.stack : 0;
+    t.players.push({ id, spot, chips, bought: chips, prov: true, sittingOut: false, waits: false, timeouts: 0, left: false, ...blank() });
+    t.players.sort((a, b) => a.spot - b.spot);
+    t.bank.in += chips;
+    if (joins) enter(t, { id });
+    return done();
+  }
   const { minBuy, maxBuy, rebuy: sells } = t.settings;
   const old = t.cashed?.[id];
   if (old && !sells) { // the same chips again: a new stack would be buying more
@@ -197,9 +222,15 @@ export function removePlayer(t, id, ctx) {
   return done();
 }
 
-export function rebuy(t, id, amount) {
+export function rebuy(t, id, amount, now = null) {
   const p = seated(t, id);
   if (!p) return fail("Sit down first.");
+  if (t.settings.tour) {
+    if (!running(t) || t.phase !== "pay" || !mayRebuy(t, p, now)) return fail("You cannot buy in again now.");
+    p.chips = t.settings.stack; p.bought += p.chips; t.bank.in += p.chips;
+    rebought(t, p);
+    return done();
+  }
   if (!t.settings.rebuy) return fail("This table does not allow buying more chips.");
   if (inPlay(t) && isLive(p)) return fail("You can buy chips when this hand is over.");
   if (!isAmount(amount)) return fail(`Buy chips in whole multiples of ${UNIT}.`);
@@ -338,7 +369,7 @@ function deal(t, now, { cards, proof }, game) {
   t.small = place(small);
   t.big = place(big);
   t.lastBig = t.big.id;
-  t.live = { ...t.settings, game };
+  t.live = { ...t.settings, game, ...(running(t) ? blindsAt(t, levelAt(t, now)) : null) };
   t.hand++;
   t.bomb = t.live.bomb > 0 && t.hand % t.live.bomb === 0;
   if (t.bomb) t.redo = before;
@@ -370,11 +401,26 @@ function put(p, amount) {
   if (!p.chips) p.state = "allin";
 }
 
-/** For tables that do not start by themselves. */
+/** The host calls a tournament off. Whoever is still in is placed by the chips they have. */
+export function endTour(t) {
+  if (!running(t)) return fail("There is no tournament on.");
+  if (t.phase !== "wait") { t.tour.ending = true; return done(); } // this hand is played to its end first
+  finish(t);
+  t.choosing = null; t.deadline = null;
+  return done();
+}
+
+/** For tables that do not start by themselves, and for tournaments. */
 export function start(t, ctx) {
   if (t.phase !== "wait") return fail("A hand is already being played.");
   if (!canStart(t)) return fail("Two players with chips are needed to start.");
   if (t.choosing) return fail("The dealer is picking the game.");
+  if (t.settings.tour && !running(t)) {
+    const now = clock(ctx), was = structuredClone(t);
+    startTour(t, now, ready(t));
+    try { begin(t, ctx); } catch (err) { Object.assign(t, was); throw err; }
+    return done();
+  }
   begin(t, ctx);
   return done();
 }
@@ -396,9 +442,10 @@ function giveTurn(t, spot, now) {
   if (bettingOver(t)) return endStreet(t, now);
   t.phase = "bet";
   t.step = null;
-  t.turn = place(after(t.players.filter((p) => needsToAct(t, p)), spot)[0]);
+  const next = after(t.players.filter((p) => needsToAct(t, p)), spot)[0];
+  t.turn = place(next);
   t.actionSeq++;
-  t.deadline = t.live.turnTime ? now + t.live.turnTime * 1000 : null;
+  t.deadline = running(t) && next.sittingOut ? now + TIME.away : t.live.turnTime ? now + t.live.turnTime * 1000 : running(t) ? now + 60_000 : null;
 }
 
 export function choices(t, id) {
@@ -710,6 +757,18 @@ function finishPaying(t, deadline) {
   t.step = null;
   t.queue = [];
   t.deadline = deadline + (t.bonus?.length ?? 0) * TIME.bonus;
+  if (running(t)) knockouts(t);
+}
+
+/** Who lost their last chips in this hand, and to whom: the best paid winner of the last pot they could have won. */
+function knockouts(t) {
+  const all = pots(t);
+  t.tour.busts = t.players.filter((p) => !p.chips && t.tour.in.includes(p.id)).map((p) => {
+    const at = all.findLastIndex(({ ids }) => ids.includes(p.id)), rows = t.results.filter((r) => r.pot === Math.max(0, at) && !r.takes), sums = {};
+    for (const r of rows) for (const w of r.winners) sums[w.id] = (sums[w.id] ?? 0) + w.amount;
+    return { id: p.id, had: p.total, by: Object.keys(sums).filter((id) => id !== p.id).sort((a, b) => sums[b] - sums[a])[0] ?? null };
+  });
+  if (t.tour.busts.length) t.deadline += TIME.rebuy * (t.settings.rebuys && t.tour.entries && t.tour.busts.some((b) => t.tour.entries[b.id] <= t.settings.rebuys) ? 1 : 0);
 }
 
 // ---- side games: paid after the pots, straight from one player to another
@@ -764,7 +823,7 @@ function clear(t) {
 export function nextDeadline(t) {
   if (t.phase !== "wait") return t.deadline;
   if (t.choosing) return !canStart(t) ? null : ready(t).some((p) => p.id === t.choosing.id) ? t.deadline : 0;
-  return t.settings.autoStart && canStart(t) ? t.deadline ?? 0 : null;
+  return flows(t) && canStart(t) ? t.deadline ?? 0 : null;
 }
 
 /** Does the one thing that is due, if anything is. Returns whether the table changed. */
@@ -797,8 +856,7 @@ function timeOut(t, now) {
 
 function nextHand(t, ctx) {
   const was = structuredClone(t);
-  clear(t);
-  try { if (t.settings.autoStart && ready(t).length >= 2) begin(t, ctx); } catch (err) { Object.assign(t, was); throw err; } // a broken deck changes nothing
+  try { clear(t); if (running(t)) settle(t); if (flows(t) && ready(t).length >= 2) begin(t, ctx); } catch (err) { Object.assign(t, was); throw err; } // a broken deck changes nothing
 }
 
 // ---- what one person may see
@@ -820,7 +878,7 @@ function pairNames(t, p) {
 }
 
 /** Fields are listed one by one, so nothing new in the table is ever sent by accident. */
-export function viewFor(t, viewerId) {
+export function viewFor(t, viewerId, now4 = t.deadline ?? 0) {
   const me = seated(t, viewerId);
   const board = boardCards(t);
   const here = (x) => (x && byId(t, x.id) ? x.id : null);
@@ -846,8 +904,8 @@ export function viewFor(t, viewerId) {
     };
   });
   if (t.deck) for (const run of runs(t)) for (const i of placesOn(t, run)) if (!seen.includes(i)) seen.push(i);
-  const now = t.live ?? t.settings;
-  const changed = !!t.live && Object.keys(now).some((k) => (k === "game" ? t.mode ?? now.game : now[k]) !== t.settings[k]);
+  const now = t.live ?? (running(t) ? { ...t.settings, ...blindsAt(t, levelAt(t, now4)) } : t.settings);
+  const changed = !!t.live && Object.keys(now).some((k) => !(running(t) && /Blind/.test(k)) && (k === "game" ? t.mode ?? now.game : now[k]) !== t.settings[k]);
   const betting = t.phase === "deal" || t.phase === "bet" || t.phase === "street";
   return {
     hand: t.hand, phase: t.phase, street: t.street, actionSeq: t.actionSeq,
@@ -866,8 +924,9 @@ export function viewFor(t, viewerId) {
     players,
     can: me ? choices(t, me.id) : null,
     canShow: canShow(t, me),
-    canRebuy: !!me && t.settings.rebuy && !(inPlay(t) && isLive(me)) && me.chips + UNIT <= t.settings.maxBuy,
-    canStart: canStart(t) && !t.settings.autoStart && !t.choosing,
+    tour: tourView(t, me, now4),
+    canRebuy: !!me && !t.settings.tour && t.settings.rebuy && !(inPlay(t) && isLive(me)) && me.chips + UNIT <= t.settings.maxBuy,
+    canStart: canStart(t) && !flows(t) && !t.choosing,
     results: t.results && t.results.map((r) => ({ pot: r.pot, run: r.run ?? null, half: r.half ?? null, step: r.step ?? null, takes: !!r.takes, amount: r.amount, winners: r.winners.map((w) => ({ id: w.id, amount: w.amount, name: w.name, best: [...w.best] })) })),
     returned: t.returned && { ...t.returned },
     proof: t.proof && { root: t.proof.root, seals: [...t.proof.seals], seen: seen.map((place) => ({ place, card: t.deck[place], salt: t.proof.salts[place] })) },

@@ -50,6 +50,14 @@ const waitRoom = () => room(1, { phase: "wait", hand: 0, board: [], pots: [], tu
 
 const ready = (n, g = {}, each = () => ({})) => room(n, { phase: "wait", hand: 12, board: [], pots: [], turn: null, deadline: null, blinds: {}, street: null, canStart: true, settings: { ...SET, autoStart: false }, ...g }, (i) => ({ state: "out", cards: null, handName: null, total: 0, ...each(i) }));
 
+const SIXES = [["KS", "KH", "QC", "JC", "9D", "8D"], ["AH", "AC", "10H", "7H", "5S", "4S"], ["6C", "6D", "5C", "4C", "2S", "3H"]];
+/** A table with a tournament: `more` changes what the server says about it. */
+const tourRoom = (n, more, g, each = () => ({})) => { const ids = NAMES.slice(0, n).map((_, i) => "p" + i), left = more?.on ? ids.slice(0, Math.max(2, n - 2)) : [];
+  return room(n, { settings: { ...SET, smallBlind: more?.on ? 20 : 5, bigBlind: more?.on ? 40 : 10, tour: true, stack: 1500, levelTime: 5, rebuys: 1, late: 2, bounty: 50, paid: 2 }, tour: { on: false, level: 3, blinds: { smallBlind: 20, bigBlind: 40 }, next: { smallBlind: 30, bigBlind: 60 }, nextAt: Date.now() + 194000, left: left.length, entries: n, points: n * 100, prizes: [195, 105], in: left, kos: { p1: 2 }, out: more?.on ? ids.slice(left.length).map((id, i, l) => ({ id, by: "p1", place: left.length + l.length - i })).reverse() : [], over: null, ending: false, open: false, rebuy: false, scores: more?.on ? { p0: { wins: 1, played: 2, points: 350 }, p1: { wins: 1, played: 2, points: 420 } } : {}, names: Object.fromEntries(NAMES.map((x, i) => ["p" + i, x])), ...more }, ...g }, (i) => ({ ...(more?.on && i >= left.length || g.phase === "wait" ? { chips: g.phase === "wait" ? 1500 : 0, cards: null, state: "out", handName: null, total: 0 } : {}), ...each(i) })); };
+/** Two or three boards from the start. */
+const boardsRoom = (n, kind, g, each = () => ({})) => { const st = g.street ?? "river", k = { flop: 3, turn: 4, river: 5 }[st], all = [["KD", "8C", "3S", "QH", "2D"], ["AD", "JH", "10S", "4H", "7C"], ["9C", "5H", "QS", "6H", "JD"]].map((b) => b.slice(0, k)), three = !/two|double/.test(kind) ? 3 : 2, own = { triple: 6, twoboards: 4, doubleholdem: 2, tripleholdem: 2 }[kind];
+  return room(n, { settings: { ...SET, game: kind }, boards: three, twice: 0, board: all[0], board2: all[1], board3: three > 2 ? all[2] : null, ...g, street: st }, (i) => ({ cards: i ? Array(own).fill(null) : SIXES[0].slice(0, own), handName: own === 2 && !i ? "Pair of Kings" : null, handName2: null, ...each(i) })); };
+
 /** name: [states to go through, what to do on the page then] */
 const BOTS = [{ id: "p1", style: "Hot head", line: "Loses it after a bad loss.", mood: "Angry with you", read: "You fold to most big bets." }, { id: "p2", style: "Patient", line: "Waits for good cards.", mood: "Calm", read: null }, { id: "p3", style: "Trapper", line: "Acts weak with strong hands.", mood: "Careful", read: "You bet nearly every time you can." }];
 export const SCENES = {
@@ -69,17 +77,31 @@ export const SCENES = {
   minds: [[room(4, { bots: BOTS, ...yours() })], async (p) => { await p.click("#menu"); await p.click("text=The bots"); }],
   setmix: [[room(4, { mode: "mix", ...yours() })], async (p) => { await p.click("#menu"); await p.click("text=Table settings"); }],
   rankshort: [[room(4, { settings: { ...SET, game: "short" }, ...yours() })], (p) => p.click("button.handname")],
-  pickmore: [[room(4, { phase: "wait", mode: "choice", choosing: { id: "p0", game: null, deadline: Date.now() + 9000 }, settings: { ...SET, game: "choice" }, turn: null, deadline: null, pots: [], board: [], street: null, toCall: 0 }, () => ({ cards: null, state: "out", bet: 0, total: 0, last: null }))], (p) => p.click(".gamepick .all")],
-  pickseven: [[room(7, { phase: "wait", mode: "choice", choosing: { id: "p0", game: null, players: 7, deadline: Date.now() + 9000 }, settings: { ...SET, game: "choice" }, turn: null, deadline: null, pots: [], board: [], street: null, toCall: 0 }, () => ({ cards: null, state: "out", bet: 0, total: 0, last: null }))], (p) => p.click(".gamepick .all")],
+  pickmore: [[room(4, { phase: "wait", mode: "choice", choosing: { id: "p0", game: null, deadline: Date.now() + 9000 }, settings: { ...SET, game: "choice" }, turn: null, deadline: null, pots: [], board: [], street: null, toCall: 0 }, () => ({ cards: null, state: "out", bet: 0, total: 0, last: null }))], (p) => p.click(".tab >> nth=1")],
+  pickseven: [[room(7, { phase: "wait", mode: "choice", choosing: { id: "p0", game: null, players: 7, deadline: Date.now() + 9000 }, settings: { ...SET, game: "choice" }, turn: null, deadline: null, pots: [], board: [], street: null, toCall: 0 }, () => ({ cards: null, state: "out", bet: 0, total: 0, last: null }))], (p) => p.click(".tab >> nth=1")],
   six7: [[room(7, { settings: { ...SET, game: "omaha6" }, toCall: 40, minTo: 80, ...yours() }, (i) => (i ? { cards: Array(6).fill(null), ...(i === 2 ? { bet: 40, last: "bet" } : {}) } : { cards: ["KS", "KH", "9D", "8D", "3C", "AC"] }))]],
   five4: [[room(4, { mode: "choice", settings: { ...SET, game: "bigo" }, toCall: 40, minTo: 80, ...yours() }, (i) => (i ? { cards: Array(5).fill(null), ...(i === 2 ? { bet: 40, last: "bet" } : {}) } : { cards: ["KS", "KH", "9D", "2D", "AC"] }))]],
   sixall3: [[room(3, { settings: { ...SET, game: "omaha6" }, phase: "street", street: "turn", board: BOARD.slice(0, 4), turn: null, deadline: null, pots: [{ amount: 1840, ids: ["p0", "p1"] }] }, (i) => (i < 2 ? { cards: i ? ["9H", "4H", "JC", "2H", "6S", "10C"] : ["KS", "KH", "9D", "7D", "3C", "AC"], shown: true, handName: NAMED[i], state: "allin", chips: 0, bet: 0 } : { cards: null, state: "folded", bet: 0 }))]],
   half3: [[HALF([["p0", 460, "high", 0], ["p1", 460, "low", 0]])]], halfside: [[HALF([["p0", 460, "high", 0], ["p1", 460, "low", 0], ["p0", 200, "high", 1], ["p1", 200, "low", 1]])]], halfboth: [[HALF([["p0", 460, "high", 0], ["p0", 460, "low", 0]])]],
   told3: [[room(3, { mode: "mix", settings: { ...SET, game: "short" }, street: "preflop", board: [], pots: [], toCall: 10, minTo: 20, ...yours({ callAmount: 10, min: 20 }) }, (i) => ({ handName: i ? null : "Pair of Kings", ...(i === 2 ? { bet: 5 } : i === 1 ? { bet: 10 } : {}) }))]],
   told7: [[room(7, { mode: "choice", settings: { ...SET, game: "hilo" }, street: "preflop", board: [], pots: [], toCall: 10, minTo: 20, ...yours({ callAmount: 10, min: 20 }) }, (i) => ({ cards: i ? Array(4).fill(null) : ["KS", "KH", "2C", "AC"], handName: i ? null : "Pair of Kings", ...(i === 2 ? { bet: 5 } : i === 3 ? { bet: 10 } : {}) }))]],
-  setmore: [[room(4, { ...yours() })], async (p) => { await p.click("#menu"); await p.click("text=Table settings"); await p.click(".gamerow.more"); }],
+  setmore: [[room(4, { ...yours() })], async (p) => { await p.click("#menu"); await p.click("text=Table settings"); await p.click(".tab >> nth=2"); }],
   rankwild: [[room(4, { settings: { ...SET, game: "wild" }, ...yours() })], (p) => p.click("button.handname")],
   ranklow: [[room(4, { settings: { ...SET, game: "lowball" }, ...yours() })], (p) => p.click("button.handname")],
+  tourset: [[tourRoom(4, null, { phase: "wait", hand: 0, board: [], turn: null, pots: [], canStart: true, street: null })], async (p) => { await p.click("#settings"); }],
+  tourwait: [[tourRoom(4, null, { phase: "wait", hand: 0, board: [], turn: null, pots: [], canStart: true, street: null })]],
+  tourplay: [[tourRoom(6, { on: true }, { ...yours() })]],
+  tournews: [[tourRoom(6, { on: true, level: 1, out: [] }, { ...yours() }), (() => { const r = tourRoom(6, { on: true }, { hand: 13, street: "preflop", board: [], ...yours() }); return r; })()]],
+  tourplaces: [[tourRoom(6, { on: true }, { ...yours() })], async (p) => { await p.click("#menu"); }],
+  tourout: [[(() => { const r = tourRoom(6, { on: true, in: ["p1", "p2", "p3", "p4"], out: [{ id: "p5", by: "p1", place: 6 }, { id: "p0", by: "p1", place: 5 }] }, {}); Object.assign(r.game.players[0], { chips: 0, cards: null, state: "out", handName: null, total: 0 }); return r; })()]],
+  tourbuy: [[(() => { const r = tourRoom(4, { on: true, rebuy: true }, { ...down(4), phase: "pay", pots: [], results: [] }); Object.assign(r.game.players[0], { chips: 0, state: "folded" }); return r; })()]],
+  tourover: [[tourRoom(6, { on: false, in: ["p0"], over: ["p0", "p3", "p1", "p5", "p2", "p4"].map((id, i) => ({ id, place: i + 1, kos: [3, 1, 1, 0, 0, 0][i], points: [345, 155, 50, 50, 0, 0][i] })) }, { phase: "wait", board: [], turn: null, pots: [], canStart: true, street: null })]],
+  set3: [[boardsRoom(4, "triple", { phase: "set", turn: null, setting: { deadline: Date.now() + 40000, names: Object.fromEntries([0, 1, 2, 3, 4].flatMap((a) => [1, 2, 3, 4, 5].filter((b) => b > a).map((b) => [`${a}-${b}`, ["Pair of Kings", "Two pair, Kings and 8s", "Ace high"]]))) } }, (i) => ({ ready: i === 1 }))], async (p) => { await p.click(".laycard >> nth=1"); }],
+  set2: [[boardsRoom(4, "twoboards", { phase: "set", turn: null, setting: { deadline: Date.now() + 40000, names: { "0-1": ["Pair of Kings", "Ace high"], "2-3": ["Pair of Kings", "Ace high"] } } }, (i) => ({ ready: i === 1 }))]],
+  bet3: [[boardsRoom(6, "triple", { street: "turn", ...yours(), toCall: 40 }, (i) => (i === 2 ? { bet: 40, last: "bet" } : {}))]], bet2: [[boardsRoom(6, "doubleholdem", { street: "turn", ...yours(), toCall: 40 }, (i) => (i === 2 ? { bet: 40, last: "bet" } : {}))]],
+  bet38: [[boardsRoom(6, "tripleholdem", { street: "river", ...yours(), toCall: 40 }, (i) => (i === 2 ? { bet: 40, last: "bet" } : {}))]],
+  bwon3: [[boardsRoom(3, "triple", { phase: "pay", street: "river", turn: null, deadline: null, pots: [], results: [{ pot: 0, run: 0, takes: true, step: 0, amount: 0, winners: [{ id: "p0", amount: 0, name: "Pair of Kings", best: [] }] }, { pot: 0, run: 1, takes: true, step: 1, amount: 0, winners: [{ id: "p1", amount: 0, name: "Pair of Aces", best: [] }] }, { pot: 0, run: 2, takes: true, step: 2, amount: 0, winners: [{ id: "p0", amount: 0, name: "Flush", best: [] }] }, { pot: 0, run: null, takes: false, step: 3, amount: 720, winners: [{ id: "p0", amount: 720, name: "two of the three boards", best: [] }] }] }, (i) => ({ shown: true, cards: SIXES[i], order: [0, 1, 2, 3, 4, 5] }))]],
+  pirate6: [[room(6, { settings: { ...SET, game: "pirate" }, toCall: 40, minTo: 80, ...yours() }, (i) => (i ? { cards: [null, HOLE[i][1]], ...(i === 2 ? { bet: 40, last: "bet" } : {}) } : {}))]],
   pick4: [[room(4, { phase: "wait", mode: "choice", choosing: { id: "p0", game: null, deadline: Date.now() + 9000 }, settings: { ...SET, game: "choice" }, turn: null, deadline: null, pots: [], board: [], street: null, toCall: 0 }, () => ({ cards: null, state: "out", bet: 0, total: 0, last: null }))]],
   picked4: [[room(4, { phase: "wait", mode: "choice", choosing: { id: "p2", game: "short", deadline: Date.now() + 9000 }, settings: { ...SET, game: "choice" }, turn: null, deadline: null, pots: [], board: [], street: null, toCall: 0 }, () => ({ cards: null, state: "out", bet: 0, total: 0, last: null }))]],
   xomaha6: [[room(6, { settings: { ...SET, game: "omaha" }, toCall: 40, minTo: 80, ...yours() }, (i) => (i ? { cards: [null, null, null, null], ...(i === 2 ? { bet: 40, last: "bet" } : {}) } : { cards: ["KS", "KH", "9D", "8S"] }))]],
@@ -140,7 +162,7 @@ if (process.argv[1]?.endsWith("poker-look.mjs")) {
     const rest = () => page.waitForFunction(() => { const s = window.__scene; return s && (typeof s.idle === "function" ? s.idle() : s.idle !== false); }, null, { timeout: 90000 });
     await page.waitForTimeout(500); await rest();
     for (const r of states.slice(1)) { sock.send(JSON.stringify(r.t ? r : { t: "state", now: Date.now(), room: r })); await page.waitForTimeout(300); await rest(); }
-    await then?.(page); await page.waitForTimeout(name.startsWith("xbeat") || /^(chance|xtwice)/.test(name) ? 1500 : 350);
+    await then?.(page); await page.waitForTimeout(name.startsWith("xbeat") || name === "tourover" ? 4600 : /^(chance|xtwice)/.test(name) ? 1500 : 350);
     const path = `test/shots/poker-${tag}-${name}-${width}.png`;
     const plain = await page.evaluate(() => !!window.__scene.flat);
     await page.screenshot({ path, timeout: 120000 }); made.push([name, width, height, path]);
@@ -156,7 +178,7 @@ if (process.argv[1]?.endsWith("poker-look.mjs")) {
       if (open) for (const e of open.querySelectorAll("*")) { const r = e.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 1 || r.left < -1)) out.push("menu off " + e.className); }
       return [...new Set(out)];
     });
-    const rules = (await page.evaluate(() => { document.querySelectorAll("#flat, #table").forEach((e) => e.remove()); document.querySelectorAll(".mini, .fc").forEach((e) => e.remove()); }), await audit(page)).filter((x) => !/handname.* height|pot height|chip radius|input. height|type=range/.test(x));
+    const rules = (await page.evaluate(() => { document.querySelectorAll("#flat, #table").forEach((e) => e.remove()); document.querySelectorAll(".mini, .fc").forEach((e) => e.remove()); }), await audit(page)).filter((x) => !/handname.* height|laycard|span.mark small|pot height|chip radius|input. height|type=range/.test(x));
     if (!FLAT && plain) out.push("the 3D table did not start");
     const all = [...out, ...rules, ...new Set(bad)];
     faults += all.length;

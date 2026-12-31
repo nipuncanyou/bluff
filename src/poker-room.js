@@ -3,7 +3,7 @@
 // what, when the clock runs, and which log lines everybody reads.
 import { randomInt } from "node:crypto";
 import {
-  SPOTS, act, addPlayer, choices, choose, cleanSettings, createTable, defaultBuy, layOut, nextDeadline, unset, rebuy, removePlayer, setSettings, show, sitOut,
+  SPOTS, act, addPlayer, choices, choose, cleanSettings, createTable, defaultBuy, endTour, layOut, nextDeadline, unset, rebuy, removePlayer, setSettings, show, sitOut,
   start, tick, viewFor,
 } from "./poker.js";
 import { botChoice, botDelay, botMove } from "./poker-bots.js";
@@ -53,12 +53,13 @@ export class PokerRoom extends Room {
     this.minds = newMinds(); // what the bots remember of everybody here, and their moods
     this.choiceAt = null; // {key, id, at}: when a bot picks the game
     this.saying = null; // {id, k, at}: what a bot says next, in engine time
+    this.names = {}; // everybody who played in the tournament, also once they have left
     this.sealed = null; // root of the last deck whose seals were sent out
   }
 
   // ---- looking at the table ----
   playing() { return !!this.game && this.game.phase !== "wait"; }
-  look(id = null) { return viewFor(this.game, id); }
+  look(id = null) { return viewFor(this.game, id, this.gameNow()); }
   gameStatus(id) { return this.look().players.find((p) => p.id === id)?.state ?? null; }
   nameOf(id) { return this.seat(id)?.name ?? this.gone[id] ?? "Someone"; }
 
@@ -74,6 +75,7 @@ export class PokerRoom extends Room {
     const wall = (t) => (typeof t === "number" ? t + shift : null);
     return {
       ...v,
+      tour: v.tour && { ...v.tour, nextAt: wall(v.tour.nextAt), names: Object.fromEntries([...new Set([...v.tour.in, ...v.tour.out.map((o) => o.id), ...Object.keys(v.tour.scores)])].map((x) => [x, this.seat(x)?.name ?? this.names[x] ?? this.nameOf(x)])) },
       deadline: wall(v.deadline),
       turn: v.turn && { ...v.turn, deadline: wall(this.turnEnd(v.turn)) },
       choosing: v.choosing && { ...v.choosing, deadline: wall(v.choosing.deadline) },
@@ -100,6 +102,14 @@ export class PokerRoom extends Room {
     }
   }
 
+  /** What a tournament has to say to everybody. */
+  tell(was, now) {
+    if (now.on && !was?.on) this.addLog(`The tournament has started: ${now.entries} players.`);
+    if (now.on && was?.on && now.level > was.level) this.addLog(`Blinds go up to ${num(now.blinds.smallBlind)} and ${num(now.blinds.bigBlind)}.`);
+    for (const o of now.out.slice(was?.on ? was.out.length : 0)) if (was?.on && !now.over) this.addLog(`${this.names[o.id] ?? "Someone"} is out in place ${o.place}${o.by ? `, knocked out by ${this.names[o.by] ?? "someone"}` : ""}.`);
+    if (now.over && !was?.over) this.addLog(`${this.names[now.over[0]?.id] ?? "Someone"} wins the tournament.`);
+  }
+
   // ---- changing it ----
   /** Everything that changes the table goes through here: on a copy, so a throw leaves nothing half done.
    *  acted: the player whose turn it was is making their move, or the clock makes it for them. */
@@ -110,6 +120,7 @@ export class PokerRoom extends Room {
     if (out?.ok === false) return out;
     this.game = copy;
     const after = this.look();
+    if (after.tour) { for (const s of this.seats) this.names[s.id] = s.name; this.tell(before.tour, after.tour); }
     this.report(before, after, acted);
     this.learn(before, after, acted);
     return { ok: true };
@@ -129,7 +140,7 @@ export class PokerRoom extends Room {
       fresh.sittingOut = p.sittingOut;
     }
     const chips = t.players.reduce((n, p) => n + p.chips, 0);
-    Object.assign(t, { hand: old.hand, actionSeq: old.actionSeq + 1, button: old.button, lastBig: old.lastBig, cashed: old.cashed ?? {}, bank: { in: old.bank.in, out: old.bank.in - chips } });
+    Object.assign(t, { hand: old.hand, actionSeq: old.actionSeq + 1, button: old.button, lastBig: old.lastBig, cashed: old.cashed ?? {}, tour: old.tour ?? null, scores: old.scores ?? {}, bank: { in: old.bank.in, out: old.bank.in - chips } });
     this.game = t;
     this.botAt = null;
     this.addLog("That hand hit a problem and was called off. Every bet went back.");
@@ -213,7 +224,7 @@ export class PokerRoom extends Room {
   // ---- seats ----
   seated(seat) {
     const used = new Set(this.game.players.map((p) => p.spot));
-    const out = addPlayer(this.game, seat.id, ORDER.find((s) => !used.has(s)), this.buyIn);
+    const out = addPlayer(this.game, seat.id, ORDER.find((s) => !used.has(s)), this.buyIn, this.gameNow());
     if (!out.ok) throw new Error(`could not seat a player: ${out.error}`);
     delete this.gone[seat.id];
   }
@@ -251,6 +262,16 @@ export class PokerRoom extends Room {
 
   /** Between hands: bots only play while a person does, and they buy in again by themselves. */
   settleSeats() {
+    const { settings } = this.game;
+    if (settings.tour) { // a tournament is played to its end, whoever is still in it
+      for (const s of this.seats) {
+        const p = this.game.players.find((x) => x.id === s.id);
+        if (!s.bot) continue;
+        if (!p.chips && this.game.phase === "pay" && rng() < 0.6) this.change((t, { now }) => rebuy(t, s.id, 0, now));
+        if (p.sittingOut) this.change((t, ctx) => sitOut(t, s.id, false, ctx));
+      }
+      return;
+    }
     const table = new Map(this.game.players.map((p) => [p.id, p]));
     const person = this.seats.some((s) => !s.bot && !table.get(s.id).sittingOut && table.get(s.id).chips > 0);
     for (const s of this.seats) {
@@ -294,8 +315,8 @@ export class PokerRoom extends Room {
       case "rebuy":
         if (!me) return "Sit down first.";
         if (!Number.isSafeInteger(msg.amount)) return "That amount is not valid.";
-        out = this.change((t) => rebuy(t, me.id, msg.amount));
-        if (out.ok) this.addLog(`${me.name} buys ${num(msg.amount)} more.`);
+        out = this.change((t, { now }) => rebuy(t, me.id, msg.amount, now));
+        if (out.ok) this.addLog(this.game.settings.tour ? `${me.name} buys in again.` : `${me.name} buys ${num(msg.amount)} more.`);
         break;
       case "sitout":
         if (!me) return "Sit down first.";
@@ -340,6 +361,10 @@ export class PokerRoom extends Room {
       case "start": // only needed when hands do not start by themselves
         if (!me || this.hostId !== me.id) return "Only the host can do that.";
         out = this.change((t, ctx) => start(t, ctx));
+        break;
+      case "endTour":
+        if (!me || this.hostId !== me.id) return "Only the host can do that.";
+        out = this.change((t) => endTour(t));
         break;
       case "endGame": case "pause": return "This table has no such setting.";
       default: return super.handle(member, msg);
@@ -543,7 +568,7 @@ export class PokerRoom extends Room {
   }
 
   // ---- saving ----
-  toJSON() { return { ...super.toJSON(), gone: this.gone, leaving: [...this.leaving], minds: { people: this.minds.people, moods: this.minds.moods } }; }
+  toJSON() { return { ...super.toJSON(), names: this.names, gone: this.gone, leaving: [...this.leaving], minds: { people: this.minds.people, moods: this.minds.moods } }; }
 
   /** Throws if a saved table cannot be used. */
   static checkGame(g) {
@@ -558,6 +583,7 @@ export class PokerRoom extends Room {
     const room = super.fromJSON(manager, data);
     room.game ??= createTable();
     room.gone = isObject(data.gone) ? data.gone : {};
+    room.names = isObject(data.names) ? data.names : {};
     room.minds = restoreMinds(data.minds);
     for (const e of Array.isArray(data.leaving) ? data.leaving : []) if (Array.isArray(e) && room.seat(e[0]) && Number.isFinite(e[1])) room.leaving.set(e[0], e[1]);
     // Seats and table always agree when we write them. If a file says otherwise, the seats win.

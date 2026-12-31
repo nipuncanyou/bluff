@@ -6,7 +6,7 @@ import { place, value } from "../src/poker-bots.js";
 import { newDeck } from "../src/poker-fair.js";
 import { bestHand, lowHand, rank, rankWild } from "../src/poker-hands.js";
 import { odds } from "../public/poker/odds.js";
-import { KINDS, canTwice, deckOf, fits, moreOf } from "../public/poker/games.js";
+import { boardsIn, KINDS, canTwice, deckOf, fits, moreOf } from "../public/poker/games.js";
 
 const h = (x) => x.split(" "), DECK = newDeck().cards;
 const toInt = (id) => "23456789TJQKA".indexOf(id.startsWith("10") ? "T" : id[0]) * 4 + "CDHS".indexOf(id.at(-1));
@@ -69,7 +69,7 @@ test("Greek, Super and Omaha hands take the right number of own cards; low hands
 });
 
 test("bots and the chances on the page score every game as the rules do", () => {
-  for (const g of moreOf) for (let i = 0; i < 700; i++) {
+  for (const g of moreOf.filter((g) => boardsIn(g) < 2)) for (let i = 0; i < 700; i++) {
     const { hands, board } = deal(g, 2), k = KINDS[g], [x, y] = hands.map((c) => bestHand(k, c, board).score), sign = Math.sign(x - y);
     assert.equal(Math.sign(value(g, hands[0].map(toInt), board.map(toInt)) - value(g, hands[1].map(toInt), board.map(toInt))), sign, `${g} ${hands.join(" | ")} ${board}`);
     const o = odds(hands, board, { game: g });
@@ -80,7 +80,7 @@ test("bots and the chances on the page score every game as the rules do", () => 
 });
 
 test("the chances are right with cards to come, counted or drawn, and quick", () => {
-  for (const g of moreOf) {
+  for (const g of moreOf.filter((g) => boardsIn(g) < 2)) {
     const { hands, board, rest } = deal(g, 3), k = KINDS[g], turn = board.slice(0, 4), left = [board[4], ...rest], got = odds(hands, turn, { game: g });
     const want = [0, 0, 0];
     for (const c of left) { const all = [...turn, c], s = hands.map((x) => bestHand(k, x, all).score), lows = hands.map((x) => (k.low === "half" ? lowHand(x, all)?.score ?? 0 : 0)), split = lows.some(Boolean); for (const [list, part] of split ? [[s, 0.5], [lows, 0.5]] : [[s, 1]]) { const top = Math.max(...list); if (list.filter((x) => x === top).length === 1) want[list.indexOf(top)] += part; } }

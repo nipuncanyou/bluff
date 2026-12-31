@@ -1,0 +1,108 @@
+// Tournaments: same chips for all, blinds by the clock, out when broke, prizes that add up.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomInt } from "node:crypto";
+import { act, addPlayer, choices, choose, createTable, endTour, nextDeadline, rebuy, removePlayer, setSettings, sitOut, start, tick, viewFor } from "../src/poker.js";
+import { ENTRY } from "../src/poker-tour.js";
+import { newDeck } from "../src/poker-fair.js";
+
+const pick = (l) => l[randomInt(l.length)];
+function table(n, settings = {}) {
+  const t = createTable({ settings: { tour: true, stack: 500, levelTime: 1, ...settings } });
+  for (let i = 0; i < n; i++) assert.ok(addPlayer(t, "p" + i, i).ok);
+  return t;
+}
+const deck = (game) => newDeck(game);
+const sum = (t) => t.players.reduce((n, p) => n + p.chips + (["pay", "wait"].includes(t.phase) ? 0 : p.total), 0) + (["pay", "wait"].includes(t.phase) ? 0 : t.dead.reduce((n, d) => n + d.total, 0));
+/** Plays until the tournament is over; `each` may interfere after every step. */
+function run(t, each = () => {}) {
+  let now = 1000;
+  assert.ok(start(t, { now, deck }).ok);
+  for (let i = 0; i < 60000; i++) {
+    if (t.tour.over && t.phase === "wait") return now;
+    if (t.phase === "bet") {
+      const id = t.turn.id, c = choices(t, id), r = randomInt(10);
+      const move = c.canRaise && r > 7 ? { move: "raise", to: pick([c.min, c.max]) } : c.check ? { move: "check" } : r > 2 ? { move: "call" } : { move: "fold" };
+      now += 3000;
+      assert.ok(act(t, id, move, { now, deck }).ok);
+    } else {
+      const due = nextDeadline(t);
+      assert.notEqual(due, null, "a running tournament never stops by itself: " + t.phase);
+      now = Math.max(now, due);
+      tick(t, { now, deck });
+    }
+    each(t, now);
+    assert.equal(sum(t), t.bank.in - t.bank.out);
+    for (const p of [null, ...t.players.map((p) => p.id)]) viewFor(t, p, now);
+  }
+  assert.fail("it never ended");
+}
+function check(t, entries) {
+  const o = t.tour.over;
+  assert.equal(o.reduce((n, x) => n + x.points, 0), entries * ENTRY, "every point is handed out");
+  assert.deepEqual(o.map((x) => x.place), o.map((_, i) => i + 1));
+  assert.equal(new Set(o.map((x) => x.id)).size, o.length);
+}
+
+test("a whole tournament ends with one winner who holds every chip", () => {
+  for (let k = 0; k < 12; k++) {
+    const n = 2 + k % 7, t = table(n, { bounty: pick([0, 25, 50, 100]), paid: pick([1, 2, 3]) });
+    run(t);
+    assert.equal(t.tour.over.length, n);
+    check(t, n);
+    assert.equal(t.players.find((p) => p.id === t.tour.over[0].id).chips, n * 500);
+    assert.equal(t.scores[t.tour.over[0].id].wins, 1);
+    assert.ok(start(t, { now: 9e9, deck }).ok, "another one can follow");
+    assert.ok(t.players.every((p) => p.chips + p.total === 500));
+  }
+});
+test("blinds go up with the clock, from the next hand on", () => {
+  const t = table(3);
+  start(t, { now: 0, deck });
+  assert.equal(viewFor(t, null, 0).settings.bigBlind, 10);
+  const v = viewFor(t, null, 61_000);
+  assert.deepEqual([v.tour.level, v.tour.blinds.bigBlind, v.tour.next.bigBlind, v.settings.bigBlind], [2, 20, 30, 10], "this hand keeps its blinds");
+  assert.equal(v.nextSettings, null);
+});
+test("rebuys, late players, leaving and sitting out", () => {
+  for (let k = 0; k < 25; k++) {
+    const t = table(3 + k % 3, { rebuys: 2, late: 4, bounty: 50, game: pick(["holdem", "choice", "mix", "triple", "pirate"]) });
+    let entries = t.players.length, late = false, gone = false;
+    run(t, (t, now) => {
+      if (t.phase === "pay") for (const p of t.players) if (viewFor(t, p.id, now).tour.rebuy && randomInt(2)) { assert.ok(rebuy(t, p.id, 0, now).ok); entries++; }
+      if (t.choosing && !t.choosing.game && randomInt(3) === 0) choose(t, t.choosing.id, "holdem", { now });
+      if (!late && t.hand === 3) { late = true; const open = viewFor(t, null, now).tour.open, spot = [...Array(8).keys()].find((s) => !t.players.some((p) => p.spot === s)); assert.ok(addPlayer(t, "late", spot, undefined, now).ok); if (open && t.tour.in.includes("late")) entries++; }
+      if (!gone && t.hand === 6 && t.tour.in.length > 2) { gone = true; removePlayer(t, t.tour.in[0], { now, deck }); }
+      if (randomInt(40) === 0) sitOut(t, pick(t.players).id, !!randomInt(2), { now, deck });
+    });
+    check(t, entries);
+  }
+});
+test("buying in again is refused when it is not allowed, and stops with the last open level", () => {
+  const t = table(2, { rebuys: 1, late: 1 });
+  let used = 0;
+  run(t, (t, now) => { for (const p of t.players) { const may = viewFor(t, p.id, now).tour.rebuy, ok = rebuy(t, p.id, 500, now).ok; assert.equal(ok, may); if (ok) { used++; assert.ok(now < 61_000); } } });
+  assert.ok(used <= 2);
+  assert.equal(rebuy(t, "p0", 500, 1).ok, false);
+});
+test("its settings hold while it is on; the host can end it, and turning it off gives normal stacks", () => {
+  const t = table(4);
+  start(t, { now: 0, deck });
+  assert.equal(setSettings(t, { levelTime: 5 }).ok, false);
+  assert.equal(setSettings(t, { tour: false }).ok, false);
+  assert.ok(endTour(t).ok);
+  assert.equal(t.tour.over, null, "the hand is played to its end first");
+  let now = 0; while (!t.tour.over) { now = nextDeadline(t); tick(t, { now, deck }); }
+  check(t, 4);
+  assert.equal(t.phase, "wait"); assert.equal(nextDeadline(t), null);
+  assert.ok(setSettings(t, { tour: false }).ok);
+  assert.ok(t.players.every((p) => p.chips === 1000));
+  assert.equal(sum(t), t.bank.in - t.bank.out);
+});
+test("when all but one leave between two hands it is over", () => {
+  const t = table(2, { game: "choice" });
+  start(t, { now: 0, deck });
+  assert.ok(t.choosing);
+  removePlayer(t, "p0", { now: 1, deck });
+  assert.equal(t.tour.over[0].id, "p1"); check(t, 2);
+});

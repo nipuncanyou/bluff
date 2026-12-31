@@ -329,23 +329,65 @@ input:focus-visible { outline-color: var(--ink); }
 .minds dt { color: var(--soft); } .minds dd { margin: 0; font-weight: 600; } .minds dd.hot { font-weight: 800; }
 
 /* The kinds of poker, and the dealer picking one. */
-.gamelist { display: grid; gap: 6px; margin: 4px 0 10px; }
-.gamerow { display: grid; gap: 1px; padding: 9px 12px; text-align: left; background: none; border: 1px solid var(--line); color: var(--white); font: inherit; cursor: pointer; }
-.gamerow b { font-size: 17px; line-height: 21px; } .gamerow small { font-size: 14px; line-height: 18px; color: var(--soft); }
-.gamerow.on { background: var(--white); border-color: var(--white); color: var(--ink); } .gamerow.on small { color: #57534F; }
 .when { margin: 0 0 6px; } .btn.change { flex: 1; min-height: 44px; } .tell + .btn.change { flex: 0 1 auto; padding: 0 14px; }
 @media (max-width: 420px) { .tools .btn { padding: 0 8px; } }
 @media (max-width: 379px) { .tools .ask { display: none; } }
-.gamepick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.gamepick .size { height: auto; min-height: 64px; padding: 8px 10px; flex-direction: column; align-items: flex-start; justify-content: flex-start; text-align: left; white-space: normal; }
-.gamepick b { font-size: 16px; } .gamepick small { font-size: 13px; line-height: 16px; font-weight: 500; white-space: normal; }
-@media (min-width: 700px) and (min-height: 480px) { .dock .gamepick { grid-row: 2 / -1; grid-column: 1 / -1; } .dock:has(.gamepick) { grid-template: "head head" var(--head) "row moves" auto / minmax(0, 1fr) minmax(0, 1fr); } }
-@media (max-height: 479px) and (orientation: landscape) { .dock .gamepick { grid-row: 2 / -1; grid-template-columns: 1fr 1fr; } .gamepick .size { min-height: 0; } .gamepick small { display: none; } }
-@media (max-width: 699px) and (orientation: portrait) { .gamepick { grid-template-columns: 1fr 1fr; } .gamepick .size { min-height: 58px; } .gamepick small { font-size: 12px; line-height: 14px; } }
-@media (max-width: 359px) { .gamepick .size { min-height: 44px; } .gamepick small { display: none; } }
-.gamepick .all { width: 100%; grid-column: 1 / -1; min-height: 44px; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; }
-.gamepick.many { grid-template-columns: repeat(5, 1fr); } .gamerow.more { text-align: center; min-height: 46px; }
-@media (max-height: 479px) and (orientation: landscape) { .gamepick.many { grid-template-columns: 1fr 1fr; } .dock:has(.gamepick) { grid-template: auto auto / minmax(0, 1fr); } .gamepick.many { gap: 5px; } .gamepick .size { min-height: 40px; padding: 4px 6px; justify-content: center; } .gamepick.many b { font-size: 13px; font-stretch: 88%; white-space: nowrap; } .gamepick .all { min-height: 40px; } }
-@media (max-width: 699px) and (orientation: portrait) { .gamepick.many { grid-template-columns: 1fr 1fr; } .gamepick.many .size { min-height: 44px; } .gamepick.many small { display: none; } .gamepick.many .size:disabled small { display: block; } }
 /* The plaque hangs in the middle for a moment: nothing is written over it. */
 .labels.air :is(.pot, .stake, .result) { visibility: hidden !important; }
+
+/* ---- choosing a game: short lists, and a picture of what is dealt ---- */
+.picker { display: grid; gap: 8px; }
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tab { flex: none; min-height: 44px; padding: 0; background: none; border: 0; border-bottom: 3px solid transparent; color: inherit; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.tab.on { border-bottom-color: currentColor; }
+.games { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.game { position: relative; display: grid; align-content: start; gap: 2px; min-width: 0; min-height: 64px; padding: 9px 10px; text-align: left; background: none; border: 1px solid var(--line); color: inherit; font: inherit; cursor: pointer; }
+.game b { font-size: 16px; line-height: 19px; font-weight: 800; } .game small { font-size: 13px; line-height: 16px; color: var(--soft); }
+.game.on { background: var(--white); border-color: var(--white); color: var(--ink); } .game.on small { color: #57534F; }
+.game:disabled { color: rgba(255, 255, 255, .55); cursor: default; } .game:disabled .dealt { opacity: .4; }
+.dealt { display: flex; align-items: center; gap: 8px; height: 26px; }
+.dealt .own { display: flex; gap: 2px; } .dealt .own i { width: 10px; height: 15px; background: var(--red); border: 1px solid var(--white); }
+.dealt .own .up { background: var(--white); border-color: var(--ink); }
+.dealt .rows, .dealt .rows span { display: grid; gap: 2px; } .dealt .rows span { grid-auto-flow: column; } .dealt .rows i { width: 6px; height: 6px; background: currentColor; }
+.game.on .own i { border-color: var(--ink); }
+.dock.now .game { border-color: var(--ink); } .dock.now .game small { color: #57534F; } .dock.now .game:disabled { color: #5F5C59; border-color: #A9A6A3; } .dock.now .own i { border-color: var(--ink); }
+.dock.now .games { max-height: min(38vh, 290px); overflow-y: auto; grid-auto-rows: max-content; }
+@media (min-width: 700px) and (min-height: 480px) { .dock .picker { grid-row: 2 / -1; grid-column: 1 / -1; } .dock .games { grid-template-columns: repeat(4, 1fr); } .dock:has(.picker) { grid-template: "head head" var(--head) "row moves" auto / minmax(0, 1fr) minmax(0, 1fr); } }
+@media (max-height: 479px) and (orientation: landscape) { .dock .picker { grid-row: 2 / -1; } .dock.now .games { max-height: 220px; } .dock:has(.picker) { grid-template: auto auto / minmax(0, 1fr); } .dock .game { min-height: 44px; } .dock .game :is(small, .dealt) { display: none; } .dock .game { align-content: center; } .dock .game b { font-size: 14px; line-height: 16px; } .dock .tabs { gap: 4px; } .dock .tab { font-size: 13px; } }
+
+/* ---- a tournament ---- */
+.ways, .readymade { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .way b { font-size: 19px; line-height: 23px; } .way:disabled:not(.on) { opacity: .5; } .way.on:disabled { color: var(--ink); }
+.until { font-variant-numeric: tabular-nums; }
+.places { list-style: none; margin: 0; padding: 0; } .places .place { width: 22px; font-style: normal; font-weight: 800; } .places li b small { display: block; font-size: 13px; line-height: 16px; font-weight: 500; color: var(--soft); }
+.places .you { font-weight: 800; background: rgba(255, 255, 255, .1); }
+.lasthand.news { margin: 0; width: max-content; max-width: min(320px, 70vw); padding: 9px 16px; } .news strong { font-size: 20px; line-height: 24px; }
+.podium { width: min(340px, 92vw); padding: 14px 18px 12px; background: var(--white); color: var(--ink); }
+.podium h2 { font-size: 24px; line-height: 28px; font-weight: 900; }
+.podium ol { list-style: none; margin: 8px 0; padding: 0; }
+.podium li { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-top: 1px solid #C9C6C3; font-size: 17px; animation: place 520ms cubic-bezier(.2, .7, .2, 1) var(--wait) backwards; }
+.podium i { width: 20px; font-style: normal; font-weight: 800; } .podium b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.podium small { font-size: 14px; color: #57534F; } .podium strong { font-weight: 800; font-variant-numeric: tabular-nums; }
+.podium .p1 { align-items: center; padding: 10px 0; } .podium .p1 :is(b, i, strong) { font-size: 26px; line-height: 30px; font-weight: 900; }
+.podium p { font-size: 13px; line-height: 16px; color: #57534F; }
+@keyframes place { from { transform: translateX(-28px); opacity: 0; } }
+@media (max-height: 479px) { .podium { padding: 8px 14px; } .podium li { padding: 3px 0; } .podium h2, .podium p { display: none; } .podium ol { margin: 0; } .podium li:first-child { border: 0; } }
+
+/* ---- your cards in pairs, one for each board ---- */
+.laying { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.forboard { display: grid; justify-items: center; gap: 2px; min-width: 0; } .forboard > b { font-size: 14px; line-height: 17px; } .forboard small { width: 100%; text-align: center; font-size: 13px; line-height: 16px; min-height: 16px; overflow: hidden; white-space: nowrap; }
+.two { display: flex; gap: 3px; } .laycard { min-height: 44px; padding: 3px; border: 2px solid transparent; background: none; cursor: pointer; line-height: 0; transition: transform 160ms; } .laycard.on { border-color: var(--red); transform: translateY(-4px); }
+.dock .laid { min-height: 44px; padding: 0 22px; margin: 0; font-size: 18px; }
+@media (min-width: 700px) and (min-height: 480px) { .dock .laying { grid-row: 2 / -1; grid-column: 1 / -1; justify-content: center; grid-auto-columns: 220px; } }
+@media (max-height: 479px) and (orientation: landscape) { .dock .laying { grid-row: 2 / -1; gap: 2px; align-self: end; } .laycard { padding: 1px; } .two { gap: 0; } }
+@media (prefers-reduced-motion: reduce) { .podium li { animation: none; } .laycard { transition: none; } }
+
+/* ---- big moments: a big bet turns the plate over for as long as it is said, a great hand is spelled out ---- */
+.tag.big.raise { background: var(--felt); } .tag.big.call { background: var(--white); color: var(--ink); }
+.tag.big .line-did { font-size: 20px; line-height: 22px; font-weight: 900; animation: said 420ms cubic-bezier(.2, .8, .2, 1); }
+@keyframes said { from { transform: translateX(-24px); opacity: 0; } }
+.great { flex-basis: 100%; display: flex; justify-content: center; font-style: normal; font-size: 34px; line-height: 38px; font-weight: 900; font-stretch: 100%; text-transform: uppercase; white-space: nowrap; }
+.great i { font-style: normal; animation: letter 360ms cubic-bezier(.2, .8, .2, 1) calc(var(--k) * 70ms + 200ms) backwards; }
+@keyframes letter { from { transform: translateY(-26px); opacity: 0; } }
+.slender .great { flex-basis: auto; font-size: 17px; line-height: 21px; font-stretch: 75%; }
+@media (max-width: 699px) { .great { font-size: 25px; line-height: 29px; font-stretch: 88%; } }
+@media (prefers-reduced-motion: reduce) { .great i, .tag.big .line-did { animation: none; } }

@@ -26,6 +26,9 @@ export const KINDS = Object.freeze({
   twoboards: { name: "2 Board Split", cards: 4, use: [0, 2], boards: 2, set: true, win: "split", more: true, line: "Two cards for each board, none used twice. Each board pays half.", how: "You get four cards, and two boards are dealt. After the last card you give each board two of your cards, so no card is used twice. Each pair plays its own board like Hold'em, and each board pays half the pot." },
   doubleholdem: { name: "Double Hold'em", cards: 2, use: [0, 2], boards: 2, win: "split", more: true, line: "Two boards at once. Your two cards play both. Each pays half.", how: "Hold'em with two boards from the first card on. Your two cards play both boards, and each board pays half the pot." },
   doubleomaha: { name: "Double Omaha", cards: 4, use: [2, 2], boards: 2, win: "split", more: true, line: "Two boards at once. Exactly two of your cards on each. Each pays half.", how: "Omaha with two boards from the first card on. On each board your hand is exactly two of your four cards with three of that board. You may use the same two on both. Each board pays half the pot." },
+  tripleholdem: { name: "Triple Hold'em", cards: 2, use: [0, 2], boards: 3, win: "majority", more: true, line: "Three boards at once. Your two cards play all three. Win two to take it all.", how: "Hold'em with three boards from the first card on. Your two cards play all of them. Whoever wins two of the three boards takes the whole pot. A tied board counts for nobody, and if nobody wins two, each board pays a third." },
+  doubleomaha5: { name: "Double Five-card Omaha", cards: 5, use: [2, 2], boards: 2, win: "split", more: true, line: "Two boards, five cards each. Exactly two of yours on each. Each pays half.", how: "Five-card Omaha with two boards from the first card on. On each board your hand is exactly two of your five cards with three of that board, and each board pays half the pot." },
+  pirateomaha: { name: "Pirate Omaha", cards: 4, use: [2, 2], up: 2, more: true, line: "Omaha with two of your four cards face up for everybody.", how: "Omaha with half of your hand open: two of your cards are dealt face down and two face up for the whole table. Your hand is exactly two of your four cards with three of the middle." },
   pirate: { name: "Pirate", cards: 2, use: [0, 2], up: 1, more: true, line: "One of your cards lies face up for everybody to see.", how: "Hold'em with one eye open: your first card is dealt face down and only you see it, your second is dealt face up for the whole table. Everything else is Hold'em." },
 });
 export const MODES = Object.freeze({
@@ -37,9 +40,9 @@ export const mainOf = Object.freeze(Object.keys(KINDS).filter((k) => !KINDS[k].m
 /** How the games are laid out wherever one is picked. */
 export const GROUPS = Object.freeze([
   { name: "Classics", games: mainOf },
-  { name: "More boards", games: ["triple", "triplesplit", "twoboards", "doubleholdem", "doubleomaha"] },
-  { name: "Hold'em twists", games: ["pirate", "superholdem", "greek", "royal", "wild", "lowball"] },
-  { name: "Omaha twists", games: ["omaha5", "omaha6", "hilo", "bigo", "shortomaha"] },
+  { name: "Boards", games: ["triple", "triplesplit", "twoboards", "doubleholdem", "tripleholdem", "doubleomaha", "doubleomaha5"] },
+  { name: "Hold'em", games: ["pirate", "superholdem", "greek", "royal", "wild", "lowball"] },
+  { name: "Omaha", games: ["omaha5", "omaha6", "hilo", "bigo", "shortomaha", "pirateomaha"] },
 ]);
 export const boardsIn = (g) => KINDS[g]?.boards ?? 1;
 export const kindsOf = Object.freeze(Object.keys(KINDS)), gamesOf = Object.freeze([...kindsOf, ...Object.keys(MODES)]);

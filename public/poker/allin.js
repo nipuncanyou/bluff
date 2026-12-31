@@ -20,7 +20,8 @@ export function createAllIn(T, { scene, kit, sheet, lamp, ambient, canvas, sound
   const front = plastic({ map: face(["ALL", "IN"], 190, RED, INK) }), side = plastic({ color: RED }), lost = plastic({ map: face(["BUST"], 170, "#1B1918", INK) }), white = new T.Color("#FFFFFF"), red = new T.Color(RED);
   const skins = [side, front, front], bust = [side, front, lost]; // the word for losing is only on it once somebody has
   const all = new Map(); // id -> plaque
-  let flying = false, shaken = -1e9, dim = 0, want = 0, seen = 0, angle = 0.6, power = 300;
+  const blows = []; // when something heavy lands: {at, how}
+  let force = 1, flying = false, shaken = -1e9, dim = 0, want = 0, seen = 0, angle = 0.6, power = 300;
 
   function make() {
     const m = new T.Mesh(shape, skins);
@@ -81,8 +82,10 @@ export function createAllIn(T, { scene, kit, sheet, lamp, ambient, canvas, sound
     front.color.copy(white).multiplyScalar(mix(1, near * 0.8, high)); side.color.copy(red).multiplyScalar(mix(1, near, high));
     const up = high > 0.3;
     if (up !== flying) { flying = up; onAir(); }
+    while (blows.length && blows[0].at <= now) { const b = blows.shift(); if (now !== Infinity) { shaken = now; force = b.how; sound(b.snd); } }
+    if (blows.length) busy = true;
     // The table takes the blow: a few pixels, gone in a third of a second.
-    const k = clamp((now - shaken) / SHAKE), push = k < 1 ? (1 - k) ** 2 * 5 : 0;
+    const k = clamp((now - shaken) / SHAKE), push = k < 1 ? (1 - k) ** 2 * 5 * force : 0;
     canvas.style.transform = push > 0.1 ? `translate(${(Math.sin(k * 34) * push * 0.6).toFixed(2)}px, ${(Math.cos(k * 27) * push).toFixed(2)}px)` : "";
     if (push > 0.1) busy = true;
     // The lamp.
@@ -92,15 +95,18 @@ export function createAllIn(T, { scene, kit, sheet, lamp, ambient, canvas, sound
     lamp.angle = angle * (1 - 0.3 * e); lamp.intensity = power * (1 + 0.12 * e); ambient.intensity = 0.5 * (1 - 0.45 * e); scene.environmentIntensity = 0.55 * (1 - 0.35 * e);
     return busy;
   }
-  function land(p, now) { if (p.landed) return; p.landed = true; if (now === Infinity) return; shaken = now; sound("slam"); }
+  function land(p, now) { if (p.landed) return; p.landed = true; force = 1; if (now === Infinity) return; shaken = now; sound("slam"); }
   return {
     sync, step,
+    /** A big bet stops, or the last card of a big hand comes up: the table feels it, less than an all in. */
+    blow(at, how = 0.5, snd = "stack") { blows.push({ at, how, snd }); blows.sort((a, b) => a.at - b.at); },
+    calm() { blows.length = 0; },
     lampAt(a, i) { angle = a; power = i; },
     /** It hangs in the middle, so nothing else may be written there. */
     flying: () => flying,
     /** 0: the whole table is lit. 1: only the middle. */
     light(to, now, jump) { if (want !== to && dim === want) seen = now; want = to; if (jump) dim = to; },
-    busy: () => dim !== want || [...all.values()].some((p) => p.leg !== "lies" || p.flipAt != null),
+    busy: () => dim !== want || blows.length > 0 || [...all.values()].some((p) => p.leg !== "lies" || p.flipAt != null),
     dispose() { for (const id of [...all.keys()]) drop(id); shape.dispose(); for (const s of [front, side, lost]) s.dispose(); canvas.style.transform = ""; },
   };
 }
