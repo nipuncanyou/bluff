@@ -328,7 +328,13 @@ input:focus-visible { outline-color: var(--ink); }
 .minds dt { color: var(--soft); } .minds dd { margin: 0; font-weight: 600; } .minds dd.hot { font-weight: 800; }
 
 /* The kinds of poker, and the dealer picking one. */
-.opt.games { flex-wrap: wrap; } .opt.games .picks { flex: 0 0 100%; grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); } .opt.games .pick { min-height: 44px; }
+.gamelist { display: grid; gap: 6px; margin: 4px 0 10px; }
+.gamerow { display: grid; gap: 1px; padding: 9px 12px; text-align: left; background: none; border: 1px solid var(--line); color: var(--white); font: inherit; cursor: pointer; }
+.gamerow b { font-size: 17px; line-height: 21px; } .gamerow small { font-size: 14px; line-height: 18px; color: var(--soft); }
+.gamerow.on { background: var(--white); border-color: var(--white); color: var(--ink); } .gamerow.on small { color: #57534F; }
+.when { margin: 0 0 6px; } .btn.change { flex: 1; min-height: 44px; } .tell + .btn.change { flex: 0 1 auto; padding: 0 14px; }
+@media (max-width: 420px) { .tools .btn { padding: 0 8px; } }
+@media (max-width: 379px) { .tools .ask { display: none; } }
 .gamepick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .gamepick .size { height: auto; min-height: 64px; padding: 8px 10px; flex-direction: column; align-items: flex-start; justify-content: flex-start; text-align: left; white-space: normal; }
 .gamepick b { font-size: 16px; } .gamepick small { font-size: 13px; line-height: 16px; font-weight: 500; white-space: normal; }

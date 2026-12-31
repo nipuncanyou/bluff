@@ -7,10 +7,10 @@ const trouble = (e) => say(e instanceof TypeError || !e.message ? "Cannot reach 
 
 create?.addEventListener("click", async () => {
   if (create.disabled) return;
-  const game = document.body.dataset.game;
+  const game = document.body.dataset.game, kind = document.querySelector("#kinds input:checked")?.value;
   create.disabled = true; create.textContent = "Creating";
   try {
-    const r = await fetch("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ game }) }), d = await r.json();
+    const r = await fetch("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(kind ? { game, settings: { game: kind } } : { game }) }), d = await r.json();
     if (!r.ok) throw new Error(d.error);
     location.href = TABLE[game] + d.id;
   } catch (e) { create.disabled = false; create.textContent = "Create a table"; trouble(e); }

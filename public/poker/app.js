@@ -574,6 +574,8 @@ function syncRaise() {
 /** The first time only: one short line in the turn row, gone for good once it was read or something was played. */
 const learn = (k) => { S.learned.add(k); save("poker.learned", [...S.learned].filter(Boolean).join(",")); };
 
+/** The game, one tap away, whenever no hand is being played. */
+const change = (long) => btn(long ? `Game: ${gameName(rules().game)}. Change` : "Change game", () => { S.from = false; open("setup"); }, "line change", { key: "change", id: "change" });
 const BLIND = "You are dealt in when the big blind reaches you.";
 function dock() {
   const g = game(), p = me();
@@ -618,7 +620,7 @@ function dock() {
     const more = p.chips === 0 && g.canRebuy ? btn(`Buy in for ${money(S.buy)}`, () => send({ t: "rebuy", amount: S.buy }), "big line", { key: "rebuy", "data-do": "rebuy." + g.hand })
       : p.chips && p.sittingOut ? btn("I am back", () => send({ t: "sitout", on: false }), "big line", { key: "back", "data-do": "back." + g.hand }) : null;
     const n = g.players.filter((x) => x.chips > 0 && !x.sittingOut).length;
-    return [head(p.chips === 0 ? "You are out of chips" : p.sittingOut ? "You are sitting out" : "Ready to deal"), row(text(`${n} players are ready. Deal when you like.`, "ask")), h("div", { key: "moves", class: "moves" }, go("solid"), more)];
+    return [head(p.chips === 0 ? "You are out of chips" : p.sittingOut ? "You are sitting out" : "Ready to deal"), row(text(`${n} players are ready.`, "ask"), change()), h("div", { key: "moves", class: "moves" }, go("solid"), more)];
   }
   if (p.chips === 0 && !inHand(p)) {
     if (!g.canRebuy) return [head("You are out of chips"), row(text(rules().rebuy ? "You can buy in again when this hand is over." : "This table does not sell more chips. You can watch.")), moves];
@@ -628,7 +630,7 @@ function dock() {
   if (p.sittingOut) return [head("You are sitting out"), row(text("Your seat and your chips are safe.")), wide("I am back", () => send({ t: "sitout", on: false }), "solid", "back")];
   if (g.phase === "wait") {
     if (g.canStart) return [head("Next hand"), row(text(p.waiting ? BLIND : `Waiting for ${nameOf(S.room.hostId)} to deal`)), moves];
-    return [head("Waiting for players"), row(text("The cards are dealt when two people are ready.")), h("div", { key: "moves", class: "moves" }, btn(navigator.share ? "Invite friends" : S.copied ? "Link copied" : "Copy the link", invite, "big solid", { key: "invite", "data-do": "invite" }), host && S.room.seats.length < 8 ? btn("Add a bot", () => send({ t: "addBot" }), "big line", { key: "bot", "data-do": "bot" }) : null)];
+    return [head("Waiting for players"), row(host ? change(true) : text("The cards are dealt when two people are ready.")), h("div", { key: "moves", class: "moves" }, btn(navigator.share ? "Invite friends" : S.copied ? "Link copied" : "Copy the link", invite, "big solid", { key: "invite", "data-do": "invite" }), host && S.room.seats.length < 8 ? btn("Add a bot", () => send({ t: "addBot" }), "big line", { key: "bot", "data-do": "bot" }) : null)];
   }
   if (c && !locked) {
     const r = S.raise, hint = c.check ? "check" : "call", back = btn("Go back", dropRaise, "text back", { "data-do": key + ".back" });
@@ -678,6 +680,7 @@ function menu() {
     h("p", { class: "small" }, "These are play chips, not money."));
 }
 
+const inPlay = () => game().phase !== "wait";
 function setup() {
   const host = S.room.hostId === S.you, r = rules();
   const row = (label, control, more) => h("div", { class: "opt", key: label }, h("span", null, label), control, more ? h("small", null, more) : null), bb = (n) => (n ? money(n * r.smallBlind * 2) : "Off");
@@ -688,14 +691,15 @@ function setup() {
   };
   const buys = BUYS.filter((v) => v >= r.smallBlind * 20 && v <= r.smallBlind * 2000);
   return aside("setup", host ? "Table settings" : "Table rules", true,
+    host ? h("div", { key: "games", class: "gamelist", role: "group", "aria-label": "Game" }, gamesOf.map((k) => h("button", { key: k, type: "button", class: "gamerow" + (r.game === k ? " on" : ""), "aria-pressed": String(r.game === k), onclick: () => tune("game", k) }, h("b", null, gameName(k)), h("small", null, (KINDS[k] ?? MODES[k]).line)))) : row("Game", val(gameName(r.game)), (KINDS[r.game] ?? MODES[r.game]).line),
+    host && inPlay() ? h("p", { key: "when", class: "when" }, "Changes start with the next hand.") : null,
     row("Blinds", host ? step("smallBlind", "Blinds", BLINDS, (v) => `${money(v)} and ${money(v * 2)}`) : val(`${money(r.smallBlind)} and ${money(r.bigBlind)}`)),
     host ? row("Buy-in from", step("minBuy", "Buy-in from", buys)) : row("Buy-in", val(r.minBuy === r.maxBuy ? money(r.minBuy) : `${money(r.minBuy)} to ${money(r.maxBuy)}`)),
     host ? row("Buy-in to", step("maxBuy", "Buy-in to", buys)) : null,
     row("Buying in again", host ? picks([true, false], r.rebuy, (v) => tune("rebuy", v), yes, "Buying in again") : val(yes(r.rebuy))),
     row("Deals by itself", host ? picks([true, false], r.autoStart, (v) => tune("autoStart", v), yes, "Deals by itself") : val(r.autoStart ? "Yes" : "No, the host deals")),
     row("Turn time", host ? picks([15, 30, 60, 0], r.turnTime, (v) => tune("turnTime", v), time, "Turn time") : val(r.turnTime ? `${r.turnTime} seconds` : "No limit")),
-    h("h3", null, "Game"),
-    h("div", { key: "game", class: "opt games" }, h("span", null, "Cards"), host ? picks(gamesOf, r.game, (v) => tune("game", v), gameName, "Cards") : val(gameName(r.game)), h("small", null, (KINDS[r.game] ?? MODES[r.game]).line)),
+    h("h3", null, "Extras"),
     row("Run it twice", host ? picks([true, false], r.twice, (v) => tune("twice", v), yes, "Run it twice") : val(yes(r.twice)), "All in: two boards, half the pot on each."),
     row("Bomb pot", host ? step("bomb", "Bomb pot", [0, 3, 5, 10], (v) => (v ? `Every ${v}` : "Off")) : val(r.bomb ? `Every ${r.bomb} hands` : "Off"), `Everybody puts in ${bb(2)} and the flop comes at once.`),
     row("7-2 game", host ? step("seven", "7-2 game", [0, 1, 2, 5, 10], bb) : val(bb(r.seven)), !["holdem", "mix", "choice"].includes(r.game) ? "Only in Hold'em." : "Win with a 7 and a 2, and everybody pays you this."),
@@ -745,10 +749,10 @@ function chips() {
   return aside("chips", "Add chips", true, h("p", null, `You have ${money(p.chips)}. This table allows up to ${money(rules().maxBuy)}.`), list.length > 1 ? picks(list, S.buy, (v) => { S.buy = v; render(); }, money, "Chips to add") : null, btn(`Add ${money(S.buy)}`, () => { if (send({ t: "rebuy", amount: S.buy })) shut(); }, "solid big"));
 }
 
-/** What is special about this table, or else only the number of the hand. */
+/** Which game this is, and what is special about the hand. */
 function about(g) {
-  const w = g.nit?.wins[S.you], list = [g.phase !== "wait" && (g.mode ?? "holdem") !== "holdem" || g.settings.game !== "holdem" ? gameName(g.settings.game) : null, g.bomb ? "Bomb pot" : null, w == null ? null : w >= g.nit.need ? "Nit game: safe" : `Nit game: ${w} of ${g.nit.need}`].filter(Boolean);
-  return list.length ? list.join(", ") : `Hand ${money(g.hand)}`;
+  const w = g.nit?.wins[S.you], mode = g.mode && g.mode !== g.settings.game && MODES[g.mode] ? MODES[g.mode].name : null;
+  return [mode ? `${mode}: ${gameName(g.settings.game)}` : gameName(g.settings.game), g.bomb ? "Bomb pot" : null, w == null ? null : w >= g.nit.need ? "Nit game: safe" : `Nit game: ${w} of ${g.nit.need}`].filter(Boolean).join(", ");
 }
 const note = () => (S.note ? h("p", { key: "note", class: "note", role: "alert" }, S.note) : null);
 /** Who the bots are, how they feel, and what each has noticed about you. Nothing here comes from anybody's cards. */
@@ -766,8 +770,8 @@ function view() {
   if (!S.room) return [h("main", { key: "wait", class: "gone" }, h("p", null, S.conn === "lost" ? "Cannot reach the table. Trying again." : "Opening the table"))];
   const g = game(), modal = S.menu || S.panel;
   return [
-    h("header", { key: "bar", class: "bar", inert: !!modal }, h("span", { class: "mark" }, h("img", { src: "/site/logo.svg", alt: "", width: 26, height: 26 }), "Poker"), h("p", { class: "rules" }, h("b", { "aria-label": `Small blind ${money(g.settings.smallBlind)}, big blind ${money(g.settings.bigBlind)}` }, `Blinds ${money(g.settings.smallBlind)} / ${money(g.settings.bigBlind)}`), g.hand ? h("span", null, about(g)) : null),
-      h("div", { class: "tools" }, btn(navigator.share ? "Invite" : S.copied ? "Copied" : "Copy link", invite, "flat"), btn("Menu", () => { S.panel = null; S.menu = true; render(); focusPanel(); }, "flat", { id: "menu", "aria-haspopup": "dialog" }))),
+    h("header", { key: "bar", class: "bar", inert: !!modal }, h("span", { class: "mark" }, h("img", { src: "/site/logo.svg", alt: "", width: 26, height: 26 }), "Poker"), h("p", { class: "rules" }, h("b", { "aria-label": `Small blind ${money(g.settings.smallBlind)}, big blind ${money(g.settings.bigBlind)}` }, `Blinds ${money(g.settings.smallBlind)} / ${money(g.settings.bigBlind)}`), h("span", null, about(g))),
+      h("div", { class: "tools" }, btn(navigator.share ? "Invite" : S.copied ? "Copied" : "Copy link", invite, "flat ask"), btn(S.room.hostId === S.you ? "Settings" : "Rules", () => { S.from = false; S.menu = false; open("setup"); }, "flat", { id: "settings", "aria-haspopup": "dialog" }), btn("Menu", () => { S.panel = null; S.menu = true; render(); focusPanel(); }, "flat", { id: "menu", "aria-haspopup": "dialog" }))),
     h("div", { key: "labels", class: "labels" + (table?.inAir?.() ? " air" : ""), inert: !!modal }, labels()),
     h("section", { key: "dock", class: "dock" + (me() ? (can() && !S.sent && !S.barred) || (game().choosing?.id === S.you && !game().choosing.game) ? " now" : "" : " sitting"), inert: !!modal, "aria-label": "Your move" }, dock()),
     S.menu ? menu() : PANELS[S.panel]?.() ?? null, note(),

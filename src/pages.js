@@ -1,6 +1,7 @@
 // The pages around the tables: the front page, one page for every game, and how the cards are dealt.
 // Plain HTML from the server, so they are there at once. Everything they say has to be true of the games as they are.
 import { createHash } from "node:crypto";
+import { KINDS, MODES, gamesOf } from "../public/poker/games.js";
 
 const GAMES = [
   { id: "poker", name: "Poker", line: "Hold'em, Omaha and more", players: "2 to 8 players", table: "/p/",
@@ -94,12 +95,17 @@ ${GAMES.map((g, i) => `<li><a href="/${g.id}">${picture(g, i < 2 ? "(min-width: 
 <div><dt>The shuffle</dt><dd>Sealed before every deal and checked by your own browser. <a href="/fair">How the cards are dealt</a></dd></div>
 </dl></section>` });
 
+const KIND_PICKER = `<fieldset id="kinds"><legend>Choose your game</legend>
+${gamesOf.map((k, i) => `<label><input type="radio" name="kind" value="${k}"${i ? "" : " checked"}><span><strong>${esc((KINDS[k] ?? MODES[k]).name)}</strong> <small>${esc((KINDS[k] ?? MODES[k]).line)}</small></span></label>`).join("\n")}
+</fieldset>
+<p class="small">You can change it at the table at any time.</p>
+`;
 const gamePage = (g) => shell({ path: "/" + g.id, game: g.id, title: `${g.name} with friends: Card Table`, about: `${g.intro} ${g.players}. Free, no sign-up.`, main: `
 <section class="play">
 <div><h1>${esc(g.name)}</h1>
 <p class="lead">${esc(g.intro)}</p>
 <p class="players">${g.players}</p>
-<button type="button" id="create" class="solid">Create a table</button>
+${g.id === "poker" ? KIND_PICKER : ""}<button type="button" id="create" class="solid">Create a table</button>
 <p class="small">You get a link to send to your friends.</p>
 ${joinForm}</div>
 <figure>${picture(g, "(min-width: 900px) 700px, 100vw", true)}<figcaption>A ${esc(g.name)} table in play</figcaption></figure>
