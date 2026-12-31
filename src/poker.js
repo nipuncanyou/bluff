@@ -1,5 +1,6 @@
 // No-Limit Texas Hold'em. Pure: state in, state out. The clock and the cards come from outside (ctx = {now, deck}).
-// wait -> deal -> bet <-> street -> showdown -> pay -> next hand. Play chips only.
+// wait -> deal -> bet <-> street -> (set ->) showdown -> pay -> next hand. Play chips only.
+// set: only in games where every board gets two cards of your own. Everybody still in lays theirs out at the same time, unseen.
 //
 // Every action is checked in full before anything changes, so a refusal leaves the table exactly as it was.
 // A wrong call from our own code (no clock, a broken deck) throws, also before anything changes.
@@ -18,7 +19,8 @@
 //  - seven: whoever takes the whole main pot with a 7 and a 2 is paid by everybody who was dealt in, and has to show.
 //  - nit: whoever is the last without enough wins pays all the others. A win is the whole main pot.
 import { bestHand, lowHand } from "./poker-hands.js";
-import { KINDS, canTwice, cardsIn, deckOf, fits, gamesOf, mainOf } from "../public/poker/games.js";
+import { houseWay, isOrder } from "./poker-set.js";
+import { KINDS, boardsIn, canTwice, cardsIn, deckOf, fits, gamesOf, mainOf } from "../public/poker/games.js";
 
 export const UNIT = 5; // smallest chip, and every amount is a multiple of it
 export const SPOTS = 8;
@@ -26,6 +28,7 @@ export const SPOTS = 8;
 export const TIME = {
   card: 260, land: 2600, gather: 1900, settle: 1000, flop: 3300, turn: 2100, river: 2300, runout: 1500,
   showdown: 1300, show: 1800, pay: 4800, unseen: 3200, potsShown: 3, between: 1300, bonus: 4200,
+  boardFlop: 1250, boardCard: 850, set: 45_000, // what every further board adds to a street, and the time to lay out the cards
 };
 export const DEFAULTS = Object.freeze({ smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true, game: "holdem", twice: false, bomb: 0, seven: 0, nit: 0 });
 export const DEFAULT_BUY = 1000;
@@ -122,7 +125,7 @@ const isWaiting = (t, p) => p.waits && !p.sittingOut && !p.left && !isLive(p) &&
   && t.players.filter((x) => !x.waits && !x.sittingOut && !x.left && (x.chips > 0 || isLive(x))).length >= 2;
 const inPlay = (t) => t.phase !== "wait" && t.phase !== "pay"; // chips are at stake
 /** Once nothing is left to decide, a hand plays on even if its owner walks away. */
-const decided = (t) => t.faceUp || t.phase === "showdown" || ((t.phase === "deal" || t.phase === "street") && open(t).length <= 1 && bettingOver(t));
+const decided = (t) => t.faceUp || t.phase === "set" || t.phase === "showdown" || ((t.phase === "deal" || t.phase === "street") && open(t).length <= 1 && bettingOver(t));
 /** Players clockwise, starting with the one after this spot. */
 const after = (list, spot) => {
   const far = (p) => (p.spot - spot - 1 + SPOTS) % SPOTS;
@@ -138,7 +141,7 @@ function recheckStart(t) {
   if (!(t.settings.autoStart && canStart(t))) t.deadline = null;
 }
 
-const blank = () => ({ state: null, places: null, bet: 0, total: 0, acted: false, shown: false, mucked: false, last: null });
+const blank = () => ({ state: null, places: null, bet: 0, total: 0, acted: false, shown: false, mucked: false, last: null, order: null });
 
 export const defaultBuy = (settings) => Math.min(Math.max(DEFAULT_BUY, settings.minBuy), settings.maxBuy);
 
@@ -181,6 +184,7 @@ export function removePlayer(t, id, ctx) {
   if (live && (p.state === "allin" || decided(t))) { // the hand plays on, and is cashed out when it ends
     p.left = true;
     p.sittingOut = true;
+    if (t.phase === "set" && !p.order) { p.order = house(t, p); allSet(t, clock(ctx)); }
     return done();
   }
   const now = live ? clock(ctx) : 0;
@@ -249,16 +253,18 @@ function freshDeck(ctx, game) {
   return { cards: [...cards], proof: proof && { salts: [...proof.salts], seals: [...proof.seals], root: proof.root } };
 }
 
-/** Where the board comes from: after the hands, one card is burned before each street. */
-const boardPlaces = (t) => {
-  const from = t.dealt * holes(t);
+/** Where the board comes from: after the hands, one card is burned before each street. With several boards from the start
+ *  nothing is burned: every flop in turn, then every turn card, then every river. */
+const boardPlaces = (t, run) => {
+  const from = t.dealt * holes(t), n = boardsIn(t.live?.game);
+  if (n > 1) return [from + 3 * run, from + 3 * run + 1, from + 3 * run + 2, from + 3 * n + run, from + 4 * n + run];
   return [from + 1, from + 2, from + 3, from + 5, from + 7];
 };
 const holes = (t) => cardsIn(t.live?.game), kindOf = (t) => KINDS[t.live?.game] ?? KINDS.holdem;
 /** The second board begins with what lay there when everybody was all in; the rest comes from below the first one. */
-const placesOn = (t, second) => boardPlaces(t).map((i, k) => (second && k >= t.twice ? i + 8 : i)).slice(0, t.board);
-const boardCards = (t, second = false) => (t.deck ? placesOn(t, second).map((i) => t.deck[i]) : []);
-const runs = (t) => (t.twice == null ? [false] : [false, true]);
+const placesOn = (t, run) => boardPlaces(t, run).map((i, k) => (run && t.twice != null && k >= t.twice ? i + 8 : i)).slice(0, t.board);
+const boardCards = (t, run = 0) => (t.deck ? placesOn(t, run).map((i) => t.deck[i]) : []);
+const runs = (t) => (boardsIn(t.live?.game) > 1 ? Array.from({ length: boardsIn(t.live.game) }, (_, i) => i) : t.twice == null ? [0] : [0, 1]);
 const cardsOf = (t, p) => p.places.map((i) => t.deck[i]);
 
 /** Who is dealt in, and who has the button and the blinds. The button and the small blind pass over whoever is
@@ -496,9 +502,9 @@ function endStreet(t, now) {
     t.faceUp = true;
     if (t.live.twice && t.street !== "river" && canTwice(t.live.game, t.dealt)) t.twice = t.board;
   }
-  if (t.street === "river") return startShowdown(t, now);
+  if (t.street === "river") return lastBet(t, now);
   t.aggressor = null;
-  if (t.faceUp) for (const p of liveOnes(t)) p.shown = true;
+  if (t.faceUp && !kindOf(t).set) for (const p of liveOnes(t)) p.shown = true;
   t.phase = "street";
   t.step = "gather";
   t.deadline = now + (bets ? TIME.gather : TIME.settle) + (t.faceUp ? TIME.runout : 0); // the last move is seen before the next card comes
@@ -508,15 +514,45 @@ function turnCards(t, now) {
   t.street = STREETS[STREETS.indexOf(t.street) + 1];
   t.board = { flop: 3, turn: 4, river: 5 }[t.street];
   t.step = "cards";
-  t.deadline = now + TIME[t.street];
+  t.deadline = now + TIME[t.street] + (boardsIn(t.live.game) - 1) * (t.street === "flop" ? TIME.boardFlop : TIME.boardCard);
 }
 
 function afterCards(t, now) {
   if (!t.faceUp) return giveTurn(t, t.button.spot, now);
-  if (t.street === "river") return startShowdown(t, now);
+  if (t.street === "river") return lastBet(t, now);
   t.step = "gather";
   t.deadline = now + TIME.runout;
 }
+
+// ---- laying out a hand, two cards a board
+
+const lastBet = (t, now) => (kindOf(t).set ? startSet(t, now) : startShowdown(t, now));
+const house = (t, p) => houseWay(cardsOf(t, p), runs(t).map((r) => boardCards(t, r)), kindOf(t).win === "majority");
+
+function startSet(t, now) {
+  t.phase = "set";
+  t.step = null;
+  t.turn = null;
+  t.deadline = now + TIME.set;
+  for (const p of liveOnes(t)) p.order = p.left ? house(t, p) : null;
+  allSet(t, now);
+}
+function allSet(t, now) { if (liveOnes(t).every((p) => p.order)) startShowdown(t, now); }
+
+/** These two for the first board, these two for the next. It counts once and nobody sees it before the showdown. */
+export function layOut(t, id, order, ctx) {
+  const now = clock(ctx), p = seated(t, id);
+  if (!p) return fail("Sit down first.");
+  if (t.phase !== "set" || !isLive(p)) return fail("There are no cards to lay out now.");
+  if (p.order) return fail("Your cards are already laid out.");
+  if (!isOrder(order, holes(t))) return fail("Every board needs two of your cards.");
+  p.order = [...order];
+  p.timeouts = 0;
+  allSet(t, now);
+  return done();
+}
+/** Who still has to. */
+export const unset = (t) => (t.phase === "set" ? liveOnes(t).filter((p) => !p.order).map((p) => p.id) : []);
 
 // ---- pots and the end of a hand
 
@@ -542,7 +578,8 @@ const pots = (t) => splitPots(
   [...t.players.filter((p) => p.state === "folded").map((p) => p.total - p.bet), ...t.dead.map((d) => d.total)],
 );
 
-const handOf = (t, p, second = false) => best(t, cardsOf(t, p), boardCards(t, second));
+const pairOf = (t, p, run) => (kindOf(t).set ? p.order.slice(run * 2, run * 2 + 2).map((k) => t.deck[p.places[k]]) : cardsOf(t, p));
+const handOf = (t, p, run = 0) => best(t, pairOf(t, p, run), boardCards(t, run));
 const best = (t, own, board) => bestHand(kindOf(t), own, board);
 /** Hi-Lo: the pot goes half to the best hand and half to the best low one. */
 const isSplit = (t) => kindOf(t).low === "half";
@@ -559,7 +596,7 @@ function startShowdown(t, now) {
 
 /** Can this hand still win some pot, going by the hands already on the table? */
 function mayWin(t, p) {
-  if (isSplit(t)) return true; // there are two ways to win, so everybody shows
+  if (isSplit(t) || boardsIn(t.live.game) > 1) return true; // there are two ways to win, so everybody shows
   const { score } = handOf(t, p);
   return pots(t).some(({ ids }) => ids.includes(p.id) && ids.every((id) => {
     const other = byId(t, id);
@@ -582,7 +619,8 @@ function showNext(t, now) {
 
 function payOut(t, now) {
   capLeft(t);
-  const all = runs(t), dealt = all.map((second) => new Map(liveOnes(t).map((p) => [p.id, handOf(t, p, second)])));
+  const all = runs(t), dealt = all.map((run) => new Map(liveOnes(t).map((p) => [p.id, handOf(t, p, run)])));
+  if (boardsIn(t.live.game) > 1) return payBoards(t, now, dealt);
   const lows = isSplit(t) ? new Map(liveOnes(t).map((p) => [p.id, lowHand(cardsOf(t, p), boardCards(t))]).filter(([, low]) => low)) : new Map();
   t.results = pots(t).flatMap(({ amount, ids }, pot) => {
     const low = ids.filter((id) => lows.has(id));
@@ -594,6 +632,39 @@ function payOut(t, now) {
     return all.map((_, run) => share(t, pot, all.length < 2 ? amount : run ? half : amount - half, ids, dealt[run], all.length < 2 ? null : run));
   }).filter((r) => r.amount);
   finishPaying(t, now + payTime(t.results.length));
+}
+
+/** Several boards from the start. `step` says which rows are shown at the same moment. */
+function payBoards(t, now, dealt) {
+  const n = dealt.length, rows = [], cut = (amount) => { const units = amount / UNIT; return dealt.map((_, i) => (Math.floor(units / n) + (i < units % n ? 1 : 0)) * UNIT); }; // spare units go with the first boards
+  const all = pots(t);
+  if (kindOf(t).win !== "majority" || all[0].ids.length < 2) {
+    all.forEach(({ amount, ids }, pot) => {
+      if (ids.length < 2) return rows.push({ pot, run: null, step: 0, amount, winners: [{ id: ids[0], amount, name: null, best: [] }] });
+      cut(amount).forEach((part, run) => { if (part) rows.push({ ...share(t, pot, part, ids, dealt[run], run), step: run }); });
+    });
+  } else {
+    // One board after another is decided for everybody in the main pot. The chips move with the board that settles it.
+    const ends = all.map(({ ids }) => {
+      const won = {};
+      for (let run = 0; run < n; run++) {
+        const { winners } = share(t, 0, 0, ids, dealt[run], run);
+        if (winners.length === 1 && (won[winners[0].id] = (won[winners[0].id] ?? 0) + 1) > n / 2) return { step: run, id: winners[0].id };
+      }
+      return { step: n - 1, id: null };
+    });
+    const last = Math.max(...ends.map((e) => e.step)); // a side pot may need the last board although the main pot does not
+    for (let run = 0; run <= last; run++) rows.push({ ...share(t, 0, 0, all[0].ids, dealt[run], run), step: run, takes: true });
+    all.forEach(({ amount, ids }, pot) => {
+      const { step, id } = ends[pot];
+      if (ids.length < 2) rows.push({ pot, run: null, step: 0, amount, winners: [{ id: ids[0], amount, name: null, best: [] }] });
+      else if (id) rows.push({ pot, run: null, step, amount, winners: [{ id, amount, name: "two of the three boards", best: [] }] });
+      else cut(amount).forEach((part, run) => { if (part) rows.push({ ...share(t, pot, part, ids, dealt[run], run), step }); });
+    });
+    rows.sort((a, b) => a.step - b.step);
+  }
+  t.results = rows;
+  finishPaying(t, now + payTime(1 + Math.max(...rows.map((r) => r.step))));
 }
 
 function share(t, pot, amount, ids, hands, run) {
@@ -651,7 +722,7 @@ function enterNit(t, list) {
 }
 
 function sideGames(t) {
-  const main = t.results.filter((r) => r.pot === 0), id = main[0].winners[0].id;
+  const main = t.results.filter((r) => r.pot === 0 && !r.takes), id = main[0].winners[0].id;
   const list = [], winner = main.every((r) => r.winners.length === 1 && r.winners[0].id === id) ? byId(t, id) : null;
   const pay = (from, to, amount) => {
     const n = Math.min(amount, from.chips);
@@ -709,6 +780,7 @@ export function tick(t, ctx) {
     case "deal": if (t.bomb) endStreet(t, now); else giveTurn(t, t.big.spot, now); break;
     case "bet": timeOut(t, now); break;
     case "street": if (t.step === "gather") turnCards(t, now); else afterCards(t, now); break;
+    case "set": for (const p of liveOnes(t)) p.order ??= house(t, p); startShowdown(t, now); break;
     case "showdown": showNext(t, now); break;
     case "pay": nextHand(t, ctx); break;
     default: throw new Error(`Unknown phase ${t.phase}`);
@@ -740,29 +812,40 @@ function pairName(cards) {
   return `${NAMES[a] ?? a} high`;
 }
 
+/** What every two of somebody's cards make on every board, for laying them out: {"0-3": ["Pair of Kings", ...]}. */
+function pairNames(t, p) {
+  const own = cardsOf(t, p), boards = runs(t).map((r) => boardCards(t, r)), out = {};
+  for (let a = 0; a < own.length - 1; a++) for (let b = a + 1; b < own.length; b++) out[`${a}-${b}`] = boards.map((board) => best(t, [own[a], own[b]], board).name);
+  return out;
+}
+
 /** Fields are listed one by one, so nothing new in the table is ever sent by accident. */
 export function viewFor(t, viewerId) {
   const me = seated(t, viewerId);
   const board = boardCards(t);
   const here = (x) => (x && byId(t, x.id) ? x.id : null);
   const seen = []; // places in the deck this person may look at
+  const kind = kindOf(t), many = t.live ? boardsIn(t.live.game) : 1;
   const players = t.players.map((p) => {
     const mine = p === me;
     const visible = !!p.places && (mine || p.shown);
-    if (visible) seen.push(...p.places);
-    const name = visible && (p.shown || isLive(p));
+    const open = (k) => visible || (kind.up && k >= p.places.length - kind.up); // pirate: the last card dealt lies face up
+    const lies = visible || (isLive(p) && !p.mucked);
+    if (lies) p.places.forEach((i, k) => { if (open(k)) seen.push(i); });
+    const name = visible && (p.shown || isLive(p)) && !kind.set;
     return {
       id: p.id, spot: p.spot, chips: p.chips, bet: p.bet, total: p.total,
       state: p.state ?? (p.sittingOut || !p.chips ? "out" : "waiting"),
       sittingOut: p.sittingOut, left: p.left, bought: p.bought,
-      cards: visible ? cardsOf(t, p) : isLive(p) && !p.mucked ? p.places.map(() => null) : null,
+      cards: lies ? p.places.map((i, k) => (open(k) ? t.deck[i] : null)) : null,
+      order: p.order && (p.shown || mine) ? [...p.order] : null, ready: t.phase === "set" && isLive(p) ? !!p.order : null,
       shown: p.shown,
       handName: !name ? null : board.length ? handOf(t, p).name : pairName(cardsOf(t, p)),
-      handName2: !name ? null : isSplit(t) && board.length ? lowHand(cardsOf(t, p), board)?.name ?? null : t.twice != null && board.length > t.twice ? handOf(t, p, true).name : null,
+      handName2: !name ? null : isSplit(t) && board.length ? lowHand(cardsOf(t, p), board)?.name ?? null : board.length && (many === 2 || (t.twice != null && board.length > t.twice)) ? handOf(t, p, 1).name : null,
       last: p.last, waiting: isWaiting(t, p) ? "bigBlind" : null,
     };
   });
-  if (t.deck) for (const second of runs(t)) for (const i of placesOn(t, second)) if (!seen.includes(i)) seen.push(i);
+  if (t.deck) for (const run of runs(t)) for (const i of placesOn(t, run)) if (!seen.includes(i)) seen.push(i);
   const now = t.live ?? t.settings;
   const changed = !!t.live && Object.keys(now).some((k) => (k === "game" ? t.mode ?? now.game : now[k]) !== t.settings[k]);
   const betting = t.phase === "deal" || t.phase === "bet" || t.phase === "street";
@@ -771,7 +854,9 @@ export function viewFor(t, viewerId) {
     settings: { ...now }, nextSettings: changed ? { ...t.settings } : null,
     button: here(t.button), buttonSpot: t.button?.spot ?? null, blinds: t.bomb ? { small: null, big: null } : { small: here(t.small), big: here(t.big) },
     mode: t.live ? t.mode ?? now.game : t.settings.game, choosing: t.choosing ? { id: t.choosing.id, game: t.choosing.game, deadline: t.deadline, players: ready(t).length } : null,
-    bomb: !!t.bomb, twice: t.twice ?? null, board2: t.twice == null ? null : boardCards(t, true),
+    bomb: !!t.bomb, // Several boards from the start look like a board run twice that shares no card.
+    boards: many, twice: many > 1 ? 0 : t.twice ?? null, board2: t.twice == null && many < 2 ? null : boardCards(t, 1), board3: many > 2 ? boardCards(t, 2) : null,
+    setting: t.phase === "set" ? { deadline: t.deadline, names: me && isLive(me) && !me.order ? pairNames(t, me) : null } : null,
     bonus: t.bonus && t.bonus.map(({ kind, id, pays }) => ({ kind, id, pays: pays.map(({ from, to, amount }) => ({ from, to, amount })) })),
     nit: t.nit ? { need: t.nit.need, each: t.nit.each, wins: Object.fromEntries(players.filter((p) => Object.hasOwn(t.nit.wins, p.id)).map((p) => [p.id, t.nit.wins[p.id]])) } : null,
     board, pots: inPlay(t) ? pots(t) : [],
@@ -783,7 +868,7 @@ export function viewFor(t, viewerId) {
     canShow: canShow(t, me),
     canRebuy: !!me && t.settings.rebuy && !(inPlay(t) && isLive(me)) && me.chips + UNIT <= t.settings.maxBuy,
     canStart: canStart(t) && !t.settings.autoStart && !t.choosing,
-    results: t.results && t.results.map((r) => ({ pot: r.pot, run: r.run ?? null, half: r.half ?? null, amount: r.amount, winners: r.winners.map((w) => ({ id: w.id, amount: w.amount, name: w.name, best: [...w.best] })) })),
+    results: t.results && t.results.map((r) => ({ pot: r.pot, run: r.run ?? null, half: r.half ?? null, step: r.step ?? null, takes: !!r.takes, amount: r.amount, winners: r.winners.map((w) => ({ id: w.id, amount: w.amount, name: w.name, best: [...w.best] })) })),
     returned: t.returned && { ...t.returned },
     proof: t.proof && { root: t.proof.root, seals: [...t.proof.seals], seen: seen.map((place) => ({ place, card: t.deck[place], salt: t.proof.salts[place] })) },
     deadline: t.deadline,

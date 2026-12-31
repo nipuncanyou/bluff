@@ -3,13 +3,14 @@
 // what, when the clock runs, and which log lines everybody reads.
 import { randomInt } from "node:crypto";
 import {
-  SPOTS, act, addPlayer, choices, choose, cleanSettings, createTable, defaultBuy, nextDeadline, rebuy, removePlayer, setSettings, show, sitOut,
+  SPOTS, act, addPlayer, choices, choose, cleanSettings, createTable, defaultBuy, layOut, nextDeadline, unset, rebuy, removePlayer, setSettings, show, sitOut,
   start, tick, viewFor,
 } from "./poker.js";
 import { botChoice, botDelay, botMove } from "./poker-bots.js";
 import { aboutBots, newMinds, personality, restoreMinds, watch } from "./poker-minds.js";
 import { newDeck } from "./poker-fair.js";
-import { gameName } from "../public/poker/games.js";
+import { houseWay } from "./poker-set.js";
+import { KINDS, gameName } from "../public/poker/games.js";
 import { Room } from "./rooms.js";
 
 const rng = () => randomInt(2 ** 47) / 2 ** 47;
@@ -172,14 +173,16 @@ export class PokerRoom extends Room {
     if (b.returned && !a.returned) this.addLog(`${num(b.returned.amount)} goes back to ${name(b.returned.id)}.`);
     for (const p of b.players) {
       const old = was.get(p.id);
-      if (p.shown && !(old?.shown && a.hand === b.hand) && p.cards?.every(Boolean)) this.addLog(`${name(p.id)} shows ${p.cards.map(cardText).join(" and ")}.`);
+      if (p.shown && !(old?.shown && a.hand === b.hand) && p.cards?.every(Boolean)) this.addLog(`${name(p.id)} shows ${(p.order ?? p.cards.map((_, k) => k)).map((k) => cardText(p.cards[k])).join(p.cards.length > 2 ? ", " : " and ")}.`);
       if (old && old.sittingOut !== p.sittingOut && !this.seat(p.id)?.bot) this.addLog(p.sittingOut ? `${name(p.id)} is sitting out.` : `${name(p.id)} is back.`);
     }
     for (let n = a.hand === b.hand ? Math.max(a.board.length, 2) + 1 : 3; n <= b.board.length; n++) {
-      if (STREETS[n]) this.addLog(`${STREETS[n]}: ${b.board.slice(n === 3 ? 0 : n - 1, n).map(cardText).join(", ")}.`);
+      if (STREETS[n]) [b.board, ...(b.boards > 1 ? [b.board2, b.board3] : [])].forEach((cards, i) => cards && this.addLog(`${STREETS[n]}${b.boards > 1 ? ` on board ${i + 1}` : ""}: ${cards.slice(n === 3 ? 0 : n - 1, n).map(cardText).join(", ")}.`));
     }
     if (b.phase === "pay" && b.results && !(a.phase === "pay" && a.hand === b.hand)) {
-      for (const pot of b.results) for (const w of pot.winners) this.addLog(`${name(w.id)} wins ${num(w.amount)}${w.name ? ` with ${w.name}` : ""}${pot.half ? (pot.half === "low" ? ", the low half" : ", the high half") : pot.run == null ? "" : pot.run ? " on the second board" : " on the first board"}.`);
+      const nth = (run) => (b.boards > 1 ? ` on board ${run + 1}` : run ? " on the second board" : " on the first board");
+      for (const pot of b.results.filter((r) => r.takes)) this.addLog(pot.winners.length > 1 ? `Board ${pot.run + 1} is tied between ${pot.winners.map((w) => name(w.id)).join(" and ")}, with ${pot.winners[0].name}.` : `${name(pot.winners[0].id)} takes board ${pot.run + 1} with ${pot.winners[0].name}.`);
+      for (const pot of b.results) if (!pot.takes) for (const w of pot.winners) this.addLog(`${name(w.id)} wins ${num(w.amount)}${w.name ? ` with ${w.name}` : ""}${pot.half ? (pot.half === "low" ? ", the low half" : ", the high half") : pot.run == null ? "" : nth(pot.run)}.`);
       for (const { kind, id, pays } of b.bonus ?? []) {
         const sum = num(pays.reduce((n, x) => n + x.amount, 0));
         this.addLog(kind === "seven" ? `7-2 game: ${name(id)} gets ${sum} from the others.` : `Nit game: ${name(id)} is the nit and pays ${sum}.`);
@@ -329,6 +332,11 @@ export class PokerRoom extends Room {
         if (typeof msg.game !== "string") return "That game is not valid.";
         out = this.change((t, ctx) => choose(t, me.id, msg.game, ctx));
         break;
+      case "layout":
+        if (!me) return "Sit down first.";
+        if (msg.hand !== this.game.hand || !Array.isArray(msg.order) || msg.order.length > 6) return "That layout is not valid.";
+        out = this.change((t, ctx) => layOut(t, me.id, msg.order, ctx));
+        break;
       case "start": // only needed when hands do not start by themselves
         if (!me || this.hostId !== me.id) return "Only the host can do that.";
         out = this.change((t, ctx) => start(t, ctx));
@@ -384,6 +392,12 @@ export class PokerRoom extends Room {
     if (this.choiceAt?.key !== key) this.choiceAt = key ? { key, id: c.id, at: this.gameNow() + 2600 } : null;
   }
 
+  /** Bots lay out their cards one after another, as people do. */
+  planSet() {
+    const id = unset(this.game).find((x) => this.seat(x)?.bot), key = id ? `${this.game.hand}|${id}` : "";
+    if (this.setAt?.key !== key) this.setAt = key ? { key, id, at: this.gameNow() + 2400 + rng() * 2600 } : null;
+  }
+
   planBot(turn) {
     if (!turn || !this.seat(turn.id)?.bot) { this.botAt = null; return; }
     if (this.botAt?.key === turn.key) return;
@@ -413,7 +427,8 @@ export class PokerRoom extends Room {
     const turn = this.planTurn();
     this.planBot(turn);
     this.planChoice();
-    due = Math.min(due, now + Math.min(this.engineDue(), this.absentAt(turn), this.leaverAt(turn), this.botAt?.at ?? Infinity, this.saying?.at ?? Infinity, this.choiceAt?.at ?? Infinity) - this.gameNow());
+    this.planSet();
+    due = Math.min(due, now + Math.min(this.engineDue(), this.absentAt(turn), this.leaverAt(turn), this.botAt?.at ?? Infinity, this.saying?.at ?? Infinity, this.choiceAt?.at ?? Infinity, this.setAt?.at ?? Infinity) - this.gameNow());
     if (due === Infinity) return;
     // The floor keeps a deadline that will not clear from turning into a busy loop.
     this.timer = this.clock.after(Math.min(Math.max(due - now, 20), 3600_000), () => this.wake());
@@ -466,11 +481,18 @@ export class PokerRoom extends Room {
     }
     const turn = this.planTurn();
     this.planChoice();
+    this.planSet();
     if (this.choiceAt && game >= this.choiceAt.at) {
       const { id } = this.choiceAt;
       this.choiceAt = null;
       const out = this.change((t, ctx) => choose(t, id, botChoice(id, this.nameOf(id), rng, this.game.choosing?.players ?? 2), ctx));
       if (!out.ok) console.error(`room ${this.id}: bot choice refused: ${out.error}`);
+      changed = true;
+    } else if (this.setAt && game >= this.setAt.at) {
+      const { id } = this.setAt, v = this.look(id), p = v.players.find((x) => x.id === id);
+      this.setAt = null;
+      const out = this.change((t, ctx) => layOut(t, id, houseWay(p.cards, [v.board, v.board2, v.board3].filter(Boolean), KINDS[v.settings.game].win === "majority"), ctx));
+      if (!out.ok) console.error(`room ${this.id}: bot layout refused: ${out.error}`);
       changed = true;
     } else if (game >= this.engineDue()) {
       this.runClock();

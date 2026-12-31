@@ -1,7 +1,8 @@
 // Poker bots. A bot sees only the view its own seat is sent and never looks at anybody else's cards.
 // Pure: the same view, the same memory and the same rng give the same move.
 import { mindOf, personality } from "./poker-minds.js";
-import { KINDS, fits, moreOf } from "../public/poker/games.js";
+import { layouts } from "./poker-set.js";
+import { KINDS, boardsIn, fits, moreOf } from "../public/poker/games.js";
 import { lowBit, scoreLow, scoreWild } from "../public/poker/odds.js";
 export { personality };
 
@@ -72,8 +73,10 @@ function quick(seed) {
 const nameOf = (game, n) => (game === true ? "short" : game || { 3: "pineapple", 4: "omaha" }[n] || "holdem");
 
 /** Share of the pot these two cards win on average against `rivals` random hands. */
-export function chance(mine, board, rivals, rng, game) {
+export function chance(mine, board, rivals, rng, game, { boards = null, open = [] } = {}) {
   game = nameOf(game, mine.length);
+  if (boardsIn(game) > 1) return chanceBoards(mine, boards ?? Array.from({ length: boardsIn(game) }, (_, i) => (i ? [] : board)), rivals, rng, game);
+  if (KINDS[game].up) return chanceMore(mine, board, rivals, rng, game, open);
   if (game !== "holdem" && game !== "short") return chanceMore(mine, board, rivals, rng, game);
   const short = game === "short";
   const known = [...mine, ...board].map(toInt);
@@ -131,20 +134,50 @@ export function value(game, own, board) {
   if (own.length === 3 && kind.use[1] === 2) return Math.max(strength([own[0], own[1], ...board]), strength([own[0], own[2], ...board]), strength([own[1], own[2], ...board]));
   return strength([...own, ...board], !!kind.flush);
 }
-function chanceMore(mine, board, rivals, rng, game) {
-  const kind = KINDS[game], n = mine.length, own = mine.map(toInt), shared = board.map(toInt), next = quick(rng()), missing = 5 - shared.length, draw = missing + rivals * n;
-  const deck = Array.from({ length: 52 }, (_, i) => i).filter((c) => !own.includes(c) && !shared.includes(c) && (c >> 2) + 2 >= (kind.from ?? 2));
+/** open: the cards of rivals that lie face up, a list for each of them who shows any. */
+function chanceMore(mine, board, rivals, rng, game, open = []) {
+  const kind = KINDS[game], n = mine.length, own = mine.map(toInt), shared = board.map(toInt), up = open.map((l) => l.map(toInt)), seen = up.flat(), next = quick(rng()), missing = 5 - shared.length, draw = missing + rivals * n;
+  const deck = Array.from({ length: 52 }, (_, i) => i).filter((c) => !own.includes(c) && !shared.includes(c) && !seen.includes(c) && (c >> 2) + 2 >= (kind.from ?? 2));
   const rounds = Math.max(12, Math.floor(({ 4: 160, 5: 110, 6: 80 }[n] ?? 600) / (rivals + 1)));
   const part = (me, others) => { const top = Math.max(...others); return me > top ? 1 : me < top ? 0 : 1 / (1 + others.filter((x) => x === me).length); };
   let won = 0;
   for (let r = 0; r < rounds; r++) {
     for (let i = 0; i < draw; i++) { const j = i + Math.floor(next() * (deck.length - i)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
     const all = [...shared, ...deck.slice(0, missing)], hands = [];
-    for (let k = missing; k < draw; k += n) hands.push(deck.slice(k, k + n));
+    for (let k = missing, i = 0; k < draw; k += n, i++) hands.push([...(up[i] ?? []), ...deck.slice(k, k + n - (up[i]?.length ?? 0))]);
     const high = part(value(game, own, all), hands.map((h) => value(game, h, all)));
     if (kind.low !== "half") { won += high; continue; }
     const low = lowBest(own, all), lows = hands.map((h) => lowBest(h, all));
     won += low || lows.some(Boolean) ? (high + (low ? part(low, lows) : 0)) / 2 : high;
+  }
+  return won / rounds;
+}
+
+/** A finished hand as one number that can be added up over boards: its kind, and a little for how high it is. */
+const level = (s) => s / 2 ** 26;
+/** The best way to lay out these cards, judged quickly: what each board then comes to. */
+function laid(own, boards) {
+  const n = own.length, grid = boards.map((b) => { const g = []; for (let i = 0; i < n - 1; i++) for (let j = i + 1; j < n; j++) g[i * 8 + j] = strength([own[i], own[j], ...b]); return g; });
+  let best = null, top = -1;
+  for (const o of layouts(n)) { let sum = 0; for (let k = 0; k < boards.length; k++) sum += Math.min(5, level(grid[k][o[2 * k] * 8 + o[2 * k + 1]])); if (sum > top) { top = sum; best = o; } }
+  return boards.map((_, k) => grid[k][best[2 * k] * 8 + best[2 * k + 1]]);
+}
+/** Share of the pot with several boards. */
+function chanceBoards(mine, boards, rivals, rng, game) {
+  const kind = KINDS[game], n = mine.length, own = mine.map(toInt), shared = boards.map((b) => b.map(toInt)), known = new Set([...own, ...shared.flat()]), next = quick(rng());
+  const deck = Array.from({ length: 52 }, (_, i) => i).filter((c) => !known.has(c)), need = shared.map((b) => 5 - b.length), missing = need.reduce((a, b) => a + b, 0), draw = missing + rivals * n;
+  const rounds = Math.max(16, Math.floor((kind.set ? (n > 4 ? 90 : 260) : n > 2 ? 90 : 500) / (rivals + 1)));
+  let won = 0;
+  for (let r = 0; r < rounds; r++) {
+    for (let i = 0; i < draw; i++) { const j = i + Math.floor(next() * (deck.length - i)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+    let at = 0;
+    const all = shared.map((b, k) => [...b, ...deck.slice(at, at += need[k])]), of = (h) => (kind.set ? laid(h, all) : all.map((b) => value(game, h, b)));
+    const me = of(own), others = Array.from({ length: rivals }, (_, i) => of(deck.slice(missing + i * n, missing + i * n + n)));
+    const part = all.map((_, k) => { const top = Math.max(...others.map((o) => o[k])); return me[k] > top ? 1 : me[k] < top ? 0 : 1 / (1 + others.filter((o) => o[k] === me[k]).length); });
+    const alone = part.filter((x) => x === 1).length, even = part.reduce((a, b) => a + b, 0) / part.length;
+    if (kind.win !== "majority") won += even;
+    else if (alone > 1) won++;
+    else if (!others.some((o, i) => all.filter((_, k) => o[k] > me[k] && others.every((x, j) => j === i || x[k] < o[k])).length > 1)) won += even;
   }
   return won / rounds;
 }
@@ -278,7 +311,7 @@ function beforeFlop(t, who, roll, k) {
 function afterFlop(t, view, who, roll, k) {
   const { me, can, price, pot, rivals } = t;
   const river = view.board.length === 5;
-  const wins = chance(me.cards, view.board, rivals.length, roll, t.game);
+  const wins = chance(me.cards, view.board, rivals.length, roll, t.game, { boards: view.boards > 1 ? [view.board, view.board2, view.board3].slice(0, view.boards) : null, open: rivals.map((p) => (p.cards ?? []).filter(Boolean)) });
   const good = wins ** (1 / rivals.length) + (roll() - 0.5) * 0.08; // as if against one player
   const luck = roll();
   const share = [0.35, 0.5, 0.66, 0.75, 1][Math.floor(roll() * 5)];

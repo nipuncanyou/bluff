@@ -4,7 +4,8 @@
 //   follow(book) -> { note(hand, view), plan(hand) }
 //
 // book   { load(key), save(key, text) }, so a page that is opened again in the middle of a hand still knows.
-// view   { dealing, button, holes, players: [{ id, spot, cards }], board, board2, twice, extra }
+// view   { dealing, button, holes, players: [{ id, spot, cards }], board, board2, twice, extra, boards }
+//        boards is a list of all of them where more than one is dealt from the start: nothing is burned then.
 //        extra is one card dealt straight after the hands (the joker in Teen Patti).
 // plan   [{ cards, at }]: these cards must come from these places, one for one. null when the page came after the deal.
 export function follow(book) {
@@ -26,8 +27,9 @@ export function follow(book) {
     plan(number) {
       if (number !== hand || !seats || !view) return null;
       const n = seats.length, first = n * view.holes, list = [];
-      for (const [id, cards] of Object.entries(opened)) { const i = seats.indexOf(id); list.push({ cards, at: cards.map((_, k) => (i < 0 ? -1 : i + k * n)) }); }
+      for (const [id, cards] of Object.entries(opened)) { const i = seats.indexOf(id); const k = cards.flatMap((c, k) => (c ? [k] : [])); list.push({ cards: k.map((x) => cards[x]), at: k.map((x) => (i < 0 ? -1 : i + x * n)) }); }
       if (view.extra) list.push({ cards: [view.extra], at: [first] });
+      if (view.boards) { const b = view.boards.length; view.boards.forEach((cards, i) => list.push({ cards, at: [first + 3 * i, first + 3 * i + 1, first + 3 * i + 2, first + 3 * b + i, first + 4 * b + i].slice(0, cards.length) })); return list; }
       const street = [1, 2, 3, 5, 7].map((k) => first + k); // one card is burned before the flop, the turn and the river
       list.push({ cards: view.board ?? [], at: street });
       // A second board begins with what lay there already. The rest comes from below the first one.

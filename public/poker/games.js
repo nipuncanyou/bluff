@@ -2,7 +2,10 @@
 //   cards  of your own.   use  how many of them your hand takes: [fewest, most]
 //   from   the lowest card in the deck (2 if not given).   flush  a flush beats a full house
 //   wild   2s stand for any card.   low  "only": the lowest hand wins, "half": the lowest gets half the pot
-//   most   players the deck is enough for.   more  listed under "More games"
+//   most   players the deck is enough for.   more  not one of the four in the mix
+//   boards how many boards lie on the table (1 if not given).   up  how many of your cards lie face up for everybody
+//   set    no card is used twice: each board gets two cards of your own, chosen by you after the last card
+//   win    with three boards, "majority": whoever takes two of them takes the whole pot. Otherwise every board pays its part
 export const KINDS = Object.freeze({
   holdem: { name: "Hold'em", cards: 2, use: [0, 2], line: "Two cards each.", how: "You get two cards of your own. Up to five more are shared in the middle. Your best five of those seven are your hand, and the best hand takes the pot." },
   omaha: { name: "Omaha", cards: 4, use: [2, 2], line: "Four cards each. Your hand uses exactly two of them.", how: "You get four cards of your own. Five more are shared in the middle. Your hand is exactly two of yours with three of the middle, and the best hand takes the pot." },
@@ -18,6 +21,12 @@ export const KINDS = Object.freeze({
   royal: { name: "Royal Hold'em", cards: 2, use: [0, 2], from: 10, most: 6, more: true, line: "Only 10s up to Aces. Big hands every time.", how: "Hold'em with only the 10s, Jacks, Queens, Kings and Aces: twenty cards. The hands rank as they always do." },
   wild: { name: "Deuces wild", cards: 2, use: [0, 2], wild: true, more: true, line: "Every 2 can be any card.", how: "Hold'em where each 2, yours or in the middle, stands for whatever card helps your hand most. Five of a kind beats everything." },
   lowball: { name: "Lowball", cards: 2, use: [0, 2], low: "only", more: true, line: "The worst hand wins.", how: "Hold'em upside down: the lowest five cards take the pot. Pairs, straights and flushes count against you, and an Ace is always high. The best hand there is: 2, 3, 4, 5, 7." },
+  triple: { name: "3 Board Majority", cards: 6, use: [0, 2], boards: 3, set: true, win: "majority", most: 6, more: true, line: "Two cards for each board, none used twice. Win two boards to take it all.", how: "You get six cards, and three boards are dealt. After the last card you give each board two of your cards, so no card is used twice. Each pair plays its own board like Hold'em. Whoever wins two of the three boards takes the whole pot. A tied board counts for nobody, and if nobody wins two, each board pays a third." },
+  triplesplit: { name: "3 Board Split", cards: 6, use: [0, 2], boards: 3, set: true, win: "split", most: 6, more: true, line: "Two cards for each board, none used twice. Each board pays a third.", how: "You get six cards, and three boards are dealt. After the last card you give each board two of your cards, so no card is used twice. Each pair plays its own board like Hold'em, and each board pays a third of the pot." },
+  twoboards: { name: "2 Board Split", cards: 4, use: [0, 2], boards: 2, set: true, win: "split", more: true, line: "Two cards for each board, none used twice. Each board pays half.", how: "You get four cards, and two boards are dealt. After the last card you give each board two of your cards, so no card is used twice. Each pair plays its own board like Hold'em, and each board pays half the pot." },
+  doubleholdem: { name: "Double Hold'em", cards: 2, use: [0, 2], boards: 2, win: "split", more: true, line: "Two boards at once. Your two cards play both. Each pays half.", how: "Hold'em with two boards from the first card on. Your two cards play both boards, and each board pays half the pot." },
+  doubleomaha: { name: "Double Omaha", cards: 4, use: [2, 2], boards: 2, win: "split", more: true, line: "Two boards at once. Exactly two of your cards on each. Each pays half.", how: "Omaha with two boards from the first card on. On each board your hand is exactly two of your four cards with three of that board. You may use the same two on both. Each board pays half the pot." },
+  pirate: { name: "Pirate", cards: 2, use: [0, 2], up: 1, more: true, line: "One of your cards lies face up for everybody to see.", how: "Hold'em with one eye open: your first card is dealt face down and only you see it, your second is dealt face up for the whole table. Everything else is Hold'em." },
 });
 export const MODES = Object.freeze({
   mix: { name: "Mix", line: "Hold'em, Omaha, Short deck and Pineapple in turn." },
@@ -25,6 +34,14 @@ export const MODES = Object.freeze({
 });
 /** The four everybody knows. The mix goes through these. */
 export const mainOf = Object.freeze(Object.keys(KINDS).filter((k) => !KINDS[k].more)), moreOf = Object.freeze(Object.keys(KINDS).filter((k) => KINDS[k].more));
+/** How the games are laid out wherever one is picked. */
+export const GROUPS = Object.freeze([
+  { name: "Classics", games: mainOf },
+  { name: "More boards", games: ["triple", "triplesplit", "twoboards", "doubleholdem", "doubleomaha"] },
+  { name: "Hold'em twists", games: ["pirate", "superholdem", "greek", "royal", "wild", "lowball"] },
+  { name: "Omaha twists", games: ["omaha5", "omaha6", "hilo", "bigo", "shortomaha"] },
+]);
+export const boardsIn = (g) => KINDS[g]?.boards ?? 1;
 export const kindsOf = Object.freeze(Object.keys(KINDS)), gamesOf = Object.freeze([...kindsOf, ...Object.keys(MODES)]);
 export const gameName = (g) => (KINDS[g] ?? MODES[g] ?? KINDS.holdem).name;
 /** Cards of your own. */
@@ -34,4 +51,4 @@ export const deckOf = (g) => (15 - (KINDS[g]?.from ?? 2)) * 4;
 /** Whether the deck is enough for this many players. */
 export const fits = (g, players) => players <= (KINDS[g]?.most ?? 8);
 /** A second board needs eight more cards. A pot that is already split is not split again. */
-export const canTwice = (g, players) => KINDS[g]?.low !== "half" && players * cardsIn(g) + 16 <= deckOf(g);
+export const canTwice = (g, players) => KINDS[g]?.low !== "half" && boardsIn(g) < 2 && players * cardsIn(g) + 16 <= deckOf(g);
