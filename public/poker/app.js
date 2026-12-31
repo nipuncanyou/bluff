@@ -404,8 +404,11 @@ function labels() {
   }
   const rows = result(), room = rows && !S.last.off && spot(rows), before = lastHand();
   if (room) list.push(banner(rows, room));
-  if (before) list.push(before);
-  if (g.bomb && !g.board.length && g.phase !== "pay") list.push(h("p", { key: "bomb", class: "lasthand bomb", "data-kind": "last" }, h("strong", null, "Bomb pot"), h("small", null, `Everybody puts in ${money(big() * 2)}`)));
+  // Any game but plain Hold'em says its name and its rule on the cloth in every hand, until the flop: nobody should learn the rules from a result.
+  const kind = KINDS[g.settings.game], tells = kind && inPlay() && !g.board.length && g.phase !== "pay" && (g.settings.game !== "holdem" || MODES[g.mode]);
+  if (tells) list.push(h("p", { key: "game", class: "lasthand game", "data-kind": "last" }, h("strong", null, g.bomb ? `${kind.name}, bomb pot` : kind.name), h("small", null, kind.line)));
+  else if (before) list.push(before);
+  if (g.bomb && !tells && !g.board.length && g.phase !== "pay") list.push(h("p", { key: "bomb", class: "lasthand bomb", "data-kind": "last" }, h("strong", null, "Bomb pot"), h("small", null, `Everybody puts in ${money(big() * 2)}`)));
   // An empty chair asks for somebody to sit in it. One is enough.
   if (me() && !g.board2 && !(inPlay() && cardsIn(g.settings.game) > 4) && g.players.length < 5 && S.room.seats.length < 8 && !(table?.flat && low())) list.push(btn(S.copied ? "Link copied" : "Invite", invite, "empty", { key: "empty", "data-kind": "empty", "aria-label": "Empty seat. Invite a friend" }));
   return list;
@@ -753,7 +756,7 @@ function chips() {
 /** Which game this is, and what is special about the hand. */
 function about(g) {
   const w = g.nit?.wins[S.you], mode = g.mode && g.mode !== g.settings.game && MODES[g.mode] ? MODES[g.mode].name : null;
-  return [mode ? `${mode}: ${gameName(g.settings.game)}` : gameName(g.settings.game), g.bomb ? "Bomb pot" : null, w == null ? null : w >= g.nit.need ? "Nit game: safe" : `Nit game: ${w} of ${g.nit.need}`].filter(Boolean).join(", ");
+  return [mode && innerWidth >= 375 ? `${mode}: ${gameName(g.settings.game)}` : gameName(g.settings.game), g.bomb ? "Bomb pot" : null, w == null ? null : w >= g.nit.need ? "Nit game: safe" : `Nit game: ${w} of ${g.nit.need}`].filter(Boolean).join(", ");
 }
 const note = () => (S.note ? h("p", { key: "note", class: "note", role: "alert" }, S.note) : null);
 /** Who the bots are, how they feel, and what each has noticed about you. Nothing here comes from anybody's cards. */

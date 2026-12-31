@@ -96,5 +96,5 @@ test("two boards: the average over every way both can come out of one deck", () 
 test("cards given twice or hands of the wrong size are refused", () => {
   assert.throws(() => odds([["AS", "AH"], ["AS", "KC"]]), /twice/);
   assert.throws(() => odds([["AS", "AH"], ["KD", "KC"]], ["2S", "3S", "4S"], { board2: ["2S", "3S", "KD"] }), /twice/);
-  assert.throws(() => odds([["AS", "AH", "2D", "3D"], ["KD", "KC"]]), /four/);
+  assert.throws(() => odds([["AS", "AH", "2D", "3D"], ["KD", "KC"]]), /4 cards/);
 });

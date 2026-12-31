@@ -92,7 +92,7 @@ test("the chances are right with cards to come, counted or drawn, and quick", ()
 
 test("Hi-Lo: half to the best hand, half to the best low, all of it without a low, and not a chip lost", () => {
   for (const [board, low] of [["3C 4H 8S QD JH", true], ["3C 4H 9S QD JH", false]]) for (const chips of [1000, 1005]) {
-    const hands = [h("AS 2D KH 9D"), h("QS QH 10D 7C"), h("KS KD 10H 7D")], used = new Set([...hands.flat(), ...h(board)]), rest = DECK.filter((c) => !used.has(c)), b = h(board);
+    const hands = [h("AS 2D KH 9D"), h("QS QH 10D 7C"), h("KS KD 6C 7D")], used = new Set([...hands.flat(), ...h(board)]), rest = DECK.filter((c) => !used.has(c)), b = h(board);
     const cards = [0, 1, 2, 3].flatMap((i) => hands.map((x) => x[i])).concat(rest[0], b.slice(0, 3), rest[1], b[3], rest[2], b[4]); cards.push(...DECK.filter((c) => !cards.includes(c)));
     const t = createTable({ settings: { game: "hilo", twice: true } }), ctx = { now: 0, deck: () => ({ cards }) };
     for (let i = 0; i < 3; i++) addPlayer(t, "p" + i, i, chips);

@@ -198,6 +198,7 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 36px; background: var
 .head.beat { background: var(--red); color: var(--white); }
 .beats { width: 100%; }
 .bomb { padding: 8px 18px 10px; } .bomb strong { font-size: 34px; line-height: 38px; font-weight: 900; font-stretch: 115%; }
+.lasthand.game { margin: 0; width: max-content; max-width: min(300px, 62vw); padding: 8px 14px; } .lasthand.game small { text-wrap: balance; }
 .lasthand small { font-size: 15px; line-height: 19px; font-weight: 500; }
 .btn.show { flex: 1; min-height: 44px; font-size: 17px; }
 .btn.empty { width: var(--plate); height: var(--tall); min-height: 44px; padding: 0 6px; border: 2px dashed var(--soft); background: var(--deep); font-size: 15px; }

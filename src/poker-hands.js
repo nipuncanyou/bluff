@@ -62,7 +62,7 @@ export function rank(ids, short = false) {
   if (suit >= 0) {
     flush = cards.filter((c) => c.suit === suit);
     const top = straightTop(flush.reduce((b, c) => b | (1 << c.value), 0), short);
-    if (top) return done(STRAIGHT_FLUSH, run(flush, top, short), [top], top === 14 ? "Royal flush" : `Straight flush, ${one(top)} high`);
+    if (top) return done(STRAIGHT_FLUSH, run(flush, top, short), [top], top === 14 ? "Royal flush" : short && top === 9 ? "Straight flush A-6-7-8-9, as in Short deck" : `Straight flush, ${one(top)} high`);
   }
 
   // The two biggest groups of one rank, the bigger group first, then the higher rank.
@@ -84,7 +84,7 @@ export function rank(ids, short = false) {
     return done(short ? FULL : FLUSH, five, five.map((c) => c.value), `Flush, ${one(five[0].value)} high`);
   }
   const top = straightTop(bits, short);
-  if (top) return done(STRAIGHT, run(cards, top, short), [top], `Straight, ${one(top)} high`);
+  if (top) return done(STRAIGHT, run(cards, top, short), [top], short && top === 9 ? "Straight A-6-7-8-9, as in Short deck" : `Straight, ${one(top)} high`); // this one surprises people, so it is spelled out
   if (count[a] === 3) {
     const five = fill(of(a, 3), a);
     return done(TRIPS, five, [a, five[3].value, five[4].value], `Three of a kind, ${many(a)}`);

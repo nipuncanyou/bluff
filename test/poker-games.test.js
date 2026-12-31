@@ -22,8 +22,8 @@ function table(game, n = 3, more = {}) {
 test("short deck: a flush beats a full house, and Ace to 9 is a straight", () => {
   const s = (x) => rank(h(x), true);
   assert.ok(s("6D 8D 9D JD KD").score > s("QS QH QD 7S 7C").score && rank(h("6D 8D 9D JD KD")).score < rank(h("QS QH QD 7S 7C")).score);
-  assert.equal(s("AS 6D 7C 8H 9S KD KC").name, "Straight, 9 high"); assert.deepEqual(s("AS 6D 7C 8H 9S KD KC").best, h("9S 8H 7C 6D AS"));
-  assert.equal(s("AS 6S 7S 8S 9S KD KC").name, "Straight flush, 9 high");
+  assert.equal(s("AS 6D 7C 8H 9S KD KC").name, "Straight A-6-7-8-9, as in Short deck"); assert.deepEqual(s("AS 6D 7C 8H 9S KD KC").best, h("9S 8H 7C 6D AS"));
+  assert.equal(s("AS 6S 7S 8S 9S KD KC").name, "Straight flush A-6-7-8-9, as in Short deck");
   assert.ok(s("AS 6D 7C 8H 9S").score < s("6D 7C 8H 9S 10D").score);
 });
 
