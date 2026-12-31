@@ -9,8 +9,8 @@ const money = (n) => Number(n).toLocaleString("en-US");
 /** One tap sets all of it; every line can be changed afterwards. */
 export const READY = [
   { name: "Every game", text: "A new game each hand, 30 in all with up to 6 players. Most chips after the last one wins.", wide: true, set: { game: "every", stack: 5000, levelTime: 10, rebuys: 3, late: 4, bounty: 0, paid: 3 } },
-  { name: "Quick", text: "2 min levels", set: { stack: 1000, levelTime: 2, rebuys: 0, late: 1, bounty: 0, paid: 1 } },
-  { name: "Normal", text: "5 min levels", set: { stack: 1500, levelTime: 5, rebuys: 0, late: 2, bounty: 0, paid: 2 } },
+  { name: "Quick", text: "2 min levels", set: { stack: 1000, levelTime: 2, late: 1, bounty: 0, paid: 1 } },
+  { name: "Normal", text: "5 min levels", set: { stack: 1500, levelTime: 5, late: 2, bounty: 0, paid: 2 } },
   { name: "Deep", text: "10 min levels", set: { stack: 5000, levelTime: 10, rebuys: 1, late: 3, bounty: 0, paid: 3 } },
   { name: "Knockout", text: "Points per head", set: { stack: 1500, levelTime: 3, rebuys: 1, late: 2, bounty: 50, paid: 1 } },
 ];
@@ -30,7 +30,7 @@ export function startClock(getSkew) {
   skew = getSkew;
   setInterval(() => { for (const el of document.querySelectorAll("[data-until]")) { const t = left(Number(el.dataset.until)); if (el.firstChild && el.firstChild.data !== t) el.firstChild.data = t; } }, 500);
 }
-const until = (at) => h("span", { key: "until", class: "until", "data-until": String(at) }, left(at));
+export const until = (at) => h("span", { key: "until", class: "until", "data-until": String(at) }, left(at));
 export function tourLine(t, narrow) {
   if (!t.on) return t.over ? ["Tournament over"] : ["Tournament"];
   return [t.next ? [`${money(t.next.smallBlind)} / ${money(t.next.bigBlind)} in `, until(t.nextAt)] : "Last level", narrow ? null : `, ${t.left} of ${t.left + t.out.length} left`];

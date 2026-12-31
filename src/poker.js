@@ -21,7 +21,7 @@
 import { bestHand, lowHand } from "./poker-hands.js";
 import { houseWay, isOrder } from "./poker-set.js";
 import { isMonster } from "../public/poker/great.js";
-import { TOUR, TOUR_DEFAULTS, blindsAt, enter, finish, levelAt, mayRebuy, out, rebought, running, settle, startTour, stillOpen, tourView } from "./poker-tour.js";
+import { TOUR, TOUR_DEFAULTS, blindsAt, enter, finish, levelAt, mayRebuy, out, rebought, running, settle, startTour, stillOpen, tourView, waiting } from "./poker-tour.js";
 import { KINDS, boardsIn, canTwice, cardsIn, deckOf, everyOf, fits, gamesOf, mainOf } from "../public/poker/games.js";
 
 export const UNIT = 5; // smallest chip, and every amount is a multiple of it
@@ -30,7 +30,7 @@ export const SPOTS = 8;
 export const TIME = {
   card: 260, land: 2600, gather: 1900, settle: 1000, flop: 3300, turn: 2100, river: 2300, runout: 1500,
   showdown: 1300, show: 1800, pay: 4800, monster: 3200, unseen: 3200, potsShown: 3, between: 1300, bonus: 4200,
-  boardFlop: 1250, boardCard: 850, set: 45_000, away: 1400, rebuy: 7000, // what every further board adds to a street, and the time to lay out the cards
+  boardFlop: 1250, boardCard: 850, set: 45_000, away: 1400, rebuy: 12_000, // what every further board adds to a street, and the time to lay out the cards
 };
 export const DEFAULTS = Object.freeze({ smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true, game: "holdem", twice: false, bomb: 0, seven: 0, nit: 0, ...TOUR_DEFAULTS });
 export const DEFAULT_BUY = 1000;
@@ -229,9 +229,10 @@ export function rebuy(t, id, amount, now = null) {
   const p = seated(t, id);
   if (!p) return fail("Sit down first.");
   if (t.settings.tour) {
-    if (!running(t) || t.phase !== "pay" || !mayRebuy(t, p, now)) return fail("You cannot buy in again now.");
+    if (!running(t) || t.phase !== "pay" || !mayRebuy(t, p)) return fail("You cannot buy in again now.");
     p.chips = t.settings.stack; p.bought += p.chips; t.bank.in += p.chips;
     rebought(t, p);
+    if (t.tour.held && !waiting(t)) { t.tour.held = false; t.deadline -= TIME.rebuy; } // everybody has decided
     return done();
   }
   if (!t.settings.rebuy) return fail("This table does not allow buying more chips.");
@@ -787,7 +788,8 @@ function knockouts(t) {
     for (const r of rows) for (const w of r.winners) sums[w.id] = (sums[w.id] ?? 0) + w.amount;
     return { id: p.id, had: t.tour.had?.[p.id] ?? p.total, by: Object.keys(sums).filter((id) => id !== p.id).sort((a, b) => sums[b] - sums[a])[0] ?? null };
   });
-  if (t.tour.busts.length) t.deadline += TIME.rebuy * (t.settings.rebuys && t.tour.entries && t.tour.busts.some((b) => t.tour.entries[b.id] <= t.settings.rebuys) ? 1 : 0);
+  t.tour.held = waiting(t);
+  if (t.tour.held) t.deadline += TIME.rebuy;
 }
 
 // ---- side games: paid after the pots, straight from one player to another

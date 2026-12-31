@@ -9,7 +9,7 @@ import {
 import { botChoice, botDelay, botMove } from "./poker-bots.js";
 import { aboutBots, newMinds, personality, restoreMinds, watch } from "./poker-minds.js";
 import { newDeck } from "./poker-fair.js";
-import { finish, out as leaveTour } from "./poker-tour.js";
+import { finish, mayRebuy, out as leaveTour } from "./poker-tour.js";
 import { houseWay } from "./poker-set.js";
 import { KINDS, gameName } from "../public/poker/games.js";
 import { Room } from "./rooms.js";
@@ -274,7 +274,7 @@ export class PokerRoom extends Room {
       for (const s of this.seats) {
         const p = this.game.players.find((x) => x.id === s.id);
         if (!s.bot) continue;
-        if (!p.chips && this.game.phase === "pay" && rng() < 0.6) this.change((t, { now }) => rebuy(t, s.id, 0, now));
+        if (!p.chips && this.game.tour && mayRebuy(this.game, p) && this.game.phase === "pay" && this.change((t, { now }) => rebuy(t, s.id, 0, now)).ok) this.addLog(`${s.name} buys in again.`);
         if (p.sittingOut) this.change((t, ctx) => sitOut(t, s.id, false, ctx));
       }
       return;

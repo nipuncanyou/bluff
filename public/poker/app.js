@@ -2,7 +2,7 @@ import { h, patch } from "../vdom.js";
 import { KINDS, MODES, boardsIn, cardsIn, gameName } from "./games.js";
 import { gamePicker, groupOf } from "./picker.js";
 import { bigBet, isGreat } from "./great.js";
-import { READY, isReady, news, nth, podium, prizeLine, standings, startClock, tourLine } from "./tour.js";
+import { READY, isReady, news, nth, podium, prizeLine, standings, startClock, tourLine, until } from "./tour.js";
 import { connect } from "../net.js";
 import { load, save } from "../store.js";
 import * as sound from "../sound.js";
@@ -655,7 +655,7 @@ function dock() {
       : act2(a && !only(c) ? raiseWord() : g.toCall === 0 && g.phase === "bet" ? "Bet" : "Raise", a && !only(c) ? money(a.to) : null, a && !only(c), confirmRaise, "green", "raise", S.raise?.touched ? "Enter" : "R", "raise" + (S.raise?.fixed ? "." + a.to : "")));
 
   const T = g.tour;
-  if (T?.rebuy) return [head("Out of chips. Buy in again?", true, 7000), row(text(`${money(g.settings.stack)} new chips. ${T.left} players are still in.`)), wide(`Buy in for ${money(g.settings.stack)}`, () => send({ t: "rebuy", amount: g.settings.stack }), "solid", "rebuy")];
+  if (T?.rebuy) return [h("div", { key: "head", class: "head mine" }, h("strong", { class: "fit" }, "Out of chips. Buy in again?"), h("span", { class: "bank" }, h("b", null, until(g.deadline))), clock(g.deadline, 17000)), row(text(`${money(g.settings.stack)} new chips. The table waits for you.`)), wide(`Buy in for ${money(g.settings.stack)}`, () => send({ t: "rebuy", amount: g.settings.stack }), "solid", "rebuy")];
   if (done) {
     const beat = badBeat(g);
     if (beat && !done[0].side) { // everybody gets to say something about it
@@ -679,7 +679,7 @@ function dock() {
     if (g.canStart && host) return [head(T.over ? "Play another one?" : "Tournament"), row(text(T.over ? "Same chips for everybody." : `${n} players, ${money(rules().stack)} chips each.`, "ask"), change()), h("div", { key: "moves", class: "moves" }, btn(T.over ? "Play again" : "Start the tournament", deal, "big solid", { key: "deal", id: "do-deal", disabled: locked, "data-do": "deal." + g.hand }))];
     if (g.canStart) return [head(T.over ? "The tournament is over" : "Tournament"), row(text(`Waiting for ${nameOf(S.room.hostId)} to start ${T.over ? "another one" : "it"}`)), moves];
   }
-  if (T?.on && !inHand(p) && !T.in.includes(p.id)) { const o = T.out.find((x) => x.id === p.id); return [head(o ? `You are out, ${nth(o.place)} place` : "A tournament is on"), row(text(`${T.left} players are left. You can watch until the next one.`)), !o && T.open && p.sittingOut ? wide("Join now", () => send({ t: "sitout", on: false }), "solid", "back") : moves]; }
+  if (T?.on && !inHand(p) && !T.in.includes(p.id)) { const o = T.out.find((x) => x.id === p.id); return [head(o ? `You are out, ${nth(o.place)} place` : "A tournament is on"), row(text(`${T.left} players are left. ${o && !g.settings.rebuys ? "Buying in again is off in this tournament." : "You can watch until the next one."}`)), !o && T.open && p.sittingOut ? wide("Join now", () => send({ t: "sitout", on: false }), "solid", "back") : moves]; }
   if (g.canStart && host) {
     if (p.chips === 0 && g.canRebuy) amounts(...room4(p)); // settles how much the button offers
     const go = (cls) => btn("Deal the hand", deal, "big " + cls, { key: "deal", id: "do-deal", disabled: locked, "data-do": "deal." + g.hand });
@@ -757,7 +757,7 @@ function tourRows(open, r, row, step, val) {
     line("stack", "Starting chips", [500, 1000, 1500, 2000, 3000, 5000, 10000], money),
     line("levelTime", "Blinds go up every", [1, 2, 3, 5, 8, 10, 15], mins),
     line("late", "Joining late", [0, 1, 2, 3, 4], levels),
-    line("rebuys", "Buying in again", [0, 1, 2, 3], times, r.rebuys && !r.late ? "Only possible in the levels in which one can join late." : null),
+    line("rebuys", "Buying in again", [0, 1, 2, 3], times, r.rebuys ? "Each player, at any point before the last hand." : null),
     line("bounty", "For a knockout", [0, 25, 50, 100], kos),
     r.bounty === 100 ? null : line("paid", "Places that win", [1, 2, 3], places),
     h("p", { key: "prizes" }, prizeLine(r, Math.max(S.room.seats.length, 2)))];

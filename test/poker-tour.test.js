@@ -78,10 +78,18 @@ test("rebuys, late players, leaving and sitting out", () => {
     check(t, entries);
   }
 });
-test("buying in again is refused when it is not allowed, and stops with the last open level", () => {
+test("buying in again has only its own limit: joining late has nothing to do with it", () => {
+  for (const late of [0, 1]) for (const rebuys of [0, 1, 3]) {
+    const t = table(3, { rebuys, late, stack: 500, levelTime: 1 }), used = {}; let last = 0;
+    run(t, (t, now) => { if (t.phase === "pay") for (const p of t.players) if (!p.chips && t.tour?.in.includes(p.id)) {
+      const n = used[p.id] ?? 0, was = t.deadline, ok = rebuy(t, p.id, 0, now).ok; assert.equal(ok, n < rebuys, `${n} of ${rebuys} used`);
+      if (ok) { used[p.id] = n + 1; last = now; assert.equal(p.chips, 500); assert.ok(t.deadline <= was); }
+    } });
+    assert.equal(Object.values(used).every((n) => n <= rebuys), true); if (!rebuys) assert.equal(last, 0);
+  }
   const t = table(2, { rebuys: 1, late: 1 });
   let used = 0;
-  run(t, (t, now) => { for (const p of t.players) { const may = viewFor(t, p.id, now).tour.rebuy, ok = rebuy(t, p.id, 500, now).ok; assert.equal(ok, may); if (ok) { used++; assert.ok(now < 61_000); } } });
+  run(t, (t, now) => { for (const p of t.players) { const may = viewFor(t, p.id, now).tour.rebuy, ok = rebuy(t, p.id, 500, now).ok; assert.equal(ok, may); if (ok) used++; } });
   assert.ok(used <= 2);
   assert.equal(rebuy(t, "p0", 500, 1).ok, false);
 });

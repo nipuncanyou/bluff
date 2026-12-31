@@ -11,7 +11,7 @@ export const STEPS = Object.freeze([1, 2, 3, 4, 6, 10, 15, 20, 30, 40, 60, 100, 
 export const STACKS = Object.freeze([500, 1000, 1500, 2000, 3000, 5000, 10000]);
 export const LEVELS = Object.freeze([1, 2, 3, 5, 8, 10, 15]); // minutes
 export const REBUYS = Object.freeze([0, 1, 2, 3]); // for each player
-export const LATES = Object.freeze([0, 1, 2, 3, 4]); // levels in which one can still come in, and buy in again
+export const LATES = Object.freeze([0, 1, 2, 3, 4]); // levels in which somebody new can still come in
 export const BOUNTIES = Object.freeze([0, 25, 50, 100]); // percent of every entry that is on the player's head
 export const PAIDS = Object.freeze([1, 2, 3]); // places that win something
 export const ENTRY = 100; // points one entry adds to the prizes
@@ -26,7 +26,7 @@ export const TOUR_DEFAULTS = Object.freeze({ tour: false, stack: 1500, levelTime
 export const running = (t) => !!t.tour && !t.tour.over;
 export const levelAt = (t, now) => Math.min(STEPS.length - 1, Math.floor((now - t.tour.at) / (t.settings.levelTime * 60_000)));
 export function blindsAt(t, level) { const s = t.settings.smallBlind * STEPS[Math.min(level, STEPS.length - 1)]; return { smallBlind: s, bigBlind: s * 2 }; }
-/** Coming in, or in again, is possible for the first few levels. */
+/** Somebody new can come in for the first few levels. */
 export const stillOpen = (t, now) => running(t) && !t.tour.ending && levelAt(t, now) < t.settings.late;
 
 const setChips = (t, p, n) => { t.bank.out += p.chips; t.bank.in += n; p.chips = n; p.bought = n; };
@@ -37,7 +37,8 @@ export function startTour(t, now, list) {
   for (const p of t.players) { setChips(t, p, list.includes(p) ? t.settings.stack : 0); p.waits = false; p.timeouts = 0; }
 }
 export function enter(t, p) { t.tour.in.push(p.id); t.tour.entries[p.id] = (t.tour.entries[p.id] ?? 0) + 1; }
-export const mayRebuy = (t, p, now) => stillOpen(t, now) && !p.chips && t.tour.in.includes(p.id) && t.tour.entries[p.id] <= t.settings.rebuys;
+/** Buying in again has only its own setting: so many times each, at any point before the last hand. */
+export const mayRebuy = (t, p) => running(t) && !t.tour.ending && !p.left && !p.chips && t.tour.in.includes(p.id) && t.tour.entries[p.id] <= t.settings.rebuys;
 
 /** Somebody is out. `by` took their last chips, or nobody did: they left. */
 export function out(t, id, by = null, chips = 0) {
@@ -54,6 +55,8 @@ function headOf(t, id, by) {
   if (t.settings.bounty) t.tour.heads[by] = (t.tour.heads[by] ?? 0) + ENTRY * t.settings.bounty / 100;
 }
 export const rebought = (t, p) => { const b = t.tour.busts.find((x) => x.id === p.id); headOf(t, p.id, b?.by); t.tour.busts = t.tour.busts.filter((x) => x !== b); t.tour.entries[p.id]++; };
+/** Somebody who just lost everything still has to decide. */
+export const waiting = (t) => t.players.some((p) => mayRebuy(t, p));
 
 export function money(t) {
   const n = Object.values(t.tour.entries).reduce((a, b) => a + b, 0), heads = n * ENTRY * t.settings.bounty / 100, pool = n * ENTRY - heads, split = SPLIT[Math.min(t.settings.paid, Object.keys(t.tour.entries).length)];
@@ -92,6 +95,6 @@ export function tourView(t, me, now) {
     on: running(t), level: level + 1, blinds: blindsAt(t, level), next: level < STEPS.length - 1 ? blindsAt(t, level + 1) : null, nextAt: running(t) && level < STEPS.length - 1 ? T.at + (level + 1) * t.settings.levelTime * 60_000 : null,
     left: T ? T.in.length : 0, entries: sum?.entries ?? 0, points: sum?.all ?? 0, prizes: sum?.prizes ?? [], in: T ? [...T.in] : [],
     kos: { ...T?.kos }, out: (T?.out ?? []).map(({ id, by }, i, l) => ({ id, by, place: T.in.length + l.length - i })), over: T?.over ? T.over.map((x) => ({ ...x })) : null,
-    ending: running(t) && !!T.ending, open: !!T && stillOpen(t, now), rebuy: !!me && !!T && mayRebuy(t, me, now) && t.phase === "pay", scores: Object.fromEntries(Object.entries(t.scores ?? {}).map(([k, v]) => [k, { ...v }])),
+    ending: running(t) && !!T.ending, open: !!T && stillOpen(t, now), rebuy: !!me && !!T && mayRebuy(t, me) && t.phase === "pay", scores: Object.fromEntries(Object.entries(t.scores ?? {}).map(([k, v]) => [k, { ...v }])),
   };
 }
