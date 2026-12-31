@@ -88,7 +88,7 @@ export function watch(page) {
   }).observe(document.body, { childList: true, subtree: true, characterData: true })));
   const out = [];
   page.on("console", (m) => { if (["error", "warning"].includes(m.type())) out.push(m.text()); });
-  page.on("pageerror", (e) => out.push("pageerror " + e.message));
+  page.on("pageerror", (e) => out.push("pageerror " + e.message + " " + (e.stack ?? "").split("\n").slice(1, 5).map((x) => x.trim().replace(/http\S*?\/(?=\w+\.js)/, "")).join(" < ")));
   return out;
 }
 

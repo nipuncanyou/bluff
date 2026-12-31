@@ -1154,7 +1154,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
         pushPot(shares[k], from, seat, at + k * Math.min(TIMES.win.share, 400 / many), time() + (turnOf(i) + 1) * TIMES.win.pot - 100, lying, taken);
       });
     });
-    if (parts) for (const st of parts) if (!st.list.length) stacks.delete(st.key);
+    if (parts) for (const st of parts) if (st && !st.list.length) stacks.delete(st.key);
   }
   /** Run twice: every pot is parted, one heap for each board, the first board's on the left. Gives the heap for each row of the results. */
   function partPots(all, at) {
