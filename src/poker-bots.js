@@ -311,7 +311,7 @@ function beforeFlop(t, who, roll, k) {
 function afterFlop(t, view, who, roll, k) {
   const { me, can, price, pot, rivals } = t;
   const river = view.board.length === 5;
-  const wins = chance(me.cards, view.board, rivals.length, roll, t.game, { boards: view.boards > 1 ? [view.board, view.board2, view.board3].slice(0, view.boards) : null, open: rivals.map((p) => (p.cards ?? []).filter(Boolean)) });
+  const wins = chance(me.cards, view.board, rivals.length, roll, t.game, { boards: view.boards > 1 ? [view.board, view.board2, view.board3].slice(0, view.boards) : null, open: KINDS[t.game]?.up ? rivals.map((p) => (p.cards ?? []).filter(Boolean)) : rivals.map(() => []) /* only cards that lie face up for everybody */ });
   const good = wins ** (1 / rivals.length) + (roll() - 0.5) * 0.08; // as if against one player
   const luck = roll();
   const share = [0.35, 0.5, 0.66, 0.75, 1][Math.floor(roll() * 5)];

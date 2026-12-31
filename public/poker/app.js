@@ -173,8 +173,8 @@ function tune(k, v) {
   if (k === "maxBuy") s.minBuy = Math.min(s.minBuy, v);
   if (k === "minBuy") s.maxBuy = Math.max(s.maxBuy, v);
   if (k === "smallBlind") { s.bigBlind = v * 2; s.minBuy = Math.min(Math.max(s.minBuy, lo()), hi()); s.maxBuy = Math.min(Math.max(s.maxBuy, s.minBuy, v * 200), hi()); }
-  if (s.minBuy < lo()) return say(`The smallest buy-in has to be at least 10 big blinds, ${money(lo())}.`);
-  if (s.maxBuy > hi()) return say(`The biggest buy-in can be 1,000 big blinds at most, ${money(hi())}.`);
+  if (!s.tour && s.minBuy < lo()) return say(`The smallest buy-in has to be at least 10 big blinds, ${money(lo())}.`);
+  if (!s.tour && s.maxBuy > hi()) return say(`The biggest buy-in can be 1,000 big blinds at most, ${money(hi())}.`);
   const change = Object.fromEntries(Object.keys(s).filter((x) => x !== "bigBlind" && s[x] !== was[x]).map((x) => [x, s[x]]));
   if (!Object.keys(change).length || !send({ t: "settings", patch: change })) return;
   S.tune = { ...S.tune, ...change, bigBlind: s.smallBlind * 2 };
@@ -296,7 +296,8 @@ function noteChance() {
   if (!g || chance.hand !== g.hand) chance = { hand: g?.hand ?? 0, key: "", asked: "", list: new Map(), peak: new Map() };
   if (!g || g.phase === "pay" || g.phase === "wait") { chance.list = new Map(); chance.asked = ""; return; }
   const live = g.players.filter((p) => p.state === "in" || p.state === "allin");
-  if (g.boards > 2 || live.length < 2 || live.some((p) => !p.shown || !p.cards?.[0]) || !turned(live.flatMap((p) => p.cards))) return;
+  // Chances belong to an all in with every hand open, and to nothing else. Laid out pairs are not counted by them.
+  if (!live.some((p) => p.state === "allin") || KINDS[g.settings.game]?.set || g.boards > 2 || live.length < 2 || live.some((p) => !p.shown || !p.cards?.[0]) || !turned(live.flatMap((p) => p.cards))) return;
   const up = g.board.filter((c) => turned([c])).length, board = g.board.slice(0, up < 3 ? 0 : up);
   const up2 = g.board2?.filter((c) => turned([c])).length, board2 = g.board2 ? g.board2.slice(0, up2 < 3 ? 0 : up2) : null, key = [g.hand, ...live.map((p) => p.id + p.cards.join("")), ...board, "", ...board2 ?? []].join();
   if (key === chance.asked || g.boards > 1 && board.length !== board2.length) return;
@@ -452,7 +453,8 @@ function won4() {
 }
 /** Which boards somebody won, where two of three take it all. */
 function took(id, pot) {
-  const list = [...new Set(game().results.filter((r) => r.takes && r.pot === pot && r.winners[0]?.id === id).map((r) => r.run + 1))];
+  const list = [...new Set(game().results.filter((r) => r.takes && (r.pot === pot || r.pot === 0) && r.winners.length === 1 && r.winners[0].id === id).map((r) => r.run + 1))];
+  if (pot || list.length < 2) return "Won two of the three boards"; // the rows are those of the main pot
   return list.length > 2 ? "Won all three boards" : `Won boards ${list.join(" and ")}`;
 }
 /** "Flush beats pair of 9s": against you when you were still in, or else against the best other hand that was shown. */
@@ -534,6 +536,9 @@ function sitForm() {
 }
 
 /** Without "deals by itself", the host begins every hand. One tap, then it rests until the table answers. */
+/** Two quick taps buy in once. */
+let bought = 0;
+function buyIn() { if (Date.now() - bought < 1500) return; if (send({ t: "rebuy", amount: S.buy })) bought = Date.now(); }
 function deal() {
   const key = moment();
   if (!game().canStart || S.sent?.key === key || !send({ t: "start" })) return;
@@ -663,6 +668,7 @@ function dock() {
   const lay2 = laying();
   if (lay2) return layDock(lay2);
   if (g.phase === "set") { const wait = g.players.filter((x) => x.ready === false).map((x) => x.id); return [head(wait.length ? `Waiting for ${wait.length > 2 ? wait.length + " players" : people(wait)}` : "Showing hands"), row(text(p.order ? "Your cards are laid out." : "Two cards go to each board.")), moves]; }
+  if (T && g.phase === "wait" && !T.on && p.sittingOut) return [head("You are sitting out"), row(text("Come back to play the next tournament.")), wide("I am back", () => send({ t: "sitout", on: false }), "solid", "back")];
   if (T && g.phase === "wait" && !T.on) {
     const n = S.room.seats.length;
     if (g.canStart && host) return [head(T.over ? "Play another one?" : "Tournament"), row(text(T.over ? "Same chips for everybody." : `${n} players, ${money(rules().stack)} chips each.`, "ask"), change()), h("div", { key: "moves", class: "moves" }, btn(T.over ? "Play again" : "Start the tournament", deal, "big solid", { key: "deal", id: "do-deal", disabled: locked, "data-do": "deal." + g.hand }))];
@@ -672,15 +678,15 @@ function dock() {
   if (g.canStart && host) {
     if (p.chips === 0 && g.canRebuy) amounts(...room4(p)); // settles how much the button offers
     const go = (cls) => btn("Deal the hand", deal, "big " + cls, { key: "deal", id: "do-deal", disabled: locked, "data-do": "deal." + g.hand });
-    const more = p.chips === 0 && g.canRebuy ? btn(`Buy in for ${money(S.buy)}`, () => send({ t: "rebuy", amount: S.buy }), "big line", { key: "rebuy", "data-do": "rebuy." + g.hand })
+    const more = p.chips === 0 && g.canRebuy ? btn(`Buy in for ${money(S.buy)}`, buyIn, "big line", { key: "rebuy", "data-do": "rebuy." + g.hand })
       : p.chips && p.sittingOut ? btn("I am back", () => send({ t: "sitout", on: false }), "big line", { key: "back", "data-do": "back." + g.hand }) : null;
     const n = g.players.filter((x) => x.chips > 0 && !x.sittingOut).length;
     return [head(p.chips === 0 ? "You are out of chips" : p.sittingOut ? "You are sitting out" : "Ready to deal"), row(text(`${n} players are ready.`, "ask"), change()), h("div", { key: "moves", class: "moves" }, go("solid"), more)];
   }
-  if (p.chips === 0 && !inHand(p)) {
+  if (p.chips === 0 && !inHand(p) && !(T && !T.on)) {
     if (!g.canRebuy) return [head("You are out of chips"), row(text(rules().rebuy ? "You can buy in again when this hand is over." : "This table does not sell more chips. You can watch.")), moves];
     const list = amounts(...room4(p));
-    return [head("You are out of chips"), row(list.length > 1 ? picks(list, S.buy, (v) => { S.buy = v; render(); }, money, "Chips to buy") : null), wide(`Buy in for ${money(S.buy)}`, () => send({ t: "rebuy", amount: S.buy }), "solid", "rebuy")];
+    return [head("You are out of chips"), row(list.length > 1 ? picks(list, S.buy, (v) => { S.buy = v; render(); }, money, "Chips to buy") : null), wide(`Buy in for ${money(S.buy)}`, buyIn, "solid", "rebuy")];
   }
   if (p.sittingOut) return [head("You are sitting out"), row(text(T?.on ? "The tournament goes on: your blinds are paid and your hands are folded." : "Your seat and your chips are safe.")), wide("I am back", () => send({ t: "sitout", on: false }), "solid", "back")];
   if (g.phase === "wait") {
@@ -727,7 +733,7 @@ function menu() {
       btn("What beats what", () => open("ranks"), "line"),
       btn(S.checks?.ok && S.checks.checked ? `Shuffle check: hand ${S.checks.hand} passed` : "Check the shuffle", () => open("fair"), "line"),
       p && g.canRebuy && p.chips > 0 && room4(p) ? btn("Add chips", () => open("chips"), "line") : null,
-      p && p.chips > 0 ? p.sittingOut ? btn("I am back", () => { send({ t: "sitout", on: false }); shut(); }, "line") : p.state === "in" ? sure("out", "Sit out", () => { send({ t: "sitout", on: true }); shut(); }, "line", "Fold and sit out?") : btn("Sit out", () => { send({ t: "sitout", on: true }); shut(); }, "line") : null,
+      p && (p.chips > 0 || g.tour && p.sittingOut) ? p.sittingOut ? btn("I am back", () => { send({ t: "sitout", on: false }); shut(); }, "line") : p.state === "in" ? sure("out", "Sit out", () => { send({ t: "sitout", on: true }); shut(); }, "line", "Fold and sit out?") : btn("Sit out", () => { send({ t: "sitout", on: true }); shut(); }, "line") : null,
       p ? btn(s?.photo ? "Change your photo" : "Add your photo", pickPhoto, "line") : null,
       s?.photo ? btn("Take your photo off", () => { S.photo = ""; save("photo", ""); send({ t: "photo", data: null }); }, "line") : null,
       p ? sure("stand", "Leave seat", () => { send({ t: "stand" }); shut(); }, "line", p.state === "in" ? "Fold and leave?" : "Sure?") : null),
@@ -768,7 +774,7 @@ function setup() {
     h("h3", { key: "gameh" }, "Game"),
     host ? gamePicker({ tab: S.tab ?? groupOf(r.game), onTab: (i) => { S.tab = i; render(); }, current: r.game, players: 0, onPick: (k) => tune("game", k), modes: true }) : row("Game", val(gameName(r.game)), (KINDS[r.game] ?? MODES[r.game]).line),
     host && inPlay() ? h("p", { key: "when", class: "when" }, "Changes start with the next hand.") : null,
-    row(r.tour ? "First blinds" : "Blinds", host && !on ? step("smallBlind", "Blinds", BLINDS, (v) => `${money(v)} and ${money(v * 2)}`) : val(`${money(r.smallBlind)} and ${money(r.bigBlind)}`)),
+    row(r.tour && !on ? "First blinds" : r.tour ? "Blinds now" : "Blinds", host && !on ? step("smallBlind", "Blinds", BLINDS, (v) => `${money(v)} and ${money(v * 2)}`) : val(`${money(r.smallBlind)} and ${money(r.bigBlind)}`)),
     r.tour ? null : host ? row("Buy-in from", step("minBuy", "Buy-in from", buys)) : row("Buy-in", val(r.minBuy === r.maxBuy ? money(r.minBuy) : `${money(r.minBuy)} to ${money(r.maxBuy)}`)),
     r.tour ? null : host ? row("Buy-in to", step("maxBuy", "Buy-in to", buys)) : null,
     r.tour ? null : row("Buying in again", host ? picks([true, false], r.rebuy, (v) => tune("rebuy", v), yes, "Buying in again") : val(yes(r.rebuy))),
