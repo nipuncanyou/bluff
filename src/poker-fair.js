@@ -15,6 +15,7 @@
 //
 // proof.salts is a secret. It must never be put in a view: use openCard, one place at a time.
 import { createHash, randomBytes, randomInt } from "node:crypto";
+import { KINDS } from "../public/poker/games.js";
 
 export const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
 export const SUITS = ["S", "H", "D", "C"];
@@ -41,12 +42,12 @@ export function shuffled(pick = randomInt) {
   return cards;
 }
 
-/** A new deck in dealing order with every place sealed. For short deck the 2s to 5s are shuffled like the rest and
+/** A new deck in dealing order with every place sealed. Cards a game does not use (the 2s to 5s in short deck) are shuffled like the rest and
  *  then laid under the others, in the order they came: they are sealed too, and never dealt. */
 export function newDeck(pick = randomInt, game = "holdem") {
   if (typeof pick === "string") { game = pick; pick = randomInt; }
-  const all = shuffled(pick), low = (c) => /^[2-5][SHDC]$/.test(c);
-  const cards = game === "short" ? [...all.filter((c) => !low(c)), ...all.filter(low)] : all;
+  const all = shuffled(pick), from = KINDS[game]?.from ?? 2, low = (c) => Number(c.slice(0, -1)) < from; // letters are never lower
+  const cards = from > 2 ? [...all.filter((c) => !low(c)), ...all.filter(low)] : all;
   const salts = cards.map(() => randomBytes(16).toString("hex"));
   const seals = cards.map((card, i) => sha(`${i}|${card}|${salts[i]}`));
   return { cards, proof: { salts, seals, root: sha(seals.join("")) } };

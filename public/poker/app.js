@@ -1,5 +1,5 @@
 import { h, patch } from "../vdom.js";
-import { KINDS, MODES, cardsIn, gameName, gamesOf, kindsOf } from "./games.js";
+import { KINDS, MODES, cardsIn, fits as deckFits, gameName, gamesOf, mainOf, moreOf } from "./games.js";
 import { connect } from "../net.js";
 import { load, save } from "../store.js";
 import * as sound from "../sound.js";
@@ -281,7 +281,7 @@ function count(job) {
     counter ??= new Worker("/poker/odds-worker.js", { type: "module" });
     counter.onmessage = ({ data }) => got(data);
     counter.onerror = () => { counter = { postMessage: here }; here(); }; // an old browser counts on the page
-    counter.postMessage({ key: job.key, hands: job.hands, board: job.board, short: job.short, board2: job.board2 });
+    counter.postMessage({ key: job.key, hands: job.hands, board: job.board, game: job.game, board2: job.board2 });
   } catch { counter = { postMessage: here }; here(); }
 }
 /** Asked for again whenever another card lies open. Until the answer is there, the last one stands. */
@@ -295,7 +295,7 @@ function noteChance() {
   const up2 = g.board2?.filter((c) => turned([c])).length, board2 = g.board2 ? g.board2.slice(0, up2 < 3 ? 0 : up2) : null, key = [g.hand, ...live.map((p) => p.id + p.cards.join("")), ...board, "", ...board2 ?? []].join();
   if (key === chance.asked) return;
   chance.asked = key;
-  count({ key, ids: live.map((p) => p.id), hands: live.map((p) => p.cards), board, short: g.settings.game === "short", board2 });
+  count({ key, ids: live.map((p) => p.id), hands: live.map((p) => p.cards), board, game: g.settings.game, board2 });
 }
 /** "68%", or "Split 96%" when sharing the pot is the likely end. */
 function chanceOf(id) {
@@ -407,7 +407,7 @@ function labels() {
   if (before) list.push(before);
   if (g.bomb && !g.board.length && g.phase !== "pay") list.push(h("p", { key: "bomb", class: "lasthand bomb", "data-kind": "last" }, h("strong", null, "Bomb pot"), h("small", null, `Everybody puts in ${money(big() * 2)}`)));
   // An empty chair asks for somebody to sit in it. One is enough.
-  if (me() && !g.board2 && g.players.length < 5 && S.room.seats.length < 8 && !(table?.flat && low())) list.push(btn(S.copied ? "Link copied" : "Invite", invite, "empty", { key: "empty", "data-kind": "empty", "aria-label": "Empty seat. Invite a friend" }));
+  if (me() && !g.board2 && !(inPlay() && cardsIn(g.settings.game) > 4) && g.players.length < 5 && S.room.seats.length < 8 && !(table?.flat && low())) list.push(btn(S.copied ? "Link copied" : "Invite", invite, "empty", { key: "empty", "data-kind": "empty", "aria-label": "Empty seat. Invite a friend" }));
   return list;
 }
 
@@ -422,7 +422,7 @@ function won4() {
   const side = sideAt(g);
   if (side >= 0) return [sideRow(g.bonus[side])];
   const by = g.results.map((r) => ({ ...r, who: r.winners.map((w) => w.id).join() })), same = by.every((r) => r.who === by[0].who);
-  if (!same && by.some((r) => r.run != null) && by.length > 2) { // two boards and side pots: what each player gets is all that matters
+  if (!same && by.some((r) => r.run != null || r.half) && by.length > 2) { // two boards and side pots: what each player gets is all that matters
     const sums = new Map();
     for (const r of by) for (const w of r.winners) sums.set(w.id, (sums.get(w.id) ?? 0) + w.amount);
     return [...sums].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, n]) => ({ mine: id === S.you, who: id === S.you ? "You win" : `${nameOf(id)} wins`, few: null, sum: money(n), with: "", pot: null }));
@@ -431,8 +431,8 @@ function won4() {
   return list.slice(0, 3).map((r, i) => {
     const mine = r.winners.some((w) => w.id === S.you), many = r.winners.length > 1, share = (same ? by : [r]).reduce((n, x) => n + (x.winners.find((w) => w.id === S.you)?.amount ?? 0), 0);
     const who = many ? (mine ? "You split it" : `${people(r.winners.map((w) => w.id))} split`) : mine ? "You win" : `${nameOf(r.winners[0].id)} wins`;
-    const pot = list.length < 2 ? null : r.run != null ? (r.run ? "Second board" : "First board") : r.pot === 0 || i === 0 && r.pot == null ? "Main pot" : list.length > 2 ? `Side pot ${r.pot ?? i}` : "Side pot";
-    return { mine, who, few: many && !mine ? `${r.winners.length} players split` : null, sum: money(many && mine ? share : r.amount), with: same && by.length > 1 && by[0].run != null ? "Both boards" : (list.length < 2 && !many && r.run == null && beaten(r.winners[0])) || (r.winners[0].name ?? (g.players.filter(inHand).length < 2 ? "All others folded" : "")), pot };
+    const pot = list.length < 2 ? null : r.half ? (r.half === "low" ? "Low half" : "High half") : r.run != null ? (r.run ? "Second board" : "First board") : r.pot === 0 || i === 0 && r.pot == null ? "Main pot" : list.length > 2 ? `Side pot ${r.pot ?? i}` : "Side pot";
+    return { mine, who, few: many && !mine ? `${r.winners.length} players split` : null, sum: money(many && mine ? share : r.amount), with: same && by.length > 1 && by[0].run != null ? "Both boards" : same && by.length > 1 && by[0].half ? "Both halves" : (list.length < 2 && !many && r.run == null && beaten(r.winners[0])) || (r.winners[0].name ?? (g.players.filter(inHand).length < 2 ? "All others folded" : "")), pot };
   });
 }
 /** "Flush beats pair of 9s": against you when you were still in, or else against the best other hand that was shown. */
@@ -440,7 +440,7 @@ function beaten(w) {
   const g = game(), lost = g.players.filter((p) => p.id !== w.id && inHand(p) && p.handName && p.cards?.[0]);
   if (!w.name || !lost.length || g.board.length < 5) return "";
   let p = lost.find((x) => x.id === S.you) ?? lost[0];
-  if (p.id !== S.you && lost.length > 1) try { const o = odds(lost.map((x) => x.cards), g.board, { short: g.settings.game === "short" }); p = lost[o.findIndex((x) => x.win || x.tie)] ?? p; } catch { /* the first one will do */ }
+  if (p.id !== S.you && lost.length > 1) try { const o = odds(lost.map((x) => x.cards), g.board, { game: g.settings.game }); p = lost[o.findIndex((x) => x.win || x.tie)] ?? p; } catch { /* the first one will do */ }
   return why(w.name, p.handName);
 }
 /** Said once, in the middle of the table; the next hand never waits for it. */
@@ -612,7 +612,7 @@ function dock() {
     return [head("Hand over"), row(g.canShow ? btn("Show my cards", () => send({ t: "show" }), "line show", { key: "show", "data-do": `${g.hand}.show` }) : wentBack(g) ? text(wentBack(g) + ".") : null), moves];
   }
   const host = S.room.hostId === S.you, pick = g.choosing;
-  if (pick && !pick.game && pick.id === S.you) return [h("div", { key: "head", class: "head mine" }, h("strong", { class: "fit" }, "You deal. Pick the game"), clock(pick.deadline, 12000)), h("div", { key: "games", class: "gamepick", role: "group", "aria-label": "Pick the game" }, kindsOf.map((k) => btn([h("b", null, KINDS[k].name), h("small", null, KINDS[k].line)], () => send({ t: "choose", game: k }), "size", { key: k, "data-do": `choose.${k}.${g.hand}` })))];
+  if (pick && !pick.game && pick.id === S.you) return [h("div", { key: "head", class: "head mine" }, h("strong", { class: "fit" }, "You deal. Pick the game"), clock(pick.deadline, 20000)), h("div", { key: "games", class: "gamepick" + (S.more ? " many" : ""), role: "group", "aria-label": "Pick the game" }, (S.more ? moreOf : mainOf).map((k) => { const ok = deckFits(k, pick.players ?? 2); return btn([h("b", null, KINDS[k].name), h("small", null, ok ? KINDS[k].line : `Up to ${KINDS[k].most} players.`)], () => { S.more = false; send({ t: "choose", game: k }); }, "size", { key: k, disabled: !ok, "data-do": `choose.${k}.${g.hand}` }); }).concat(btn(S.more ? "Back" : "Ten more games", () => { S.more = !S.more; render(); }, "size all", { key: "more" })))];
   if (pick) return [head(pick.game ? `${pick.id === S.you ? "You picked" : `${nameOf(pick.id)} picks`} ${gameName(pick.game)}` : `${nameOf(pick.id)} is picking the game`), row(text(pick.game ? KINDS[pick.game].line : "Dealer's choice: a new game every hand.")), moves];
   if (g.canStart && host) {
     if (p.chips === 0 && g.canRebuy) amounts(...room4(p)); // settles how much the button offers
@@ -691,7 +691,7 @@ function setup() {
   };
   const buys = BUYS.filter((v) => v >= r.smallBlind * 20 && v <= r.smallBlind * 2000);
   return aside("setup", host ? "Table settings" : "Table rules", true,
-    host ? h("div", { key: "games", class: "gamelist", role: "group", "aria-label": "Game" }, gamesOf.map((k) => h("button", { key: k, type: "button", class: "gamerow" + (r.game === k ? " on" : ""), "aria-pressed": String(r.game === k), onclick: () => tune("game", k) }, h("b", null, gameName(k)), h("small", null, (KINDS[k] ?? MODES[k]).line)))) : row("Game", val(gameName(r.game)), (KINDS[r.game] ?? MODES[r.game]).line),
+    host ? h("div", { key: "games", class: "gamelist", role: "group", "aria-label": "Game" }, (S.more || KINDS[r.game]?.more ? gamesOf : gamesOf.filter((k) => !KINDS[k]?.more)).map((k) => h("button", { key: k, type: "button", class: "gamerow" + (r.game === k ? " on" : ""), "aria-pressed": String(r.game === k), onclick: () => tune("game", k) }, h("b", null, gameName(k)), h("small", null, (KINDS[k] ?? MODES[k]).line + (KINDS[k]?.most ? ` Up to ${KINDS[k].most} players.` : "")))).concat(KINDS[r.game]?.more ? [] : h("button", { key: "more", type: "button", class: "gamerow more", "aria-expanded": String(!!S.more), onclick: () => { S.more = !S.more; render(); } }, h("b", null, S.more ? "Show fewer games" : "Ten more games")))) : row("Game", val(gameName(r.game)), (KINDS[r.game] ?? MODES[r.game]).line),
     host && inPlay() ? h("p", { key: "when", class: "when" }, "Changes start with the next hand.") : null,
     row("Blinds", host ? step("smallBlind", "Blinds", BLINDS, (v) => `${money(v)} and ${money(v * 2)}`) : val(`${money(r.smallBlind)} and ${money(r.bigBlind)}`)),
     host ? row("Buy-in from", step("minBuy", "Buy-in from", buys)) : row("Buy-in", val(r.minBuy === r.maxBuy ? money(r.minBuy) : `${money(r.minBuy)} to ${money(r.maxBuy)}`)),
@@ -702,7 +702,7 @@ function setup() {
     h("h3", null, "Extras"),
     row("Run it twice", host ? picks([true, false], r.twice, (v) => tune("twice", v), yes, "Run it twice") : val(yes(r.twice)), "All in: two boards, half the pot on each."),
     row("Bomb pot", host ? step("bomb", "Bomb pot", [0, 3, 5, 10], (v) => (v ? `Every ${v}` : "Off")) : val(r.bomb ? `Every ${r.bomb} hands` : "Off"), `Everybody puts in ${bb(2)} and the flop comes at once.`),
-    row("7-2 game", host ? step("seven", "7-2 game", [0, 1, 2, 5, 10], bb) : val(bb(r.seven)), !["holdem", "mix", "choice"].includes(r.game) ? "Only in Hold'em." : "Win with a 7 and a 2, and everybody pays you this."),
+    row("7-2 game", host ? step("seven", "7-2 game", [0, 1, 2, 5, 10], bb) : val(bb(r.seven)), KINDS[r.game] && (KINDS[r.game].cards > 2 || KINDS[r.game].low || KINDS[r.game].wild || KINDS[r.game].from) ? "Not in this game." : "Win with a 7 and a 2, and everybody pays you this."),
     row("Nit game", host ? step("nit", "Nit game", [0, 1, 2, 3], (v) => (v ? `${v} win${v > 1 ? "s" : ""}` : "Off")) : val(r.nit ? `${r.nit} win${r.nit > 1 ? "s" : ""}` : "Off"), `The last one without enough wins pays everybody ${bb(5)}.`),
     h("p", null, `${host ? "Changes start with the next hand." : "Only the host can change these."} When the time runs out, you check if it is free and fold if it is not.`));
 }
@@ -714,12 +714,13 @@ const ALL_HANDS = [
 ];
 // Without 2s to 5s: a flush is above a full house, and the examples use cards that are in the deck.
 const SHORT = [0, 1, 2, 4, 3, 5, 6, 7, 8, 9].map((i) => ({ 1: ["Straight flush", "Five in a row, one suit", "6H 7H 8H 9H 10H", 5], 3: ["Full house", "Three of one, two of another", "QS QH QD 7S 7C", 5], 4: ["Flush", "Any five of one suit", "6D 8D 9D JD KD", 5], 5: ["Straight", "Five in a row, any suits", "6C 7D 8S 9H 10C", 5], 6: ["Three of a kind", "Three of one card", "7S 7H 7D 9C KS", 3], 7: ["Two pair", "Two different pairs", "JS JD 8H 8C AS", 4], 8: ["Pair", "Two of one card", "AH AC 7D 9S QD", 2], 9: ["High card", "None of these", "AD QC 9H 8S 6C", 1] })[i] ?? ALL_HANDS[i]);
+const WILD = [["Five of a kind", "Four of one card and a 2, or more 2s", "KS KH KD KC 2S", 5], ...ALL_HANDS];
 function ranks() {
-  const HANDS = game()?.settings.game === "short" ? SHORT : ALL_HANDS;
+  const kind = KINDS[game()?.settings.game] ?? KINDS.holdem, HANDS = kind.flush ? SHORT : kind.wild ? WILD : ALL_HANDS;
   const mine = me()?.handName?.toLowerCase() ?? "", at = mine ? HANDS.findIndex(([n]) => mine.startsWith(n.toLowerCase()) || (n === "Pair" && /^(one )?pair/.test(mine)) || (n === "High card" && /^(\w+ high$|high card)/.test(mine))) : -1;
   return aside("ranks", "What beats what", true,
-    h("p", null, (KINDS[game()?.settings.game] ?? KINDS.holdem).how),
-    h("p", null, "Best at the top."),
+    h("p", null, kind.how),
+    h("p", null, kind.low === "only" ? "This is the usual order. In Lowball the lowest hand wins, so you want to be at the bottom." : kind.low ? "This is the order for the best hand. For the low half, a hand like Ace, 2, 3, 4, 5 is the best there is." : "Best at the top."),
     h("ol", { class: "ranks" }, HANDS.map(([n, d, cards, k], i) => h("li", { key: n, class: i === at ? "you" : null }, h("span", { class: "mini", "aria-hidden": "true" }, cards.split(" ").map((c, j) => cardFace(c, 34, j < k ? "" : "rest", { key: c }))), h("span", { class: "txt" }, h("b", null, n, null), h("small", null, i === at ? h("em", null, "You have this now") : d))))));
 }
 

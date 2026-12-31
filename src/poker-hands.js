@@ -101,6 +101,81 @@ export function rank(ids, short = false) {
   return done(HIGH_CARD, five, five.map((c) => c.value), `${one(five[0].value)} high`);
 }
 
+/** The same with every 2 standing for any card, also for one that is there already. Five of a kind beats everything (9). */
+export function rankWild(ids) {
+  const wild = ids.filter((c) => c.startsWith("2")), k = wild.length;
+  if (!k) return rank(ids);
+  if (ids.length < 5 || ids.length > 7 || new Set(ids).size !== ids.length || ids.some((c) => !CARDS.has(c))) throw new RangeError("rank needs five to seven different cards");
+  const cards = ids.filter((c) => !c.startsWith("2")).map((c) => CARDS.get(c)).sort((a, b) => b.key - a.key), values = [...new Set(cards.map((c) => c.value))];
+  const jokers = (n) => wild.slice(0, n).map((id) => CARDS.get(id)), many2 = (v) => cards.filter((c) => c.value === v);
+  /** The highest rank that comes to n of a kind, with that many of its own cards. */
+  const kind = (n) => { const v = values.find((x) => many2(x).length + k >= n); if (!v) return null; const own = many2(v).slice(0, n); return { v, five: [...own, ...jokers(n - own.length)] }; };
+  const others = (n, ...not) => cards.filter((c) => !not.includes(c.value)).slice(0, n);
+  /** The highest five in a row out of these, the gaps filled with 2s. */
+  const inRow = (list) => { for (let t = 14; t >= 5; t--) {
+    const five = Array.from({ length: 5 }, (_, i) => list.find((c) => c.value === (t - i === 1 ? 14 : t - i))), gaps = five.filter((c) => !c).length;
+    if (gaps <= k) { const fill = jokers(gaps); return { t, five: five.map((c) => c ?? fill.shift()) }; }
+  } return null; };
+  const suited = [0, 1, 2, 3].map((s) => cards.filter((c) => c.suit === s)).filter((l) => l.length + k >= 5);
+  const five = kind(5);
+  if (five) return done(9, five.five, [five.v], `Five of a kind, ${many(five.v)}`);
+  const runs = suited.map(inRow).filter(Boolean).sort((a, b) => b.t - a.t)[0];
+  if (runs) return done(STRAIGHT_FLUSH, runs.five, [runs.t], runs.t === 14 ? "Royal flush" : `Straight flush, ${one(runs.t)} high`);
+  const four = kind(4);
+  if (four) { const side = others(1, four.v); return done(QUADS, [...four.five, ...side], [four.v, side[0].value], `Four of a kind, ${many(four.v)}`); }
+  const pairs = values.filter((v) => many2(v).length === 2);
+  if (pairs.length > 1) return done(FULL, [...many2(pairs[0]), ...jokers(1), ...many2(pairs[1])], pairs.slice(0, 2), `Full house, ${many(pairs[0])} full of ${many(pairs[1])}`);
+  const flushes = suited.map((l) => {
+    const own = l.slice(0, 5 - Math.min(k, 5)), take = own.map((c) => c.value);
+    for (let v = 14; take.length < 5; v--) if (!take.includes(v)) take.push(v);
+    return { own, take: take.sort((a, b) => b - a) };
+  }).sort((a, b) => { const i = a.take.findIndex((v, j) => v !== b.take[j]); return i < 0 ? 0 : b.take[i] - a.take[i]; });
+  if (flushes.length) return done(FLUSH, [...flushes[0].own, ...jokers(5 - flushes[0].own.length)], flushes[0].take, `Flush, ${one(flushes[0].take[0])} high`);
+  const row = inRow(cards);
+  if (row) return done(STRAIGHT, row.five, [row.t], `Straight, ${one(row.t)} high`);
+  const n = kind(3) ? 3 : 2, group = kind(n), side = others(5 - n, group.v);
+  return done(n === 3 ? TRIPS : PAIR, [...group.five, ...side], [group.v, ...side.map((c) => c.value)], n === 3 ? `Three of a kind, ${many(group.v)}` : `Pair of ${many(group.v)}`);
+}
+
+/** Every way to take n of a list. */
+function* take(list, n, from = 0) {
+  if (!n) { yield []; return; }
+  for (let i = from; i <= list.length - n; i++) for (const rest of take(list, n - 1, i + 1)) yield [list[i], ...rest];
+}
+/** Lowball: an ace is always high, so Ace to 5 is no straight. The lower the score, the better the hand. */
+function rankLow(five) {
+  const r = rank(five);
+  if (r.score !== done(STRAIGHT, [], [5]).score && r.score !== done(STRAIGHT_FLUSH, [], [5]).score) return r;
+  const ties = [14, 5, 4, 3, 2], best = [r.best[4], ...r.best.slice(0, 4)];
+  return { ...done(r.score === done(STRAIGHT, [], [5]).score ? HIGH_CARD : FLUSH, [], ties), best, name: r.score === done(STRAIGHT, [], [5]).score ? "Ace high" : "Flush, Ace high" };
+}
+
+/** The best hand by the rules of a game (see public/poker/games.js), from these own cards and three to five shared ones. */
+export function bestHand(kind, own, board) {
+  if (kind.wild) return rankWild([...own, ...board]);
+  const [least, most] = kind.use;
+  if (kind.low !== "only" && least === 0 && most === own.length && own.length + board.length <= 7) return rank([...own, ...board], !!kind.flush);
+  let top = null;
+  for (let n = Math.max(least, 5 - board.length); n <= most; n++) for (const mine of take(own, n)) for (const shared of take(board, 5 - n)) {
+    const five = [...mine, ...shared], h = kind.low === "only" ? rankLow(five) : rank(five, !!kind.flush);
+    if (!top || (kind.low === "only" ? h.score < top.score : h.score > top.score)) top = h;
+  }
+  return kind.low === "only" ? { ...top, score: 2 ** 24 - top.score } : top; // higher is always better outside
+}
+
+/** Hi-Lo: the best low hand of exactly two own cards and three shared ones, or null. Five different ranks from Ace (1) to 8. */
+export function lowHand(own, board) {
+  let top = null;
+  const low = (c) => { const v = CARDS.get(c).value; return v === 14 ? 1 : v; };
+  for (const mine of take(own, 2)) for (const shared of take(board, 3)) {
+    const five = [...mine, ...shared].sort((a, b) => low(b) - low(a)), v = five.map(low);
+    if (v[0] > 8 || new Set(v).size < 5) continue;
+    const score = 2 ** 24 - v.reduce((n, x) => n * 16 + x, 0);
+    if (!top || score > top.score) top = { score, name: `${v.map((x) => (x === 1 ? "A" : x)).join("-")} low`, best: five };
+  }
+  return top;
+}
+
 function done(kind, five, ties, name) {
   let score = kind;
   for (let i = 0; i < 5; i++) score = score * 16 + (ties[i] ?? 0);

@@ -5,8 +5,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as poker from "../src/poker.js";
-import { rank } from "../src/poker-hands.js";
-import { cardsIn } from "../public/poker/games.js";
+import { bestHand, lowHand, rank } from "../src/poker-hands.js";
+import { KINDS, cardsIn, moreOf } from "../public/poker/games.js";
 import { newDeck, openCard } from "../src/poker-fair.js";
 
 const { DEFAULTS, SPOTS, TIME, UNIT, act, addPlayer, choices, cleanSettings, createTable, nextDeadline, payTime, rebuy, removePlayer, setSettings, show, sitOut, start, tick, viewFor } = poker;
@@ -606,7 +606,7 @@ test("showdown: order, mucking, and choosing to show", () => {
   assert.deepEqual([see(g, "p2").canShow, see(g, "p0").canShow, see(g).canShow], [true, false, false]);
   assert.ok(show(g.t, "p2").ok);
   assert.deepEqual(seeP(g, "p2", "p0").cards, ["QS", "QH"]);
-  assert.deepEqual(see(g).results, [{ pot: 0, run: null, amount: 30, winners: [{ id: "p0", amount: 30, name: "Pair of Aces", best: rank(["AS", "AH", "2D", "7D", "9C", "10C", "3H"]).best }] }]);
+  assert.deepEqual(see(g).results, [{ pot: 0, run: null, half: null, amount: 30, winners: [{ id: "p0", amount: 30, name: "Pair of Aces", best: rank(["AS", "AH", "2D", "7D", "9C", "10C", "3H"]).best }] }]);
   step(g);
   assert.ok(see(g).players.every((p) => !p.shown));
   // p2 bets the river and is called by p0: p2 shows first, and p0 next.
@@ -956,6 +956,11 @@ function fairShares(t) {
 const pickN = (list, n) => (n ? list.flatMap((x, i) => pickN(list.slice(i + 1), n - 1).map((rest) => [x, ...rest])) : [[]]);
 const topScore = (own, board, short) => (own.length === 2 ? rank([...own, ...board], short).score : own.length === 3 ? Math.max(...pickN([...own, ...board], 5).filter((five) => own.filter((c) => five.includes(c)).length < 3).map((five) => rank(five).score)) : Math.max(...pickN(own, 2).flatMap((a) => pickN(board, 3).map((b) => rank([...a, ...b]).score))));
 function fairOn(t, second) {
+  if (KINDS[t.live?.game]?.low !== "half") return fairFor(t, second, null);
+  const board = [1, 2, 3, 5, 7].slice(0, t.board).map((i) => t.deck[t.dealt * cardsIn(t.live.game) + i]), low = new Map(t.players.filter((p) => p.state === "in" || p.state === "allin").map((p) => [p.id, board.length < 5 ? 0 : lowHand(p.places.map((i) => t.deck[i]), board)?.score ?? 0]));
+  return fairFor(t, second, low);
+}
+function fairFor(t, second, low) {
   const share = new Map(t.players.map((p) => [p.id, 0]));
   const live = t.players.filter((p) => p.state === "in" || p.state === "allin");
   // With everybody all-in, what a player who gave up had bet beyond them goes back and is in no pot.
@@ -963,15 +968,16 @@ function fairOn(t, second) {
   const put = [...t.players.map((p) => p.total), ...t.dead.map((d) => d.total)].map((n) => Math.min(n, top));
   const holes = cardsIn(t.live?.game);
   const board = t.deck ? [1, 2, 3, 5, 7].map((i, k) => (second && k >= t.twice ? i + 8 : i)).slice(0, t.board).map((i) => t.deck[t.dealt * holes + i]) : [];
-  const score = new Map(live.length > 1 ? live.map((p) => [p.id, topScore(p.places.map((i) => t.deck[i]), board, t.live.game === "short")]) : live.map((p) => [p.id, 1]));
-  let last = null;
+  const score = new Map(live.length > 1 ? live.map((p) => [p.id, KINDS[t.live.game].more ? (board.length < 5 ? 1 : bestHand(KINDS[t.live.game], p.places.map((i) => t.deck[i]), board).score) : topScore(p.places.map((i) => t.deck[i]), board, t.live.game === "short")]) : live.map((p) => [p.id, 1]));
+  let last = null, lows = [];
   let from = 0;
   for (const layer of [...new Set(put)].filter((n) => n > 0).sort((a, b) => a - b)) {
     const inIt = live.filter((p) => p.total >= layer);
-    if (inIt.length) { const best = Math.max(...inIt.map((p) => score.get(p.id))); last = inIt.filter((p) => score.get(p.id) === best); }
+    if (inIt.length) { const best = Math.max(...inIt.map((p) => score.get(p.id))); last = inIt.filter((p) => score.get(p.id) === best); lows = []; const least = low ? Math.max(...inIt.map((p) => low.get(p.id))) : 0; if (least && inIt.length > 1) lows = inIt.filter((p) => low.get(p.id) === least); }
     const paid = put.filter((n) => n >= layer).length * (layer - from);
     from = layer;
-    for (const p of last) share.set(p.id, share.get(p.id) + paid / last.length);
+    for (const p of last) share.set(p.id, share.get(p.id) + paid / last.length / (lows.length ? 2 : 1));
+    for (const p of lows) share.set(p.id, share.get(p.id) + paid / lows.length / 2);
   }
   return share;
 }
@@ -992,7 +998,7 @@ test("random play: chips, cards, turns, secrets and saving hold after every step
       const bb = smallBlind * 2;
       const minBuy = bb * 10;
       return { smallBlind, bigBlind: bb, minBuy, maxBuy: units(minBuy, bb * pick([10, 15, 40, 200])), rebuy: rng() < 0.8, turnTime: pick([0, 15, 30, 60]), autoStart: rng() < 0.9,
-        game: pick(["holdem", "omaha", "short", "pineapple", "mix", "choice"]), twice: rng() < 0.5, bomb: pick([0, 0, 3, 5]), seven: pick([0, 2, 10]), nit: pick([0, 1, 2, 3]) };
+        game: pick(["holdem", "omaha", "short", "pineapple", "mix", "choice", ...moreOf]), twice: rng() < 0.5, bomb: pick([0, 0, 3, 5]), seven: pick([0, 2, 10]), nit: pick([0, 1, 2, 3]) };
     };
     let t = createTable({ settings: randomSettings() });
     let now = int(1e6);
@@ -1004,7 +1010,7 @@ test("random play: chips, cards, turns, secrets and saving hold after every step
     const deckOf = (game) => {
       let cards = [...CARDS];
       for (let i = 51; i > 0; i--) { const j = int(i + 1); [cards[i], cards[j]] = [cards[j], cards[i]]; }
-      if (game === "short") cards = [...cards.filter((c) => !/^[2-5].$/.test(c)), ...cards.filter((c) => /^[2-5].$/.test(c))];
+      const from = KINDS[game]?.from ?? 2, under = (c) => Number(c.slice(0, -1)) < from; cards = [...cards.filter((c) => !under(c)), ...cards.filter(under)];
       return { cards, proof: { salts: cards.map((_, i) => `s${i}`), seals: cards.map((_, i) => `x${i}`), root: "r" } };
     };
     const c = () => ({ now, deck: deckOf });
@@ -1026,7 +1032,7 @@ test("random play: chips, cards, turns, secrets and saving hold after every step
         if (p.state === "in" && t.phase !== "pay") assert.ok(p.chips > 0, where);
       }
       if (t.deck) {
-        const places = [...t.players.flatMap((p) => p.places ?? []), ...[1, 2, 3, 5, 7, 9, 10, 11, 13, 15].map((i) => t.dealt * (cardsIn(t.live.game)) + i)];
+        const places = [...t.players.flatMap((p) => p.places ?? []), ...[1, 2, 3, 5, 7, ...(t.twice != null ? [9, 10, 11, 13, 15] : [])].map((i) => t.dealt * (cardsIn(t.live.game)) + i)];
         assert.ok(Math.max(...places) < 52, where);
         assert.equal(new Set(places.map((i) => t.deck[i])).size, places.length, `a card twice: ${where}`);
       }

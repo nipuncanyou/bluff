@@ -1,12 +1,12 @@
 // The pages around the tables: the front page, one page for every game, and how the cards are dealt.
 // Plain HTML from the server, so they are there at once. Everything they say has to be true of the games as they are.
 import { createHash } from "node:crypto";
-import { KINDS, MODES, gamesOf } from "../public/poker/games.js";
+import { KINDS, MODES, gamesOf, moreOf } from "../public/poker/games.js";
 
 const GAMES = [
   { id: "poker", name: "Poker", line: "Hold'em, Omaha and more", players: "2 to 8 players", table: "/p/",
-    intro: "No-limit Hold'em, Omaha, Short deck or Pineapple at a private table. You choose the blinds, the buy-in and the time for each turn.",
-    how: ["Everybody gets two cards that only they can see. In Pineapple it is three, in Omaha four.", "Five cards are opened in the middle: three, then one, then one. There is a round of betting before each and after the last.", "On your turn you fold, check or call, or raise. All in is always one of the buttons.", "Whoever is left at the end with the best five cards takes the pot. In Omaha you use exactly two of your own."],
+    intro: "No-limit Hold'em, Omaha and twelve more kinds of poker at a private table. You choose the blinds, the buy-in and the time for each turn.",
+    how: ["Everybody gets two cards that only they can see. Other games deal up to six.", "Five cards are opened in the middle: three, then one, then one. There is a round of betting before each and after the last.", "On your turn you fold, check or call, or raise. All in is always one of the buttons.", "Whoever is left at the end with the best five cards takes the pot. In Omaha you use exactly two of your own."],
     facts: [["Blinds", "5 and 10 to start with, set by the host"], ["Buy-in", "200 to 2,000 chips, set by the host"], ["Time to act", "30 seconds, set by the host"], ["Extras", "Run it twice, bomb pots, the 7-2 game and the nit game, all off until the host turns them on"], ["All in", "When everybody is all in the hands are opened and each one's exact chance is shown"]] },
   { id: "blackjack", name: "Blackjack", line: "Everybody against the dealer", players: "1 to 6 players", table: "/b/",
     intro: "Sit at one table with your friends and play against the dealer. Or be the dealer yourself.",
@@ -95,8 +95,12 @@ ${GAMES.map((g, i) => `<li><a href="/${g.id}">${picture(g, i < 2 ? "(min-width: 
 <div><dt>The shuffle</dt><dd>Sealed before every deal and checked by your own browser. <a href="/fair">How the cards are dealt</a></dd></div>
 </dl></section>` });
 
+const kindChoice = (k) => `<label><input type="radio" name="kind" value="${k}"${k === "holdem" ? " checked" : ""}><span><strong>${esc((KINDS[k] ?? MODES[k]).name)}</strong> <small>${esc((KINDS[k] ?? MODES[k]).line)}${KINDS[k]?.most ? ` Up to ${KINDS[k].most} players.` : ""}</small></span></label>`;
 const KIND_PICKER = `<fieldset id="kinds"><legend>Choose your game</legend>
-${gamesOf.map((k, i) => `<label><input type="radio" name="kind" value="${k}"${i ? "" : " checked"}><span><strong>${esc((KINDS[k] ?? MODES[k]).name)}</strong> <small>${esc((KINDS[k] ?? MODES[k]).line)}</small></span></label>`).join("\n")}
+${gamesOf.filter((k) => !KINDS[k]?.more).map(kindChoice).join("\n")}
+<details><summary>Ten more games</summary><div>
+${moreOf.map(kindChoice).join("\n")}
+</div></details>
 </fieldset>
 <p class="small">You can change it at the table at any time.</p>
 `;

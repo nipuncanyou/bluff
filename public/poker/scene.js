@@ -95,6 +95,8 @@ const HANDS = {
   2: { fan: 0.3, open: 0.64, mine: 0.68, turn: [0.16, 0.03, 0.03], tuck: 0.3, land: 0.36, twist: 0.2, back: 0.03, bow: 0, air: [1.1, 1.02] },
   3: { fan: 0.25, open: 0.54, mine: 0.65, turn: [0.12, 0.025, 0.04], tuck: 0.25, land: 0.31, twist: 0.15, back: 0.02, bow: 0, air: [1.18, 1.04] },
   4: { fan: 0.2, open: 0.46, mine: 0.62, turn: [0.09, 0.02, 0.05], tuck: 0.2, land: 0.26, twist: 0.11, back: 0.015, bow: 0.015, air: [1.24, 1.05] },
+  5: { fan: 0.165, open: 0.42, mine: 0.58, turn: [0.07, 0.018, 0.045], tuck: 0.165, land: 0.22, twist: 0.09, back: 0.012, bow: 0.015, air: [1.28, 1.05] },
+  6: { fan: 0.14, open: 0.38, mine: 0.54, turn: [0.058, 0.016, 0.04], tuck: 0.14, land: 0.19, twist: 0.075, back: 0.01, bow: 0.015, air: [1.32, 1.06] },
 };
 /** The plate kept free for every player, in pixels: the same for all of them. */
 const plateSize = (w, room) => (w >= 700 && room >= 420 ? { w: 150, h: 52 } : { w: Math.min(120, Math.floor((w - 16) / 3)), h: room < 400 && w < 360 ? 40 : 44 });
@@ -1109,7 +1111,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   let paidAt = 0, betBy = 0, chipsDown = 0, stages = []; // stages: when each payment begins, for the page
   const potTime = (i) => paidAt + Math.min(i, 2) * TIMES.win.pot;
   function payOut(view, pushed, open) {
-    const twin = view.twice != null && view.results.length > 1, single = view.results.every((r) => r.pot === 0);
+    const twin = (view.twice != null || view.results.some((r) => r.half)) && view.results.length > 1, single = view.results.every((r) => r.pot === 0);
     const main = pile("pot:0", "pot", potSpots(1)[0], potSpots(1)[0].s), bets = [...stacks.values()].filter((st) => st.kind === "bet" && st.list.length);
     const pots = [...stacks.values()].filter((st) => st.kind === "pot" && st !== main), seen = view.results.some((r) => r.winners[0]?.best?.length);
     paidAt = Math.max(time(), open);

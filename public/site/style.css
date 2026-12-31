@@ -93,4 +93,7 @@ footer p:last-child { color: var(--quiet); }
 #kinds strong { display: block; font-size: 17px; line-height: 22px; } #kinds small { display: block; font-size: 14px; line-height: 17px; color: #57534F; }
 #kinds input:checked + span { background: #17573F; border-color: #17573F; color: #FFF; } #kinds input:checked + span small { color: #FFF; }
 #kinds input:focus-visible + span { outline: 3px solid #14110F; outline-offset: 2px; }
+#kinds details { grid-column: 1 / -1; } #kinds summary { padding: 12px; border: 1px solid #77736F; font-weight: 700; font-size: 17px; cursor: pointer; }
+#kinds summary:focus-visible { outline: 3px solid #14110F; outline-offset: 2px; }
+#kinds details div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 #kinds + .small { margin: 0 0 14px; }
