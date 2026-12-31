@@ -344,7 +344,7 @@ input:focus-visible { outline-color: var(--ink); }
 @media (max-width: 359px) { .gamepick .size { min-height: 44px; } .gamepick small { display: none; } }
 .gamepick .all { width: 100%; grid-column: 1 / -1; min-height: 44px; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; }
 .gamepick.many { grid-template-columns: repeat(5, 1fr); } .gamerow.more { text-align: center; min-height: 46px; }
-@media (max-height: 479px) and (orientation: landscape) { .gamepick.many { grid-template-columns: 1fr 1fr; } .gamepick.many { gap: 5px; } .gamepick .size { min-height: 40px; padding: 4px 6px; justify-content: center; } .gamepick.many b { font-size: 13px; font-stretch: 88%; white-space: nowrap; } .gamepick .all { min-height: 40px; } }
+@media (max-height: 479px) and (orientation: landscape) { .gamepick.many { grid-template-columns: 1fr 1fr; } .dock:has(.gamepick) { grid-template: auto auto / minmax(0, 1fr); } .gamepick.many { gap: 5px; } .gamepick .size { min-height: 40px; padding: 4px 6px; justify-content: center; } .gamepick.many b { font-size: 13px; font-stretch: 88%; white-space: nowrap; } .gamepick .all { min-height: 40px; } }
 @media (max-width: 699px) and (orientation: portrait) { .gamepick.many { grid-template-columns: 1fr 1fr; } .gamepick.many .size { min-height: 44px; } .gamepick.many small { display: none; } .gamepick.many .size:disabled small { display: block; } }
 /* The plaque hangs in the middle for a moment: nothing is written over it. */
 .labels.air :is(.pot, .stake, .result) { visibility: hidden !important; }

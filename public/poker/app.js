@@ -269,7 +269,7 @@ function handName() {
   if (!text || !p.cards?.[0] || !inHand(p)) return "";
   if (named.hand !== g.hand) named = { hand: g.hand, text: "" };
   if (settled() && g.phase !== "deal") named.text = p.handName2 && p.handName2 !== text ? `${handText(text, true)}, ${handText(p.handName2, true)}` : text;
-  return named.text;
+  return named.text.replace(/-(?=[\dA])/g, "-\u2060"); // a low hand like 8-4-3-2-A stays on one line
 }
 
 // ---- how often each open hand wins, once everybody is all in ----
@@ -483,14 +483,14 @@ function spot(rows) {
 function banner(rows, room) {
   const slender = room && room.w < 230;
   return h("button", { key: "result", type: "button", class: `result n${rows.length}${rows.some((r) => r.mine) ? " good" : ""}${rows.length > 1 ? " many" : ""}${slender ? " slender" : ""}`, "data-kind": room ? "result" : null, "aria-label": `${rows.map((r) => `${r.pot ? r.pot + ": " : ""}${r.who} ${r.sum}${r.with ? ", " + r.with : ""}`).join(". ")}. Close`, onclick: () => { S.last.off = true; render(); }, style: room ? { width: room.w + "px" } : null },
-    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, r.few && (slender || r.who.length > (!room && low() ? 22 : 30)) ? r.few : rows.length > 1 ? ({ "First board": "Board 1: ", "Second board": "Board 2: " }[r.pot] ?? "") + r.who.replace(/ wins?$/, "") : r.who), r.sum ? h("strong", { class: "fit" }, r.sum) : null, r.with && (rows.length < 2 || (room ? room.w >= 400 : innerWidth >= 700 && !low())) ? h("small", { class: "with" }, r.with) : null)));
+    rows.map((r, i) => h("span", { key: i, class: "win" }, h("b", { class: "fit" }, r.few && (slender || r.who.length > (!room && low() ? 22 : 30)) ? r.few : rows.length > 1 ? ({ "First board": "Board 1: ", "Second board": "Board 2: ", "High half": "High: ", "Low half": "Low: " }[r.pot] ?? "") + r.who.replace(/ wins?$/, "") : r.who), r.sum ? h("strong", { class: "fit" }, r.sum) : null, r.with && (rows.length < 2 || (room ? room.w >= 400 : innerWidth >= 700 && !low())) ? h("small", { class: "with" }, r.with) : null)));
 }
 const past = (r) => `${r.who.replace(/ wins?$/, " won")} ${r.sum}`;
 /** The next hand has begun: what the last one came to stays readable where the shared cards will lie, until they come or it is tapped. After that it stands in the menu. */
 function lastHand() {
   const g = game(), l = S.last;
   if (!l || l.off || g.phase === "pay" || g.board.length || g.hand > l.hand + 1) return null;
-  const list = l.main ?? l.rows, r = list[0], how = list.length > 1 ? (/board/.test(r.pot) ? "first of two boards" : `main pot of ${list.length}`) : r.with;
+  const list = l.main ?? l.rows, r = list[0], how = list.length > 1 ? (/half/.test(r.pot) ? "high half of the pot" : /board/.test(r.pot) ? "first of two boards" : `main pot of ${list.length}`) : r.with;
   return h("button", { key: "lasthand", type: "button", class: "lasthand", "data-kind": "last", "aria-label": `Last hand: ${past(r)}${how ? ", " + how : ""}. Close`, onclick: () => { l.off = true; render(); } }, h("small", null, "Last hand"), h("span", null, past(r)), how ? h("small", null, how) : null);
 }
 
