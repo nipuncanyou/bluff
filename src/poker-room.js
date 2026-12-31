@@ -143,7 +143,7 @@ export class PokerRoom extends Room {
       fresh.sittingOut = p.sittingOut;
     }
     const chips = t.players.reduce((n, p) => n + p.chips, 0);
-    Object.assign(t, { hand: old.hand, actionSeq: old.actionSeq + 1, button: old.button, lastBig: old.lastBig, cashed: old.cashed ?? {}, tour: old.tour ?? null, scores: old.scores ?? {}, bank: { in: old.bank.in, out: old.bank.in - chips } });
+    Object.assign(t, { hand: old.hand, actionSeq: old.actionSeq + 1, button: old.button, lastBig: old.lastBig, every: old.every ?? null, cashed: old.cashed ?? {}, tour: old.tour ?? null, scores: old.scores ?? {}, bank: { in: old.bank.in, out: old.bank.in - chips } });
     if (t.tour && !t.tour.over) {
       for (const id of [...t.tour.in]) if (t.tour.in.length > 1 && !t.players.some((p) => p.id === id)) leaveTour(t, id);
       if (t.tour.in.length < 2 || t.tour.ending) finish(t);

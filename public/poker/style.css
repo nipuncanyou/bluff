@@ -393,3 +393,5 @@ input:focus-visible { outline-color: var(--ink); }
 .slender .great { flex-basis: auto; font-size: 17px; line-height: 21px; font-stretch: 75%; }
 @media (max-width: 699px) { .great { font-size: 32px; line-height: 35px; font-stretch: 88%; } }
 @media (prefers-reduced-motion: reduce) { .great i, .tag.big, .tag.big .line-did { animation: none; } }
+
+.readymade .whole { grid-column: 1 / -1; }

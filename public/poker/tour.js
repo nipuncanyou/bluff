@@ -8,6 +8,7 @@ const money = (n) => Number(n).toLocaleString("en-US");
 
 /** One tap sets all of it; every line can be changed afterwards. */
 export const READY = [
+  { name: "Every game", text: "A new game each hand, 23 in all with up to 6 players. Most chips after the last one wins.", wide: true, set: { game: "every", stack: 5000, levelTime: 10, rebuys: 3, late: 4, bounty: 0, paid: 3 } },
   { name: "Quick", text: "2 min levels", set: { stack: 1000, levelTime: 2, rebuys: 0, late: 1, bounty: 0, paid: 1 } },
   { name: "Normal", text: "5 min levels", set: { stack: 1500, levelTime: 5, rebuys: 0, late: 2, bounty: 0, paid: 2 } },
   { name: "Deep", text: "10 min levels", set: { stack: 5000, levelTime: 10, rebuys: 1, late: 3, bounty: 0, paid: 3 } },
@@ -64,6 +65,7 @@ export function news(old, g) {
   const was = old?.tour, now = g.tour, list = [];
   if (!was?.on || !now) return list;
   if (now.on && g.hand !== old.hand && old.hand && g.settings.smallBlind > old.settings.smallBlind) list.push(`Blinds are now ${money(g.settings.smallBlind)} / ${money(g.settings.bigBlind)}`);
+  if (now.on && now.ending && !was.ending) list.push("Last hand: most chips wins");
   if (now.on) for (const o of now.out.slice(was.out.length)) list.push(`${now.names[o.id]} is out, ${nth(o.place)}`);
   return list;
 }

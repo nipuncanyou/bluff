@@ -34,6 +34,7 @@ export const KINDS = Object.freeze({
 export const MODES = Object.freeze({
   mix: { name: "Mix", line: "Hold'em, Omaha, Short deck and Pineapple in turn." },
   choice: { name: "Dealer's choice", line: "Whoever has the dealer button picks the game for that hand." },
+  every: { name: "Every game", line: "A new game each hand, 23 in all with up to 6 players. A tournament ends after the last one." },
 });
 /** The four everybody knows. The mix goes through these. */
 export const mainOf = Object.freeze(Object.keys(KINDS).filter((k) => !KINDS[k].more)), moreOf = Object.freeze(Object.keys(KINDS).filter((k) => KINDS[k].more));
@@ -44,6 +45,8 @@ export const GROUPS = Object.freeze([
   { name: "Hold'em", games: ["pirate", "superholdem", "greek", "royal", "wild", "lowball"] },
   { name: "Omaha", games: ["omaha5", "omaha6", "hilo", "bigo", "shortomaha", "pirateomaha"] },
 ]);
+/** Every game, one after another: the order they are laid out in. */
+export const everyOf = Object.freeze(GROUPS.flatMap((g) => g.games));
 export const boardsIn = (g) => KINDS[g]?.boards ?? 1;
 export const kindsOf = Object.freeze(Object.keys(KINDS)), gamesOf = Object.freeze([...kindsOf, ...Object.keys(MODES)]);
 export const gameName = (g) => (KINDS[g] ?? MODES[g] ?? KINDS.holdem).name;

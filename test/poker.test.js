@@ -829,7 +829,7 @@ function leaks(t, viewer, open = new Set()) {
   if (t.proof) assert.deepEqual(view.proof.seals.splice(0), t.proof.seals); // the seals are for everybody
   return (JSON.stringify(view).match(/"(?:(?:\d+|[JQKA])[SHDC]|s(?:alt)?\d+\.?)"/g) ?? []).map((x) => x.slice(1, -1)).filter((x) => !fine.has(x));
 }
-const VIEW = ["hand", "phase", "street", "actionSeq", "settings", "nextSettings", "button", "buttonSpot", "blinds", "mode", "choosing", "bomb", "boards", "twice", "board2", "board3", "setting", "bonus", "nit", "board", "pots", "toCall", "minTo", "turn", "lastAct", "players", "can", "canShow", "tour", "canRebuy", "canStart", "results", "returned", "proof", "deadline"];
+const VIEW = ["hand", "phase", "street", "actionSeq", "settings", "nextSettings", "button", "buttonSpot", "blinds", "mode", "choosing", "every", "bomb", "boards", "twice", "board2", "board3", "setting", "bonus", "nit", "board", "pots", "toCall", "minTo", "turn", "lastAct", "players", "can", "canShow", "tour", "canRebuy", "canStart", "results", "returned", "proof", "deadline"];
 const PLAYER = ["id", "spot", "chips", "bet", "total", "state", "sittingOut", "left", "bought", "cards", "order", "ready", "shown", "handName", "handName2", "last", "waiting"];
 
 test("a view has exactly the agreed fields, is a copy, and opens the seals it should", () => {

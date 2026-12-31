@@ -21,7 +21,7 @@
 import { bestHand, lowHand } from "./poker-hands.js";
 import { houseWay, isOrder } from "./poker-set.js";
 import { TOUR, TOUR_DEFAULTS, blindsAt, enter, finish, levelAt, mayRebuy, out, rebought, running, settle, startTour, stillOpen, tourView } from "./poker-tour.js";
-import { KINDS, boardsIn, canTwice, cardsIn, deckOf, fits, gamesOf, mainOf } from "../public/poker/games.js";
+import { KINDS, boardsIn, canTwice, cardsIn, deckOf, everyOf, fits, gamesOf, mainOf } from "../public/poker/games.js";
 
 export const UNIT = 5; // smallest chip, and every amount is a multiple of it
 export const SPOTS = 8;
@@ -100,7 +100,7 @@ export function createTable({ settings = {} } = {}) {
     deck: null, proof: null, dealt: 0, board: 0, // hands dealt, and board cards turned so far
     level: 0, raiseBy: 0, // the bet to match on this street, and the size of the last full bet or raise
     turn: null, aggressor: null, lastAct: null, faceUp: false, queue: [], results: null, returned: null,
-    bomb: false, redo: null, twice: null, bonus: null, nit: null, mode: null, mix: null, choosing: null, lastGame: null, // mode: how the game of this hand came about; mix: {i, left}; choosing: {id, game}; redo: the button and blinds as they were before a bomb pot; twice: how many board cards both boards share
+    bomb: false, redo: null, twice: null, bonus: null, nit: null, mode: null, mix: null, every: null, choosing: null, lastGame: null, // mode: how the game of this hand came about; mix: {i, left}; every: {done: [games], of: how many there are}; choosing: {id, game}; redo: the button and blinds as they were before a bomb pot; twice: how many board cards both boards share
     bank: { in: 0, out: 0 }, // every chip ever bought and cashed out
     tour: null, scores: {}, // see poker-tour.js
     cashed: {}, // id -> {chips, bought, waits} of people who left, so that leaving wipes no loss and sells no chips
@@ -346,9 +346,18 @@ function begin(t, ctx) {
     mix.left--;
     game = mainOf[mix.i];
   }
+  let every = null;
+  if (mode === "every") { // each game once, those left out that the deck is too small for
+    const fit = everyOf.filter((g) => fits(g, ready(t).length));
+    let done = t.every?.done ?? [], left = fit.filter((g) => !done.includes(g));
+    if (!left.length) { done = []; left = fit; }
+    game = left[0];
+    every = { done: [...done, game], of: done.length + left.length };
+  }
   if (!fits(game, ready(t).length)) game = "holdem"; // more sat down than the deck is enough for
   const deck = freshDeck(ctx, game); // may throw, so before anything changes
-  Object.assign(t, { choosing: null, mix, mode, lastGame: game });
+  if (running(t) && every?.done.length === every?.of && every) t.tour.ending = true; // the last game: this hand decides it
+  Object.assign(t, { choosing: null, mix, every, mode, lastGame: game });
   deal(t, now, deck, game);
 }
 
@@ -919,6 +928,7 @@ export function viewFor(t, viewerId, now4 = t.deadline ?? 0) {
     settings: { ...now }, nextSettings: changed ? { ...t.settings } : null,
     button: here(t.button), buttonSpot: t.button?.spot ?? null, blinds: t.bomb ? { small: null, big: null } : { small: here(t.small), big: here(t.big) },
     mode: t.live ? t.mode ?? now.game : t.settings.game, choosing: t.choosing ? { id: t.choosing.id, game: t.choosing.game, deadline: t.deadline, players: ready(t).length } : null,
+    every: t.live && t.every ? { i: t.every.done.length, of: t.every.of } : null,
     bomb: !!t.bomb, // Several boards from the start look like a board run twice that shares no card.
     boards: many, twice: many > 1 ? 0 : t.twice ?? null, board2: t.twice == null && many < 2 ? null : boardCards(t, 1), board3: many > 2 ? boardCards(t, 2) : null,
     setting: t.phase === "set" ? { deadline: t.deadline, names: me && isLive(me) && !me.order ? pairNames(t, me) : null } : null,

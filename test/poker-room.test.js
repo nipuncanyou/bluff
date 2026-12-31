@@ -79,7 +79,7 @@ async function newRoom(app, settings) {
   return (await res.json()).id;
 }
 
-const GAME = ["actionSeq", "blinds", "board", "board2", "board3", "boards", "bomb", "bonus", "bots", "button", "buttonSpot", "can", "canRebuy", "canShow", "canStart", "choosing", "deadline", "hand", "lastAct", "minTo", "mode", "nextSettings", "nit", "phase", "players", "pots", "proof", "results", "returned", "setting", "settings", "street", "toCall", "tour", "turn", "twice"];
+const GAME = ["actionSeq", "blinds", "board", "board2", "board3", "boards", "bomb", "bonus", "bots", "button", "buttonSpot", "can", "canRebuy", "canShow", "canStart", "choosing", "deadline", "every", "hand", "lastAct", "minTo", "mode", "nextSettings", "nit", "phase", "players", "pots", "proof", "results", "returned", "setting", "settings", "street", "toCall", "tour", "turn", "twice"];
 const PLAYER = ["bet", "bought", "cards", "chips", "handName", "handName2", "id", "last", "left", "name", "order", "ready", "removing", "shown", "sittingOut", "spot", "state", "total", "waiting"];
 
 class Client {

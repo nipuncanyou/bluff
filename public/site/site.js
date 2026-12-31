@@ -10,7 +10,7 @@ create?.addEventListener("click", async () => {
   const game = document.body.dataset.game, kind = document.querySelector("#kinds input:checked")?.value, tour = document.querySelector("#ways input:checked")?.value === "tour";
   create.disabled = true; create.textContent = "Creating";
   try {
-    const r = await fetch("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(kind ? { game, settings: { game: kind, ...(tour ? { tour } : null) } } : { game }) }), d = await r.json();
+    const r = await fetch("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(kind ? { game, settings: { game: kind, ...(tour ? { tour } : null), ...(tour && kind === "every" ? { stack: 5000, levelTime: 10, rebuys: 3, late: 4, paid: 3 } : null) } } : { game }) }), d = await r.json();
     if (!r.ok) throw new Error(d.error);
     location.href = TABLE[game] + d.id;
   } catch (e) { create.disabled = false; create.textContent = "Create a table"; trouble(e); }

@@ -177,3 +177,24 @@ test("whoever was away at the start can come back while one can still join, once
   assert.ok(sitOut(t, "p2", false, { now: 5000 }).ok); assert.ok(t.tour.in.includes("p2")); assert.equal(t.players.find((p) => p.id === "p2").chips, 500);
   const late = table(3, { late: 1 }); sitOut(late, "p2", true, { now: 0 }); start(late, { now: 0, deck }); sitOut(late, "p2", false, { now: 61000 }); assert.ok(!late.tour.in.includes("p2"));
 });
+
+// ---- every game, one by one ----
+import { KINDS, everyOf, fits } from "../public/poker/games.js";
+test("every game once, one each hand; after the last one the most chips win", () => {
+  assert.equal(new Set(everyOf).size, 23); assert.deepEqual([...everyOf].sort(), Object.keys(KINDS).sort());
+  for (const n of [2, 5, 8]) {
+    const t = table(n, { game: "every", stack: 10000, levelTime: 15 }), played = []; let now = 0; start(t, { now, deck });
+    while (!t.tour.over) {
+      if (t.phase !== "wait" && played.length < t.hand) { played.push(t.live.game); assert.deepEqual(viewFor(t, "p0", now).every, { i: t.hand, of: everyOf.filter((g) => fits(g, n)).length }); }
+      if (t.phase === "bet") { const c = choices(t, t.turn.id); now += 100; act(t, t.turn.id, { move: c.check ? "check" : "call" }, { now, deck }); } else { now = Math.max(now, nextDeadline(t)); tick(t, { now, deck }); }
+    }
+    if (n < 8 || played.length > 20) assert.deepEqual(played, everyOf.filter((g) => fits(g, n))); 
+    assert.equal(t.tour.over.length, n); const chips = (id) => t.players.find((p) => p.id === id).chips;
+    for (const p of t.players) assert.ok(p.chips <= chips(t.tour.over[0].id));
+  }
+});
+test("in a cash game every game comes round again, also for bots", () => {
+  const t = createTable({ settings: { game: "every" } }); addPlayer(t, "a", 0); addPlayer(t, "b", 1); let now = 0; const seen = [];
+  while (seen.length < 25) { if (t.hand > seen.length) seen.push(t.live.game); if (t.phase === "bet") { now += 10; act(t, t.turn.id, { move: "fold" }, { now, deck }); } else { now = Math.max(now, nextDeadline(t)); tick(t, { now, deck }); } }
+  assert.deepEqual(seen, [...everyOf, ...everyOf.slice(0, 2)]);
+});

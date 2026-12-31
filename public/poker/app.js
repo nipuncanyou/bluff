@@ -417,7 +417,7 @@ function labels() {
   // Any game but plain Hold'em says its name and its rule on the cloth in every hand, until the flop: nobody should learn the rules from a result.
   const said = S.news?.hand === g.hand ? S.news.lines : [];
   const kind = KINDS[g.settings.game], tells = kind && inPlay() && !g.board.length && g.phase !== "pay" && (g.settings.game !== "holdem" || MODES[g.mode]);
-  if (tells) list.push(h("p", { key: "game", class: "lasthand game", "data-kind": "last" }, h("strong", null, g.bomb ? `${kind.name}, bomb pot` : kind.name), h("small", null, kind.line), said.map((x) => h("small", { key: x }, h("b", null, x)))));
+  if (tells) list.push(h("p", { key: "game", class: "lasthand game", "data-kind": "last" }, h("strong", null, (g.every ? `Game ${g.every.i} of ${g.every.of}: ` : "") + kind.name + (g.bomb ? ", bomb pot" : "")), h("small", null, kind.line), said.map((x) => h("small", { key: x }, h("b", null, x)))));
   else if (said.length && inPlay() && !g.board.length && g.phase !== "pay") list.push(h("p", { key: "news", class: "lasthand news", "data-kind": "last" }, said.map((x, i) => h(i ? "small" : "strong", { key: x }, x))));
   else if (before) list.push(before);
   if (g.bomb && !tells && !g.board.length && g.phase !== "pay") list.push(h("p", { key: "bomb", class: "lasthand bomb", "data-kind": "last" }, h("strong", null, "Bomb pot"), h("small", null, `Everybody puts in ${money(big() * 2)}`)));
@@ -748,7 +748,7 @@ function tuneAll(patch) { if (send({ t: "settings", patch })) { S.tune = { ...S.
 function tourRows(open, r, row, step, val) {
   const levels = (v) => (v ? `First ${v} level${v > 1 ? "s" : ""}` : "No"), mins = (v) => `${v} min`, times = (v) => (v ? `${v} time${v > 1 ? "s" : ""}` : "No"), kos = (v) => (v ? `${v} points` : "No"), places = (v) => (v > 1 ? `First ${v}` : "Winner only");
   const line = (k, label, list, text, more) => row(label, open ? step(k, label, list, text) : val(text(r[k])), more);
-  return [open ? h("div", { key: "ready", class: "readymade", role: "group", "aria-label": "Ready-made tournaments" }, READY.map((x) => h("button", { key: x.name, type: "button", class: "game" + (isReady(x.set, r) ? " on" : ""), "aria-pressed": String(isReady(x.set, r)), onclick: () => tuneAll(x.set) }, h("b", null, x.name), h("small", null, x.text)))) : null,
+  return [open ? h("div", { key: "ready", class: "readymade", role: "group", "aria-label": "Ready-made tournaments" }, READY.map((x) => h("button", { key: x.name, type: "button", class: "game" + (x.wide ? " whole" : "") + (isReady(x.set, r) ? " on" : ""), "aria-pressed": String(isReady(x.set, r)), onclick: () => tuneAll(x.set) }, h("b", null, x.name), h("small", null, x.text)))) : null,
     line("stack", "Starting chips", [500, 1000, 1500, 2000, 3000, 5000, 10000], money),
     line("levelTime", "Blinds go up every", [1, 2, 3, 5, 8, 10, 15], mins),
     line("late", "Joining late", [0, 1, 2, 3, 4], levels),
@@ -834,7 +834,7 @@ function chips() {
 /** Which game this is, and what is special about the hand. */
 function about(g) {
   const w = g.nit?.wins[S.you], mode = g.mode && g.mode !== g.settings.game && MODES[g.mode] ? MODES[g.mode].name : null;
-  return [mode && innerWidth >= 375 ? `${mode}: ${gameName(g.settings.game)}` : gameName(g.settings.game), g.bomb ? "Bomb pot" : null, w == null ? null : w >= g.nit.need ? "Nit game: safe" : `Nit game: ${w} of ${g.nit.need}`].filter(Boolean).join(", ");
+  return [g.every ? `${g.every.i} of ${g.every.of}: ${gameName(g.settings.game)}` : mode && innerWidth >= 375 ? `${mode}: ${gameName(g.settings.game)}` : gameName(g.settings.game), g.bomb ? "Bomb pot" : null, w == null ? null : w >= g.nit.need ? "Nit game: safe" : `Nit game: ${w} of ${g.nit.need}`].filter(Boolean).join(", ");
 }
 const note = () => (S.note ? h("p", { key: "note", class: "note", role: "alert" }, S.note) : null);
 /** Who the bots are, how they feel, and what each has noticed about you. Nothing here comes from anybody's cards. */
@@ -852,7 +852,7 @@ function view() {
   if (!S.room) return [h("main", { key: "wait", class: "gone" }, h("p", null, S.conn === "lost" ? "Cannot reach the table. Trying again." : "Opening the table"))];
   const g = game(), modal = S.menu || S.panel;
   return [
-    h("header", { key: "bar", class: "bar", inert: !!modal }, h("span", { class: "mark" }, h("img", { src: "/site/logo.svg", alt: "", width: 26, height: 26 }), "Poker"), h("p", { class: "rules", "data-hand": g.hand }, h("b", { "aria-label": `Small blind ${money(g.settings.smallBlind)}, big blind ${money(g.settings.bigBlind)}` }, `Blinds ${money(g.settings.smallBlind)} / ${money(g.settings.bigBlind)}`), h("span", null, g.tour ? tourLine(g.tour, innerWidth < 700) : about(g))),
+    h("header", { key: "bar", class: "bar", inert: !!modal }, h("span", { class: "mark" }, h("img", { src: "/site/logo.svg", alt: "", width: 26, height: 26 }), "Poker"), h("p", { class: "rules", "data-hand": g.hand }, h("b", { "aria-label": `Small blind ${money(g.settings.smallBlind)}, big blind ${money(g.settings.bigBlind)}` }, `Blinds ${money(g.settings.smallBlind)} / ${money(g.settings.bigBlind)}`), h("span", null, g.tour ? [tourLine(g.tour, innerWidth < 700), g.tour.on && g.every && innerWidth >= 700 ? `. Game ${g.every.i} of ${g.every.of}: ${gameName(g.settings.game)}` : null] : about(g))),
       h("div", { class: "tools" }, btn(navigator.share ? "Invite" : S.copied ? "Copied" : "Copy link", invite, "flat ask"), btn(S.room.hostId === S.you ? "Settings" : "Rules", () => { S.from = false; S.menu = false; open("setup"); }, "flat", { id: "settings", "aria-haspopup": "dialog" }), btn("Menu", () => { S.panel = null; S.menu = true; render(); focusPanel(); }, "flat", { id: "menu", "aria-haspopup": "dialog" }))),
     h("div", { key: "labels", class: "labels" + (table?.inAir?.() ? " air" : ""), inert: !!modal }, labels()),
     h("section", { key: "dock", class: "dock" + (me() ? (can() && !S.sent && !S.barred) || (game().choosing?.id === S.you && !game().choosing.game) || laying() || game().tour?.rebuy ? " now" : "" : " sitting"), inert: !!modal, "aria-label": "Your move" }, dock()),

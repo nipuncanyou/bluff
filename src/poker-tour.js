@@ -33,7 +33,7 @@ const setChips = (t, p, n) => { t.bank.out += p.chips; t.bank.in += n; p.chips =
 export function startTour(t, now, list) {
   t.tour = { at: now, in: list.map((p) => p.id), out: [], entries: Object.fromEntries(list.map((p) => [p.id, 1])), kos: {}, heads: {}, busts: [], ending: false, over: null };
   t.cashed = {};
-  t.lastBig = null; t.redo = null; t.nit = null; t.mix = null;
+  t.lastBig = null; t.redo = null; t.nit = null; t.mix = null; t.every = null;
   for (const p of t.players) { setChips(t, p, list.includes(p) ? t.settings.stack : 0); p.waits = false; p.timeouts = 0; }
 }
 export function enter(t, p) { t.tour.in.push(p.id); t.tour.entries[p.id] = (t.tour.entries[p.id] ?? 0) + 1; }
