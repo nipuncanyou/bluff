@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import { act, addPlayer, createTable, layOut, nextDeadline, tick, unset, viewFor } from "../src/poker.js";
 import { botMove, chance } from "../src/poker-bots.js";
 import { newDeck } from "../src/poker-fair.js";
-import { rank } from "../src/poker-hands.js";
+import { bestHand, rank } from "../src/poker-hands.js";
 import { houseWay, layouts } from "../src/poker-set.js";
 import { follow } from "../public/poker/laid.js";
 import { odds } from "../public/poker/odds.js";
 import { GROUPS, KINDS, canTwice, deckOf, kindsOf } from "../public/poker/games.js";
 
-const NEW = ["triple", "triplesplit", "twoboards", "doubleholdem", "doubleomaha", "pirate", "tripleholdem", "doubleomaha5", "pirateomaha"], BOARDS = NEW.filter((g) => KINDS[g].boards);
+const NEW = ["triple", "triplesplit", "twoboards", "doubleholdem", "doubleomaha", "pirate", "tripleholdem", "doubleomaha5", "pirateomaha", "blindman", "halfblind", "doublepirate", "doubleshort", "doublewild"], BOARDS = NEW.filter((g) => KINDS[g].boards);
 const boardsOf = (v) => [v.board, v.board2, v.board3].filter(Boolean).slice(0, v.boards);
 const random = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 /** The best hand by trying every five cards. */
@@ -44,6 +44,13 @@ function run(game, seed, hands, n) {
     if (t.phase !== "wait") { // nothing hidden may be seen
       const up = KINDS[game].up ?? 0;
       for (const p of stranger.players) if (p.cards && !p.shown) { assert.equal(p.cards.filter(Boolean).length, up); assert.equal(p.order, null); if (up) assert.ok(p.cards.at(-1)); }
+      const blind = KINDS[game].blind ?? 0;
+      if (blind) for (const me of v.players.filter((p) => p.cards && !p.shown)) {
+        const own = viewFor(t, me.id), mine = own.players.find((p) => p.id === me.id), rest = own.players.filter((p) => p !== mine && p.cards && !p.shown);
+        const over = t.phase === "pay"; if (!over) assert.ok(mine.cards.slice(-blind).every((c) => c === null) && mine.handName === null, "somebody saw their blind card");
+        for (const p of rest) assert.equal(p.cards.filter(Boolean).length, blind);
+        const secret = t.players.find((p) => p.id === me.id).places.slice(-blind); if (!over) for (const s of own.proof.seen) assert.ok(!secret.includes(s.place), "the seal gave a blind card away");
+      }
       const allowed = new Set([...boardsOf(stranger).flat(), ...stranger.players.flatMap((p) => p.cards ?? [])]);
       for (const s of stranger.proof.seen) assert.ok(allowed.has(s.card), "a card was opened too early");
       assert.equal(new Set(boardsOf(v).flat()).size, boardsOf(v).flat().length);
@@ -65,8 +72,8 @@ function run(game, seed, hands, n) {
       last = t.hand;
       const w = viewFor(t, null), live = w.players.filter((p) => p.shown && p.state !== "folded");
       const paid = w.results.reduce((a, r) => a + r.amount, 0); assert.equal(paid, w.results.flatMap((r) => r.winners).reduce((a, x) => a + x.amount, 0));
-      if (w.results[0].winners[0].best.length && KINDS[game].boards) { // scored again, the slow way
-        const score = (p, run) => (KINDS[game].set ? slow(p.order.slice(run * 2, run * 2 + 2).map((k) => p.cards[k]), boardsOf(w)[run]) : slow(p.cards, boardsOf(w)[run], KINDS[game].use[0] === 2));
+      if (w.results[0].winners[0].best.length && KINDS[game].boards ) { // scored again, the slow way
+        const score = (p, run) => (KINDS[game].flush || KINDS[game].wild ? bestHand(KINDS[game], p.cards, boardsOf(w)[run]).score : KINDS[game].set ? slow(p.order.slice(run * 2, run * 2 + 2).map((k) => p.cards[k]), boardsOf(w)[run]) : slow(p.cards, boardsOf(w)[run], KINDS[game].use[0] === 2));
         const ofPot = (pot) => new Set(w.results.filter((r) => r.pot === pot).flatMap((r) => r.winners.map((x) => x.id)));
         for (const r of w.results) if (r.run != null && r.pot === 0) { const top = Math.max(...live.map((p) => score(p, r.run))); assert.deepEqual(r.winners.map((x) => x.id).sort(), live.filter((p) => score(p, r.run) === top).map((p) => p.id).sort()); }
         if (KINDS[game].win === "majority") {

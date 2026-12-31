@@ -337,7 +337,7 @@ input:focus-visible { outline-color: var(--ink); }
 
 /* ---- choosing a game: short lists, and a picture of what is dealt ---- */
 .picker { display: grid; gap: 8px; }
-.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tabs { display: grid; grid-template-columns: repeat(5, auto); gap: 4px; }
 .tab { flex: none; min-height: 44px; padding: 0; background: none; border: 0; border-bottom: 3px solid transparent; color: inherit; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; white-space: nowrap; }
 .tab.on { border-bottom-color: currentColor; }
 .games { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -395,3 +395,6 @@ input:focus-visible { outline-color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .great i, .tag.big, .tag.big .line-did { animation: none; } }
 
 .readymade .whole { grid-column: 1 / -1; }
+
+.dealt .own .blind { background: none; border: 2px dashed currentColor; }
+@media (max-width: 359px) { .tab { font-size: 13px; } }

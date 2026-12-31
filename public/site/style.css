@@ -102,3 +102,5 @@ footer p:last-child { color: var(--quiet); }
 .dealt .own { display: flex; gap: 2px; } .dealt .own i { width: 11px; height: 16px; background: #C4161C; border: 1px solid #14110F; } .dealt .own .up { background: #FFF; }
 .dealt .rows, .dealt .rows span { display: grid; gap: 2px; } .dealt .rows span { grid-auto-flow: column; } .dealt .rows i { width: 6px; height: 6px; background: currentColor; }
 #kinds + .small { margin: 0 0 14px; }
+
+.dealt .own .blind { background: none; border: 2px dashed #14110F; }

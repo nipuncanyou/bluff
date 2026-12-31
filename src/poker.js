@@ -20,6 +20,7 @@
 //  - nit: whoever is the last without enough wins pays all the others. A win is the whole main pot.
 import { bestHand, lowHand } from "./poker-hands.js";
 import { houseWay, isOrder } from "./poker-set.js";
+import { isMonster } from "../public/poker/great.js";
 import { TOUR, TOUR_DEFAULTS, blindsAt, enter, finish, levelAt, mayRebuy, out, rebought, running, settle, startTour, stillOpen, tourView } from "./poker-tour.js";
 import { KINDS, boardsIn, canTwice, cardsIn, deckOf, everyOf, fits, gamesOf, mainOf } from "../public/poker/games.js";
 
@@ -28,7 +29,7 @@ export const SPOTS = 8;
 /** Milliseconds. `payTime` and the deal use them the same way the page does. */
 export const TIME = {
   card: 260, land: 2600, gather: 1900, settle: 1000, flop: 3300, turn: 2100, river: 2300, runout: 1500,
-  showdown: 1300, show: 1800, pay: 4800, unseen: 3200, potsShown: 3, between: 1300, bonus: 4200,
+  showdown: 1300, show: 1800, pay: 4800, monster: 3200, unseen: 3200, potsShown: 3, between: 1300, bonus: 4200,
   boardFlop: 1250, boardCard: 850, set: 45_000, away: 1400, rebuy: 7000, // what every further board adds to a street, and the time to lay out the cards
 };
 export const DEFAULTS = Object.freeze({ smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true, game: "holdem", twice: false, bomb: 0, seven: 0, nit: 0, ...TOUR_DEFAULTS });
@@ -100,7 +101,7 @@ export function createTable({ settings = {} } = {}) {
     deck: null, proof: null, dealt: 0, board: 0, // hands dealt, and board cards turned so far
     level: 0, raiseBy: 0, // the bet to match on this street, and the size of the last full bet or raise
     turn: null, aggressor: null, lastAct: null, faceUp: false, queue: [], results: null, returned: null,
-    bomb: false, redo: null, twice: null, bonus: null, nit: null, mode: null, mix: null, every: null, choosing: null, lastGame: null, // mode: how the game of this hand came about; mix: {i, left}; every: {done: [games], of: how many there are}; choosing: {id, game}; redo: the button and blinds as they were before a bomb pot; twice: how many board cards both boards share
+    bomb: false, redo: null, twice: null, bonus: null, nit: null, mode: null, mix: null, every: null, heat: null, choosing: null, lastGame: null, // mode: how the game of this hand came about; mix: {i, left}; every: {done: [games], of: how many there are}; heat: {id, n} who won the last n hands alone; choosing: {id, game}; redo: the button and blinds as they were before a bomb pot; twice: how many board cards both boards share
     bank: { in: 0, out: 0 }, // every chip ever bought and cashed out
     tour: null, scores: {}, // see poker-tour.js
     cashed: {}, // id -> {chips, bought, waits} of people who left, so that leaving wipes no loss and sells no chips
@@ -772,7 +773,9 @@ function finishPaying(t, deadline) {
   t.phase = "pay";
   t.step = null;
   t.queue = [];
-  t.deadline = deadline + (t.bonus?.length ?? 0) * TIME.bonus;
+  t.deadline = deadline + (t.bonus?.length ?? 0) * TIME.bonus + (isMonster(t.results) ? TIME.monster : 0);
+  const all = [...new Set(t.results.flatMap((r) => r.winners.map((w) => w.id)))], one = all.length === 1 ? all[0] : null;
+  t.heat = one && { id: one, n: t.heat?.id === one ? t.heat.n + 1 : 1 };
   if (running(t)) knockouts(t);
 }
 
@@ -903,10 +906,12 @@ export function viewFor(t, viewerId, now4 = t.deadline ?? 0) {
   const players = t.players.map((p) => {
     const mine = p === me;
     const visible = !!p.places && (mine || p.shown);
-    const open = (k) => visible || (kind.up && k >= p.places.length - kind.up); // pirate: the last card dealt lies face up
+    // Pirate: the last card dealt lies face up. Blind: everybody sees the last cards but their owner, who is shown them once the hand is over.
+    const last = (k, n) => k >= p.places.length - (n ?? 0), over = p.shown || t.phase === "pay";
+    const open = (k) => (mine ? over || !last(k, kind.blind) : p.shown || (last(k, kind.up) || (!!me?.places && last(k, kind.blind)))); // whoever only watches sees no blind card: it might be the player's own second window
     const lies = visible || (isLive(p) && !p.mucked);
     if (lies) p.places.forEach((i, k) => { if (open(k)) seen.push(i); });
-    const name = visible && (p.shown || isLive(p)) && !kind.set;
+    const name = visible && (p.shown || (isLive(p) && !(kind.blind && !over))) && !kind.set; // the name of a hand would tell what is in it
     return {
       id: p.id, spot: p.spot, chips: p.chips, bet: p.bet, total: p.total,
       state: p.state ?? (p.sittingOut || !p.chips ? "out" : "waiting"),
@@ -929,6 +934,7 @@ export function viewFor(t, viewerId, now4 = t.deadline ?? 0) {
     button: here(t.button), buttonSpot: t.button?.spot ?? null, blinds: t.bomb ? { small: null, big: null } : { small: here(t.small), big: here(t.big) },
     mode: t.live ? t.mode ?? now.game : t.settings.game, choosing: t.choosing ? { id: t.choosing.id, game: t.choosing.game, deadline: t.deadline, players: ready(t).length } : null,
     every: t.live && t.every ? { i: t.every.done.length, of: t.every.of } : null,
+    heat: t.heat && here(t.heat) ? { ...t.heat } : null,
     bomb: !!t.bomb, // Several boards from the start look like a board run twice that shares no card.
     boards: many, twice: many > 1 ? 0 : t.twice ?? null, board2: t.twice == null && many < 2 ? null : boardCards(t, 1), board3: many > 2 ? boardCards(t, 2) : null,
     setting: t.phase === "set" ? { deadline: t.deadline, names: me && isLive(me) && !me.order ? pairNames(t, me) : null } : null,

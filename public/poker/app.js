@@ -448,8 +448,13 @@ function won4() {
     const mine = r.winners.some((w) => w.id === S.you), many = r.winners.length > 1, share = (same ? by : [r]).reduce((n, x) => n + (x.winners.find((w) => w.id === S.you)?.amount ?? 0), 0);
     const who = many ? (mine ? "You split it" : `${people(r.winners.map((w) => w.id))} split`) : mine ? "You win" : `${nameOf(r.winners[0].id)} wins`;
     const pot = list.length < 2 ? null : r.half ? (r.half === "low" ? "Low half" : "High half") : r.run != null ? `Board ${r.run + 1}` : r.pot === 0 || i === 0 && r.pot == null ? "Main pot" : list.length > 2 ? `Side pot ${r.pot ?? i}` : "Side pot";
-    return { great: list.length < 2 && !many && isGreat(r.winners[0].name) ? r.winners[0].name.split(",")[0] : null, mine, who, few: many && !mine ? `${r.winners.length} players split` : null, sum: money(many && mine ? share : r.amount), with: same && by.length > 1 && by[0].run != null ? all : same && by.length > 1 && by[0].half ? "Both halves" : (list.length < 2 && !many && r.run == null && beaten(r.winners[0])) || (ruled && r.run == null && r.winners[0].name ? took(r.winners[0].id, r.pot) : r.winners[0].name ?? (g.players.filter(inHand).length < 2 ? "All others folded" : "")), pot };
+    return { great: list.length < 2 && !many && isGreat(r.winners[0].name) ? r.winners[0].name.split(",")[0] : null, mine, who, few: many && !mine ? `${r.winners.length} players split` : null, sum: money(many && mine ? share : r.amount), with: same && by.length > 1 && by[0].run != null ? all : same && by.length > 1 && by[0].half ? "Both halves" : (list.length < 2 && !many && r.run == null && beaten(r.winners[0])) || (ruled && r.run == null && r.winners[0].name ? took(r.winners[0].id, r.pot) : r.winners[0].name ?? (g.players.filter(inHand).length < 2 ? bluffed(g) || "All others folded" : "")), pot };
   });
+}
+/** Everybody folded to a bet, and the winner turns up nothing at all. */
+function bluffed(g) {
+  const p = g.players.find((x) => x.id === g.results[0].winners[0].id);
+  return p?.shown && g.board.length > 2 && ["bet", "raise"].includes(p.last) && /^\S+ high$/.test(p.handName ?? "") ? `It was a bluff: ${p.handName}` : "";
 }
 /** Which boards somebody won, where two of three take it all. */
 function took(id, pot) {
@@ -469,10 +474,10 @@ function beaten(w) {
 function result() {
   const g = game(), rows = won4();
   if (!rows) return null;
-  const key = `${g.hand}.${g.results.length}.${sideAt(g)}`, beat = badBeat(g);
+  const lied = !g.results[0].winners[0].name && bluffed(g), key = `${g.hand}.${g.results.length}.${sideAt(g)}.${!!lied}`, beat = badBeat(g);
   if (told !== key) {
     told = key;
-    sound.play(rows.some((r) => r.mine) ? "win" : me()?.total ? "lose" : "pop");
+    sound.play(lied ? "slam" : rows.some((r) => r.mine) ? "win" : me()?.total ? "lose" : "pop");
     if (beat && !rows[0].side) sound.play("slam");
     live.textContent = (beat && !rows[0].side ? `Bad beat. ${beat.id === S.you ? "You were" : nameOf(beat.id) + " was"} ${beat.was} to win. ` : "") + rows.map((r) => `${r.pot ? r.pot + ": " : ""}${r.who} ${r.sum}${r.with ? ", " + r.with : ""}`).concat(wentBack(g) || []).join(". ");
     S.last = { hand: g.hand, off: false, main: S.last?.hand === g.hand ? S.last.main : null };
@@ -1030,7 +1035,7 @@ function onMessage(m) {
       if (old && (moment(old) !== key || old.street !== g.street)) S.missed = false;
       if (old && old.hand !== g.hand) S.did.clear();
       noteMove(old, g);
-      if (old?.tour && g.tour) { const lines = news(old, g); if (lines.length) S.news = { hand: g.phase === "wait" || g.phase === "pay" ? g.hand + 1 : g.hand, lines }; }
+      if (old) { const lines = news(old, g, nameOf); if (lines.length) S.news = { hand: g.phase === "wait" || g.phase === "pay" ? g.hand + 1 : g.hand, lines }; }
       if (S.panel === "pots" && g.pots.length < 2) S.panel = null;
       settleEarly();
       if (p && !worn) { worn = true; if (S.photo && !seat(S.you)?.photo) send({ t: "photo", data: S.photo }); }

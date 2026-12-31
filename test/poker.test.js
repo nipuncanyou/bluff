@@ -821,15 +821,18 @@ function leaks(t, viewer, open = new Set()) {
   // Pirate: the cards dealt last lie face up, until they are thrown away.
   const up = KINDS[open4].up ?? 0;
   if (up) for (const p of t.players) if (p.places && !p.mucked && (p.state === "in" || p.state === "allin")) p.places.slice(-up).forEach((i) => allowed.add(i));
+  // Blind: only people dealt into the hand see the last cards of the others, and never their own before the end.
+  const blind = KINDS[open4].blind ?? 0;
+  if (blind && t.players.some((p) => p.id === viewer && p.places)) for (const p of t.players) if (p.id !== viewer && p.places && !p.mucked && (p.state === "in" || p.state === "allin")) p.places.slice(-blind).forEach((i) => allowed.add(i));
   if (t.twice != null) [1, 2, 3, 5, 7].slice(0, t.board).forEach((i, k) => { if (k >= t.twice) allowed.add(n * (cardsIn(t.live.game)) + i + 8); });
-  for (const p of t.players) if (p.places && (p.shown || (p.id === viewer && !p.left))) p.places.forEach((i) => allowed.add(i));
+  for (const p of t.players) if (p.places && (p.shown || (p.id === viewer && !p.left))) p.places.forEach((i, k) => { if (p.shown || t.phase === "pay" || k < p.places.length - blind) allowed.add(i); });
   const fine = new Set(open);
   for (const i of allowed) fine.add(t.deck[i]).add(t.proof?.salts[i]);
   const view = viewFor(t, viewer);
   if (t.proof) assert.deepEqual(view.proof.seals.splice(0), t.proof.seals); // the seals are for everybody
   return (JSON.stringify(view).match(/"(?:(?:\d+|[JQKA])[SHDC]|s(?:alt)?\d+\.?)"/g) ?? []).map((x) => x.slice(1, -1)).filter((x) => !fine.has(x));
 }
-const VIEW = ["hand", "phase", "street", "actionSeq", "settings", "nextSettings", "button", "buttonSpot", "blinds", "mode", "choosing", "every", "bomb", "boards", "twice", "board2", "board3", "setting", "bonus", "nit", "board", "pots", "toCall", "minTo", "turn", "lastAct", "players", "can", "canShow", "tour", "canRebuy", "canStart", "results", "returned", "proof", "deadline"];
+const VIEW = ["hand", "phase", "street", "actionSeq", "settings", "nextSettings", "button", "buttonSpot", "blinds", "mode", "choosing", "every", "heat", "bomb", "boards", "twice", "board2", "board3", "setting", "bonus", "nit", "board", "pots", "toCall", "minTo", "turn", "lastAct", "players", "can", "canShow", "tour", "canRebuy", "canStart", "results", "returned", "proof", "deadline"];
 const PLAYER = ["id", "spot", "chips", "bet", "total", "state", "sittingOut", "left", "bought", "cards", "order", "ready", "shown", "handName", "handName2", "last", "waiting"];
 
 test("a view has exactly the agreed fields, is a copy, and opens the seals it should", () => {

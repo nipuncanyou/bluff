@@ -29,7 +29,7 @@ while (Date.now() < end) for (const game of games.split(",")) {
     seq = text; views++; hands = Math.max(hands, v.game.hand);
     sock.send(JSON.stringify({ t: "state", now: Date.now(), room: v }));
     await page.waitForTimeout(+gap);
-    if (v.game.every?.i > (globalThis.top ?? 0)) { globalThis.top = v.game.every.i; if ([6, 23].includes(top)) { await page.waitForTimeout(1500); await page.screenshot({ path: `test/shots/every-${top}.png` }); } }
+    if (v.game.every?.i > (globalThis.top ?? 0)) { globalThis.top = v.game.every.i; if ([5, 30].includes(top)) { await page.waitForTimeout(1500); await page.screenshot({ path: `test/shots/every-${top}.png` }); } }
     if (bad.length > 0 && !globalThis.told) { globalThis.told = 1; console.log(bad[0], game, v.game.hand, v.game.phase, v.game.street, JSON.stringify(v.game.results)?.slice(0, 700)); }
   }
 }

@@ -95,7 +95,7 @@ ${GAMES.map((g, i) => `<li><a href="/${g.id}">${picture(g, i < 2 ? "(min-width: 
 <div><dt>The shuffle</dt><dd>Sealed before every deal and checked by your own browser. <a href="/fair">How the cards are dealt</a></dd></div>
 </dl></section>` });
 
-const drawn = (k) => (KINDS[k] ? `<span class="dealt" aria-hidden="true"><span class="own">${Array.from({ length: KINDS[k].cards }, (_, i) => (i >= KINDS[k].cards - (KINDS[k].up ?? 0) ? '<i class="up"></i>' : "<i></i>")).join("")}</span><span class="rows">${`<span>${"<i></i>".repeat(5)}</span>`.repeat(boardsIn(k))}</span></span>` : "");
+const drawn = (k) => (KINDS[k] ? `<span class="dealt" aria-hidden="true"><span class="own">${Array.from({ length: KINDS[k].cards }, (_, i) => (i >= KINDS[k].cards - (KINDS[k].up ?? 0) ? '<i class="up"></i>' : i >= KINDS[k].cards - (KINDS[k].blind ?? 0) ? '<i class="blind"></i>' : "<i></i>")).join("")}</span><span class="rows">${`<span>${"<i></i>".repeat(5)}</span>`.repeat(boardsIn(k))}</span></span>` : "");
 const kindChoice = (k) => `<label><input type="radio" name="kind" value="${k}"${k === "holdem" ? " checked" : ""}><span>${drawn(k)}<strong>${esc((KINDS[k] ?? MODES[k]).name)}</strong> <small>${esc((KINDS[k] ?? MODES[k]).line)}${KINDS[k]?.most ? ` Up to ${KINDS[k].most} players.` : ""}</small></span></label>`;
 const KIND_PICKER = `<fieldset class="choose" id="ways"><legend>Play as</legend>
 <label><input type="radio" name="way" value="cash" checked><span><strong>Cash game</strong> <small>Buy in and leave when you like.</small></span></label>

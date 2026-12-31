@@ -5,3 +5,5 @@ export function bigBet(prev, view, put) {
   return put >= bb * 10 && put * 2 >= before;
 }
 export const isGreat = (name) => /^(five of a kind|royal flush|straight flush|four of a kind|full house|flush)\b/i.test(name ?? "");
+/** Four of a kind or better, by one player in one pot: its five cards leave the table for a moment. */
+export const isMonster = (results) => results?.length === 1 && results[0].winners.length === 1 && /^(five of a kind|royal flush|straight flush|four of a kind)\b/i.test(results[0].winners[0].name ?? "");

@@ -181,7 +181,7 @@ test("whoever was away at the start can come back while one can still join, once
 // ---- every game, one by one ----
 import { KINDS, everyOf, fits } from "../public/poker/games.js";
 test("every game once, one each hand; after the last one the most chips win", () => {
-  assert.equal(new Set(everyOf).size, 23); assert.deepEqual([...everyOf].sort(), Object.keys(KINDS).sort());
+  assert.equal(new Set(everyOf).size, 30); assert.deepEqual([...everyOf].sort(), Object.keys(KINDS).sort());
   for (const n of [2, 5, 8]) {
     const t = table(n, { game: "every", stack: 10000, levelTime: 15 }), played = []; let now = 0; start(t, { now, deck });
     while (!t.tour.over) {
@@ -195,6 +195,6 @@ test("every game once, one each hand; after the last one the most chips win", ()
 });
 test("in a cash game every game comes round again, also for bots", () => {
   const t = createTable({ settings: { game: "every" } }); addPlayer(t, "a", 0); addPlayer(t, "b", 1); let now = 0; const seen = [];
-  while (seen.length < 25) { if (t.hand > seen.length) seen.push(t.live.game); if (t.phase === "bet") { now += 10; act(t, t.turn.id, { move: "fold" }, { now, deck }); } else { now = Math.max(now, nextDeadline(t)); tick(t, { now, deck }); } }
+  while (seen.length < everyOf.length + 2) { if (t.hand > seen.length) seen.push(t.live.game); if (t.phase === "bet") { now += 10; act(t, t.turn.id, { move: "fold" }, { now, deck }); } else { now = Math.max(now, nextDeadline(t)); tick(t, { now, deck }); } }
   assert.deepEqual(seen, [...everyOf, ...everyOf.slice(0, 2)]);
 });

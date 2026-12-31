@@ -2,11 +2,11 @@
 import { h } from "../vdom.js";
 import { GROUPS, KINDS, MODES, boardsIn, fits } from "./games.js";
 
-/** Your cards, those lying open in white, over the boards they are played on. */
+/** Your cards, those lying open in white, those you may not see as an outline, over the boards they are played on. */
 export function dealt(k) {
-  const kind = KINDS[k], up = kind.up ?? 0;
+  const kind = KINDS[k], up = kind.up ?? 0, blind = kind.blind ?? 0;
   return h("span", { class: "dealt", "aria-hidden": "true" },
-    h("span", { class: "own" }, Array.from({ length: kind.cards }, (_, i) => h("i", { key: i, class: i >= kind.cards - up ? "up" : null }))),
+    h("span", { class: "own" }, Array.from({ length: kind.cards }, (_, i) => h("i", { key: i, class: i >= kind.cards - up ? "up" : i >= kind.cards - blind ? "blind" : null }))),
     h("span", { class: "rows" }, Array.from({ length: boardsIn(k) }, (_, i) => h("span", { key: i }, Array.from({ length: 5 }, (_, j) => h("i", { key: j }))))));
 }
 export const groupOf = (k) => Math.max(0, GROUPS.findIndex((g) => g.games.includes(k)));

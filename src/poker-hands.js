@@ -152,8 +152,8 @@ function rankLow(five) {
 
 /** The best hand by the rules of a game (see public/poker/games.js), from these own cards and three to five shared ones. */
 export function bestHand(kind, own, board) {
-  if (kind.wild) return rankWild([...own, ...board]);
   const [least, most] = kind.use;
+  if (kind.wild) return (most < own.length ? [...take(own, most)] : [own]).map((two) => rankWild([...two, ...board])).reduce((a, b) => (b.score > a.score ? b : a));
   if (kind.low !== "only" && least === 0 && most === own.length && own.length + board.length <= 7) return rank([...own, ...board], !!kind.flush);
   let top = null;
   for (let n = Math.max(least, 5 - board.length); n <= most; n++) for (const mine of take(own, n)) for (const shared of take(board, 5 - n)) {
