@@ -700,7 +700,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
         }
         if (found && (!best || found.s > best.s * 1.12)) best = found;
       }
-      if (!best) { L.lost = (L.lost ?? 0) + 1; const k = board.s * 0.4; best = { s: k, z: Array.from({ length: n }, (_, i) => r.board + H * k * 1.1 * (i - (n - 1) / 2)), spot: { x: potX, y: r.pot, g: pot } }; }
+      if (!best) { L.lost = (L.lost ?? 0) + 1; const k = board.s * 0.4, over = Math.max(0, r.board + H * k * (0.55 * (n - 1) + 0.5) - ground(cx, r.pot - ph / 2 - tower - gap).z); /* the last row ends above the pot */ best = { s: k, z: Array.from({ length: n }, (_, i) => r.board - over + H * k * 1.1 * (i - (n - 1) / 2)), spot: { x: potX, y: r.pot, g: pot } }; }
       return { x: 0, s: best.s, gap: W * best.s * 1.11, z: best.z, bets, mid: (best.z[0] + best.z.at(-1)) / 2, pot: { x: best.spot.g.x, z: best.spot.g.z, s: chip.pot }, total: { x: best.spot.x + plus.x, y: best.spot.y + plus.y } };
     };
     const deck = ground(cx, -14, 0.5); // out of the picture, behind the far side of the table
