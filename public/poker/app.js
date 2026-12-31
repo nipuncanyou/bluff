@@ -674,7 +674,7 @@ function dock() {
     if (g.canStart && host) return [head(T.over ? "Play another one?" : "Tournament"), row(text(T.over ? "Same chips for everybody." : `${n} players, ${money(rules().stack)} chips each.`, "ask"), change()), h("div", { key: "moves", class: "moves" }, btn(T.over ? "Play again" : "Start the tournament", deal, "big solid", { key: "deal", id: "do-deal", disabled: locked, "data-do": "deal." + g.hand }))];
     if (g.canStart) return [head(T.over ? "The tournament is over" : "Tournament"), row(text(`Waiting for ${nameOf(S.room.hostId)} to start ${T.over ? "another one" : "it"}`)), moves];
   }
-  if (T?.on && !inHand(p) && !T.in.includes(p.id)) { const o = T.out.find((x) => x.id === p.id); return [head(o ? `You are out, ${nth(o.place)} place` : "A tournament is on"), row(text(`${T.left} players are left. You can watch until the next one.`)), moves]; }
+  if (T?.on && !inHand(p) && !T.in.includes(p.id)) { const o = T.out.find((x) => x.id === p.id); return [head(o ? `You are out, ${nth(o.place)} place` : "A tournament is on"), row(text(`${T.left} players are left. You can watch until the next one.`)), !o && T.open && p.sittingOut ? wide("Join now", () => send({ t: "sitout", on: false }), "solid", "back") : moves]; }
   if (g.canStart && host) {
     if (p.chips === 0 && g.canRebuy) amounts(...room4(p)); // settles how much the button offers
     const go = (cls) => btn("Deal the hand", deal, "big " + cls, { key: "deal", id: "do-deal", disabled: locked, "data-do": "deal." + g.hand });

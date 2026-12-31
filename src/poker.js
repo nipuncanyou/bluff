@@ -152,7 +152,7 @@ const canStart = (t) => t.phase === "wait" && ready(t).length >= 2;
 function recheckStart(t) {
   if (t.phase !== "wait") return;
   if (running(t) && t.tour.in.length < 2) finish(t);
-  if (t.choosing) { if (canStart(t) && t.settings.game === "choice") return; t.choosing = null; t.deadline = null; }
+  if (t.choosing) { if (canStart(t) && t.settings.game === "choice" && (!t.settings.tour || running(t))) return; t.choosing = null; t.deadline = null; }
   if (!(flows(t) && canStart(t))) t.deadline = null;
 }
 
@@ -165,6 +165,7 @@ const MAX_CASHED = 200;
 function cashOut(t, p) {
   t.bank.out += p.chips;
   if (running(t)) return out(t, p.id, t.tour.busts.find((b) => b.id === p.id)?.by ?? null); // whoever leaves a tournament is out of it, chips and all
+  if (t.settings.tour) return; // tournament chips are worth nothing at a normal table
   t.cashed = { ...t.cashed, [p.id]: { chips: p.chips, bought: p.bought, waits: p.waits } };
   const ids = Object.keys(t.cashed);
   if (ids.length > MAX_CASHED) delete t.cashed[ids[0]];
@@ -205,6 +206,7 @@ export function addPlayer(t, id, spot, buyIn = defaultBuy(t.settings), now = nul
 export function removePlayer(t, id, ctx) {
   const p = seated(t, id);
   if (!p) return fail("You are not at this table.");
+  if (running(t) && t.phase === "pay") { p.left = p.sittingOut = true; return done(); } // the hand is settled first: they may have just won it all
   const live = inPlay(t) && isLive(p);
   if (live && (p.state === "allin" || decided(t))) { // the hand plays on, and is cashed out when it ends
     p.left = true;
@@ -253,6 +255,10 @@ export function sitOut(t, id, on, ctx) {
     fold(t, p);
     afterFold(t, now);
   } else p.sittingOut = on;
+  if (!on && running(t) && !p.chips && !t.tour.entries[id] && Number.isFinite(ctx?.now) && stillOpen(t, ctx.now)) { // away at the start, back in time
+    p.chips = p.bought = t.settings.stack; t.bank.in += p.chips;
+    enter(t, p);
+  }
   p.timeouts = 0;
   recheckStart(t);
   return done();
@@ -370,6 +376,7 @@ function deal(t, now, { cards, proof }, game) {
   t.big = place(big);
   t.lastBig = t.big.id;
   t.live = { ...t.settings, game, ...(running(t) ? blindsAt(t, levelAt(t, now)) : null) };
+  if (running(t)) t.tour.had = Object.fromEntries(list.map((p) => [p.id, p.chips]));
   t.hand++;
   t.bomb = t.live.bomb > 0 && t.hand % t.live.bomb === 0;
   if (t.bomb) t.redo = before;
@@ -766,7 +773,7 @@ function knockouts(t) {
   t.tour.busts = t.players.filter((p) => !p.chips && t.tour.in.includes(p.id)).map((p) => {
     const at = all.findLastIndex(({ ids }) => ids.includes(p.id)), rows = t.results.filter((r) => r.pot === Math.max(0, at) && !r.takes), sums = {};
     for (const r of rows) for (const w of r.winners) sums[w.id] = (sums[w.id] ?? 0) + w.amount;
-    return { id: p.id, had: p.total, by: Object.keys(sums).filter((id) => id !== p.id).sort((a, b) => sums[b] - sums[a])[0] ?? null };
+    return { id: p.id, had: t.tour.had?.[p.id] ?? p.total, by: Object.keys(sums).filter((id) => id !== p.id).sort((a, b) => sums[b] - sums[a])[0] ?? null };
   });
   if (t.tour.busts.length) t.deadline += TIME.rebuy * (t.settings.rebuys && t.tour.entries && t.tour.busts.some((b) => t.tour.entries[b.id] <= t.settings.rebuys) ? 1 : 0);
 }
@@ -794,7 +801,7 @@ function sideGames(t) {
   }
   if (t.nit) {
     if (winner && Object.hasOwn(t.nit.wins, winner.id)) t.nit.wins[winner.id]++;
-    const here = t.players.filter((p) => !p.left && Object.hasOwn(t.nit.wins, p.id)), behind = here.filter((p) => t.nit.wins[p.id] < t.nit.need);
+    const here = t.players.filter((p) => !p.left && (!running(t) || t.tour.in.includes(p.id)) && Object.hasOwn(t.nit.wins, p.id)), behind = here.filter((p) => t.nit.wins[p.id] < t.nit.need);
     if (here.length < 2 || !behind.length) t.nit = null;
     else if (behind.length === 1) {
       const [nit] = behind, others = after(here.filter((p) => p !== nit), nit.spot), units = Math.floor(Math.min(nit.chips, t.nit.each * others.length) / UNIT);
@@ -856,7 +863,7 @@ function timeOut(t, now) {
 
 function nextHand(t, ctx) {
   const was = structuredClone(t);
-  try { clear(t); if (running(t)) settle(t); if (flows(t) && ready(t).length >= 2) begin(t, ctx); } catch (err) { Object.assign(t, was); throw err; } // a broken deck changes nothing
+  try { if (running(t)) settle(t); clear(t); if (flows(t) && ready(t).length >= 2) begin(t, ctx); } catch (err) { Object.assign(t, was); throw err; } // a broken deck changes nothing
 }
 
 // ---- what one person may see

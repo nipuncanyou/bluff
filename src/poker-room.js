@@ -9,6 +9,7 @@ import {
 import { botChoice, botDelay, botMove } from "./poker-bots.js";
 import { aboutBots, newMinds, personality, restoreMinds, watch } from "./poker-minds.js";
 import { newDeck } from "./poker-fair.js";
+import { finish, out as leaveTour } from "./poker-tour.js";
 import { houseWay } from "./poker-set.js";
 import { KINDS, gameName } from "../public/poker/games.js";
 import { Room } from "./rooms.js";
@@ -143,6 +144,10 @@ export class PokerRoom extends Room {
     }
     const chips = t.players.reduce((n, p) => n + p.chips, 0);
     Object.assign(t, { hand: old.hand, actionSeq: old.actionSeq + 1, button: old.button, lastBig: old.lastBig, cashed: old.cashed ?? {}, tour: old.tour ?? null, scores: old.scores ?? {}, bank: { in: old.bank.in, out: old.bank.in - chips } });
+    if (t.tour && !t.tour.over) {
+      for (const id of [...t.tour.in]) if (t.tour.in.length > 1 && !t.players.some((p) => p.id === id)) leaveTour(t, id);
+      if (t.tour.in.length < 2 || t.tour.ending) finish(t);
+    }
     this.game = t;
     this.botAt = null;
     this.addLog("That hand hit a problem and was called off. Every bet went back.");

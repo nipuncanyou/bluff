@@ -136,3 +136,44 @@ test("a table with bots plays tournaments to the end by itself: joining late, be
     assert.equal(room.handle(a, { t: "start" }) ?? null, null, "and another one"); assert.ok(room.game.hand && !room.game.tour.over);
   }
 });
+
+// ---- people who go at the wrong moment ----
+/** Steps until `stop`, with everybody calling whatever comes, or going all in. */
+function until(t, now, stop, wild = true) {
+  for (let i = 0; i < 5000 && !stop(t); i++) {
+    if (t.phase === "bet") { const c = choices(t, t.turn.id); now += 1000; assert.ok(act(t, t.turn.id, wild && c.canRaise ? { move: "raise", to: c.max } : c.check ? { move: "check" } : { move: "call" }, { now, deck }).ok); continue; }
+    const due = nextDeadline(t); if (due === null) return null;
+    now = Math.max(now, due); tick(t, { now, deck });
+  }
+  return stop(t) ? now : null;
+}
+test("whoever wins it all and gets up at once has still won", () => {
+  for (let n = 0; n < 20; n++) {
+    const t = table(2, { bounty: 50, paid: 1 }); start(t, { now: 0, deck });
+    const now = until(t, 0, (x) => x.phase === "pay" && x.players.some((p) => !p.chips)); if (now === null) continue;
+    const { id } = t.players.find((p) => p.chips); assert.ok(removePlayer(t, id, { now, deck }).ok);
+    until(t, now, (x) => x.phase === "wait"); assert.equal(t.tour.over[0].id, id); assert.equal(t.tour.over[0].points, 200); return;
+  }
+  assert.fail("nobody won in twenty tries");
+});
+test("a tournament that ends while the dealer picks deals nothing more, and turning one on stops the pick", () => {
+  const t = createTable({ settings: { game: "choice" } }); for (let i = 0; i < 3; i++) addPlayer(t, "p" + i, i);
+  until(t, 0, (x) => x.choosing); assert.ok(setSettings(t, { tour: true, stack: 500 }).ok); assert.equal(t.choosing, null); assert.equal(nextDeadline(t), null);
+  assert.ok(start(t, { now: 0, deck }).ok); assert.ok(t.tour && t.choosing);
+  removePlayer(t, "p0", { now: 1, deck }); removePlayer(t, "p1", { now: 1, deck });
+  assert.ok(t.tour.over); assert.equal(t.choosing, null); assert.equal(nextDeadline(t), null); assert.equal(t.hand, 0);
+});
+test("once the host has ended it nobody comes in, and tournament chips never reach a normal table", () => {
+  const t = table(3, { late: 4, rebuys: 1, rebuy: false }); start(t, { now: 0, deck }); endTour(t);
+  assert.ok(addPlayer(t, "z", 6, undefined, 10).ok); assert.equal(t.players.find((p) => p.id === "z").chips, 0);
+  const now = until(t, 10, (x) => x.phase === "wait"); const { id } = t.tour.over[0]; removePlayer(t, id, { now, deck });
+  assert.ok(setSettings(t, { tour: false }).ok); assert.ok(addPlayer(t, id, 7).ok); assert.equal(t.players.find((p) => p.id === id).chips, 1000);
+});
+test("the nit game never pays somebody who is out, and the places go by the chips before the hand", () => {
+  for (let n = 0; n < 60; n++) run(table(4, { nit: 1, seven: 2, levelTime: 15 }), (t) => { for (const p of t.players) if (p.chips) assert.ok(t.tour.over || t.tour.in.includes(p.id), "chips without being in"); });
+});
+test("whoever was away at the start can come back while one can still join, once", () => {
+  const t = table(3, { late: 1 }); sitOut(t, "p2", true, { now: 0 }); start(t, { now: 0, deck }); assert.ok(!t.tour.in.includes("p2"));
+  assert.ok(sitOut(t, "p2", false, { now: 5000 }).ok); assert.ok(t.tour.in.includes("p2")); assert.equal(t.players.find((p) => p.id === "p2").chips, 500);
+  const late = table(3, { late: 1 }); sitOut(late, "p2", true, { now: 0 }); start(late, { now: 0, deck }); sitOut(late, "p2", false, { now: 61000 }); assert.ok(!late.tour.in.includes("p2"));
+});

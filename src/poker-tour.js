@@ -27,7 +27,7 @@ export const running = (t) => !!t.tour && !t.tour.over;
 export const levelAt = (t, now) => Math.min(STEPS.length - 1, Math.floor((now - t.tour.at) / (t.settings.levelTime * 60_000)));
 export function blindsAt(t, level) { const s = t.settings.smallBlind * STEPS[Math.min(level, STEPS.length - 1)]; return { smallBlind: s, bigBlind: s * 2 }; }
 /** Coming in, or in again, is possible for the first few levels. */
-export const stillOpen = (t, now) => running(t) && levelAt(t, now) < t.settings.late;
+export const stillOpen = (t, now) => running(t) && !t.tour.ending && levelAt(t, now) < t.settings.late;
 
 const setChips = (t, p, n) => { t.bank.out += p.chips; t.bank.in += n; p.chips = n; p.bought = n; };
 export function startTour(t, now, list) {
@@ -60,11 +60,14 @@ export function money(t) {
   const prizes = split.map((x) => Math.floor(pool * x)); prizes[0] += pool - prizes.reduce((a, b) => a + b, 0);
   return { entries: n, all: n * ENTRY, pool, prizes: pool ? prizes : [] };
 }
-/** After a hand: whoever has no chips and did not buy in again is out, the shortest stack before the hand first. True when it is over. */
+/** After a hand: whoever has no chips and did not buy in again is out, the shortest stack before the hand first. Then whoever
+ *  left with chips, and never the last one: they won. True when it is over. */
 export function settle(t) {
   const T = t.tour;
   for (const b of [...T.busts].sort((x, y) => x.had - y.had)) if (!t.players.find((p) => p.id === b.id)?.chips) out(t, b.id, b.by);
   T.busts = [];
+  const gone = T.in.map((id) => t.players.find((p) => p.id === id)).filter((p) => p?.left).sort((x, y) => x.chips - y.chips);
+  for (const p of gone) if (T.in.length > 1) out(t, p.id);
   if (T.in.length > 1 && !T.ending) return false;
   finish(t);
   return true;
