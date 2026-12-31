@@ -133,6 +133,8 @@ Object.assign(TABLE, {
   diceShake: (secs = 0.95) => { for (let t = 0; t < secs; t += 0.045 + Math.random() * 0.03) { bone(t, 0.5 + Math.random() * 0.4); } hiss(0, secs, 0.02, [500, 800], { q: 0.6, up: 0.1, hold: secs * 0.6 }); },
   cupSlam: () => { hiss(0, 0.13, 0.5, 700, { q: 0.4, type: "lowpass" }); knock(118, 0, 0.2, 0.62); knock(64, 0, 0.28, 0.5); for (let i = 0; i < 4; i++) bone(0.03 + i * 0.035 + Math.random() * 0.02, 0.5 - i * 0.1); },
   cupKnock: () => { hiss(0, 0.05, 0.16, 800, { q: 0.5, type: "lowpass" }); knock(170, 0, 0.08, 0.22); },
+  // Two cards tapped on the cloth: a check.
+  tap: () => { hiss(0, 0.035, 0.09, 900, { q: 0.5, type: "lowpass" }); knock(150, 0, 0.05, 0.1); },
   cupLift: () => hiss(0, 0.5, 0.05, [500, 1500], { q: 0.6, up: 0.16 }),
   diceRoll: () => { for (let i = 0; i < 9; i++) bone(i * 0.07 + Math.random() * 0.04, 0.75 - i * 0.06); },
   // One more die that counts: a little higher each time, up to the bid.

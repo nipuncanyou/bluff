@@ -46,7 +46,9 @@ export const TIMES = {
   flop: { after: 180, slide: 600, gap: 170, beat: 260, turn: 720, each: 480, tense: 500 },
   turn: { slide: 600, beat: 280, turn: 760, tense: 700, tenseTurn: 1000 },
   river: { slide: 600, beat: 420, turn: 800, peel: 2000 },
-  show: { turn: 900 },
+  show: { turn: 900, next: 420, most: 1260 }, // everybody all in: one hand after another, however many there are
+  check: { up: 210, down: 170, lift: 0.5 }, // two taps with the cards
+  champion: { wait: 300 },
   win: { pot: 4800, read: 1500, unseen: 800, swept: 250, cut: 520, push: 1300, round: 1750, stop: 140, draw: 700, share: 220, rise: 200, lift: 760, one: 210 },
   monster: { out: 760, each: 90, hold: 1150, back: 640, all: 3200 }, // four of a kind or better: its five cards hang in the air
   twice: { part: 720, gap: 110, each: 300, beat: 380, look: 1300, peel: 1700, cut: 560 },
@@ -1012,6 +1014,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     const now = time(), fresh = !prev || prev.hand !== view.hand;
     const paying = !!view.results && !prev?.results && !jump, settled = moveChips(view, prev, now, fresh, jump, paying, parts);
     moveCards(view, you, prev, now, settled, fresh, jump, paying, parts);
+    if (!jump) taps(view, prev, you);
     if (!paying && !view.results) stages = [];
     if (paying && view.bonus) sidePays(view, you);
     moveDiscs(view, now, jump);
@@ -1019,6 +1022,14 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     if (jump) still = false;
     onChange();
     poke();
+  }
+
+  /** A check: whoever it is taps the table twice with their cards. */
+  function taps(view, prev, you) {
+    const a = view.lastAct, C = TIMES.check;
+    if (a?.move !== "check" || prev.hand !== view.hand || prev.actionSeq === view.actionSeq) return;
+    const mine = [...cards].filter(([k, c]) => k.startsWith(`p:${a.id}:`) && !c.legs.length).map(([, c]) => c);
+    for (let n = 0; n < 2; n++) { const team = []; mine.forEach((c, i) => go(c, c.rest, { at: time(), ms: C.up + C.down, ease: soft, lift: C.lift * c.rest.s, team, end: i ? null : "tap" })); }
   }
 
   // ---- chips ----
@@ -1501,6 +1512,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     // Everything else: hands turned up at the showdown, seats that moved.
     const pots = paying ? turnsOf(view).length : 1, first = pots > 1 ? new Map(wanted(view, you, 0).map((x) => [x.key, x.to])) : null;
     const great = paying && view.results.length === 1 && isGreat(view.results[0].winners[0]?.name) ? view.results[0].winners[0].best : []; // a great hand comes up card by card
+    const opens = [...new Set(list.filter((x) => x.p && cards.get(x.key).rest.flip !== x.to.flip).map((x) => x.p.id))], inTurn = (id) => opens.indexOf(id) * Math.min(TIMES.show.next, TIMES.show.most / Math.max(1, opens.length - 1));
     const pairs = {}, rowTeam = [], shows = parts && list.some((x) => x.p && cards.get(x.key).rest.flip !== x.to.flip);
     for (const x of list) {
       const c = cards.get(x.key), to = first?.get(x.key) ?? x.to;
@@ -1511,8 +1523,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       if (shift && x.p && moved.has(x.p.id)) { // held up while the chips move along
         go(c, to, { at: shift, ms: 780, ease: soft, lift: 0.6, team: pair, done: onChange });
       } else if (c.rest.flip !== to.flip && x.mine && KINDS[view.settings.game]?.blind) go(c, to, { at: Math.max(now, settled) + x.k * 240, ms: 1700, ease: late, lift: 0.03, turn: peeled, end: "flip", done: onChange }); // the first time you see it yourself
-      else if (c.rest.flip !== to.flip) go(c, to, { at: Math.max(now, settled), ms: TIMES.show.turn, ease: both, team: pair, lift: 0.14, curl: 0.4, snd: x.k ? null : "swish", end: "flip", done: onChange });
-      else if (parts && !x.p) go(c, to, { at: Math.max(now, settled) + (shows ? TIMES.show.turn - 200 : 0), ms: TIMES.twice.part, ease: soft, team: rowTeam, snd: x.i ? null : "swish" }); // the board makes room for a second one
+      else if (c.rest.flip !== to.flip) go(c, to, { at: Math.max(now, settled) + inTurn(x.p?.id), ms: TIMES.show.turn, ease: both, team: pair, lift: 0.14, curl: 0.4, snd: x.k ? null : "swish", end: "flip", done: onChange });
+      else if (parts && !x.p) go(c, to, { at: Math.max(now, settled) + (shows ? TIMES.show.turn - 200 + inTurn(opens.at(-1)) : 0), ms: TIMES.twice.part, ease: soft, team: rowTeam, snd: x.i ? null : "swish" }); // the board makes room for a second one
       else if (paying && great.includes(x.id)) { const k = great.indexOf(x.id); go(c, to, { at: paidAt + TIMES.win.rise + k * TIMES.win.one, ms: TIMES.win.lift, ease: both, snd: "card" }); const up = paidAt + TIMES.win.rise + (great.length - 1) * TIMES.win.one + TIMES.win.lift; if (k === great.length - 1) show.blow(up, 0.7, "slam");
         if (isMonster(view.results) && !still) { const M = TIMES.monster, a = aloft(k, great.length); go(c, a, { at: up + 160 + k * M.each, ms: M.out, ease: both, snd: "swish" }); go(c, to, { at: up + 160 + 4 * M.each + M.out + M.hold, ms: M.back, ease: shove }); if (!k) show.blow(up + 160 + 4 * M.each + M.out + M.hold + M.back, 1, "slam"); } }
       else go(c, to, { at: paying ? paidAt + TIMES.win.rise : now, ms: TIMES.win.lift, ease: both, team: pair });
@@ -1556,6 +1568,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       if (!seat || p.state !== "allin" || view.phase === "wait" || (paid4 && p.chips)) continue;
       list.push({ id: p.id, spot: { x: seat.button.x, z: seat.button.z, s: L.button * 1.12, on: p.spot === dealer ? 0.055 * L.button : 0 }, from: seat.home, at: Math.max(now, shoved4.get(p.id) ?? now), bust: paid4 && !p.chips, flipAt: last4 + TIMES.win.push + 500 });
     }
+    const first = view.phase === "wait" && view.tour?.over?.[0], seat1 = first && seats.get(first.id);
+    if (seat1) list.push({ id: "champion", kind: "first", spot: { x: seat1.button.x, z: seat1.button.z, s: L.button * 2.3, on: 0 }, from: { x: 0, z: L.pot.z }, at: now + TIMES.champion.wait });
     // It hangs in front of the pot, as wide as a third of the table on the screen.
     const y = camera.position.y * 0.3, room = size.h - size.top - size.bottom, air = ground(size.w / 2, project(0, 0, L.pot.z).y + room * 0.04, y), wide = project(air.x + 0.5, y, air.z).x - project(air.x - 0.5, y, air.z).x;
     show.sync(list, now, jump, Math.atan(L.tilt), { ...air, y, s: Math.min(size.w * 0.52, room * 0.46) / wide / 0.4 });

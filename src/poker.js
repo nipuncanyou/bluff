@@ -28,7 +28,7 @@ export const UNIT = 5; // smallest chip, and every amount is a multiple of it
 export const SPOTS = 8;
 /** Milliseconds. `payTime` and the deal use them the same way the page does. */
 export const TIME = {
-  card: 260, land: 2600, gather: 1900, settle: 1000, flop: 3300, turn: 2100, river: 2300, runout: 1500,
+  card: 260, land: 2600, gather: 1900, settle: 1000, flop: 3300, turn: 2100, river: 2300, runout: 2400,
   showdown: 1300, show: 1800, pay: 4800, monster: 3200, unseen: 3200, potsShown: 3, between: 1300, bonus: 4200,
   boardFlop: 1250, boardCard: 850, set: 45_000, away: 1400, rebuy: 12_000, // what every further board adds to a street, and the time to lay out the cards
 };

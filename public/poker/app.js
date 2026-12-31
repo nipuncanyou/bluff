@@ -324,7 +324,7 @@ function roll() {
   for (const id of rolling.keys()) if (!chance.list.has(id)) rolling.delete(id);
   for (const [id, c] of chance.list) {
     let r = rolling.get(id);
-    if (!r) rolling.set(id, r = { from: { win: 0, tie: 0 }, to: c, at: t });
+    if (!r) rolling.set(id, r = { from: { win: 1 / chance.list.size, tie: 0 }, to: c, at: t });
     else if (r.to.win !== c.win || r.to.tie !== c.tie) { r.from = r.now; r.to = c; r.at = t; }
     const u = still.matches ? 1 : Math.min(1, (t - r.at) / ROLL), e = 1 - (1 - u) ** 3;
     r.now = u < 1 ? { win: mixed(r.from.win, c.win, e), tie: mixed(r.from.tie, c.tie, e) } : c;
@@ -399,7 +399,7 @@ function winsOf(id) {
   return got == null ? null : h("em", { key: "wins", class: "wins" + (got >= n.need ? " safe" : ""), title: got >= n.need ? "Safe in the nit game" : `Nit game: ${got} of ${n.need} wins` }, Array.from({ length: n.need }, (_, i) => h("i", { key: i, class: i < got ? "on" : null })));
 }
 function labels() {
-  if (game().tour?.over && game().phase === "wait") return [podium(game().tour, S.you)];
+  if (game().tour?.over && game().phase === "wait" && !(S.podiumAt > Date.now())) return [podium(game().tour, S.you)];
   const g = game(), list = [], paying = g.phase === "pay", won = new Map();
   if (paying && allOpen()) for (const r of g.results ?? []) for (const w of r.winners) won.set(w.id, (won.get(w.id) ?? 0) + w.amount);
   for (const p of g.players) {
@@ -518,6 +518,7 @@ function lastHand() {
   const g = game(), l = S.last;
   if (!l || l.off || g.phase === "pay" || g.board.length || g.hand > l.hand + 1) return null;
   const list = l.main ?? l.rows, r = list[0], how = list.length > 1 ? (/half/.test(r.pot) ? "high half of the pot" : /Board/.test(r.pot) ? r.pot.toLowerCase() : `main pot of ${list.length}`) : r.with;
+  if (S.podiumAt > Date.now()) return null; // the winner's plaque is in the air there
   return h("button", { key: "lasthand", type: "button", class: "lasthand", "data-kind": "last", "aria-label": `Last hand: ${past(r)}${how ? ", " + how : ""}. Close`, onclick: () => { l.off = true; render(); } }, h("small", null, "Last hand"), h("span", null, past(r)), how ? h("small", null, how) : null);
 }
 
@@ -1036,6 +1037,7 @@ function onMessage(m) {
       if (old && old.hand !== g.hand) S.did.clear();
       noteMove(old, g);
       if (old) { const lines = news(old, g, nameOf); if (lines.length) S.news = { hand: g.phase === "wait" || g.phase === "pay" ? g.hand + 1 : g.hand, lines }; }
+      if (old && g.tour?.over && g.phase === "wait" && !(old.tour?.over && old.phase === "wait") && !table?.flat) { S.podiumAt = Date.now() + 3300; setTimeout(render, 3350); } // the winner is given their plaque first
       if (S.panel === "pots" && g.pots.length < 2) S.panel = null;
       settleEarly();
       if (p && !worn) { worn = true; if (S.photo && !seat(S.you)?.photo) send({ t: "photo", data: S.photo }); }

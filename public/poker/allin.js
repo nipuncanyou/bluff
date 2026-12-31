@@ -1,6 +1,7 @@
 // What the table does when somebody puts in everything: the dealer tosses a red plaque that turns in the air, hangs there
 // long enough to be read, and slams down beside the player. While the last cards come, the lamp closes in on the board.
 // When the hand is over the plaque goes back, or, for somebody who lost their last chip, it is turned over: BUST.
+// Whoever wins a tournament gets a green one: 1ST. It stays with them until the next one begins.
 // All of it is for show. It covers no card once it lies, and the game never waits for it.
 const clamp = (t) => Math.min(1, Math.max(0, t)), mix = (a, b, t) => a + (b - a) * t, soft = (t) => t * t * (3 - 2 * t);
 const TOSS = 2100, UP = 0.34, HANG = 0.66; // up and turning, then nearly still in front of you, then down
@@ -17,14 +18,14 @@ export function createAllIn(T, { scene, kit, sheet, lamp, ambient, canvas, sound
     lines.forEach((t, i) => c.fillText(t, 256, 268 + (i - (lines.length - 1) / 2) * px * 0.88));
   }));
   const plastic = (o) => new T.MeshPhysicalMaterial({ roughness: 0.7, envMapIntensity: 0.15, specularIntensity: 0.12, ...o }) /* matt: a shine would turn the red pink */;
-  const front = plastic({ map: face(["ALL", "IN"], 190, RED, INK) }), side = plastic({ color: RED }), lost = plastic({ map: face(["BUST"], 170, "#1B1918", INK) }), white = new T.Color("#FFFFFF"), red = new T.Color(RED);
-  const skins = [side, front, front], bust = [side, front, lost]; // the word for losing is only on it once somebody has
+  const front = plastic({ map: face(["ALL", "IN"], 190, RED, INK) }), side = plastic({ color: RED }), lost = plastic({ map: face(["BUST"], 170, "#1B1918", INK) }), best = plastic({ map: face(["1ST"], 210, "#F4F3EF", "#17573F") }), rim = plastic({ color: "#17573F" }), white = new T.Color("#FFFFFF"), red = new T.Color(RED);
+  const skins = [side, front, front], bust = [side, front, lost], first = [rim, best, best]; // the word for losing is only on it once somebody has
   const all = new Map(); // id -> plaque
   const blows = []; // when something heavy lands: {at, how}
   let force = 1, flying = false, shaken = -1e9, dim = 0, want = 0, seen = 0, angle = 0.6, power = 300;
 
-  function make() {
-    const m = new T.Mesh(shape, skins);
+  function make(kind) {
+    const m = new T.Mesh(shape, kind === "first" ? first : skins);
     m.castShadow = m.receiveShadow = true; m.visible = false; m.rotation.order = "XYZ";
     scene.add(m);
     return m;
@@ -38,7 +39,7 @@ export function createAllIn(T, { scene, kit, sheet, lamp, ambient, canvas, sound
     for (const q of list) {
       let p = all.get(q.id);
       if (p?.leg === "home") { drop(q.id); p = null; }
-      if (!p) all.set(q.id, p = { m: make(), leg: jump ? "lies" : "toss", at: q.at, from: q.from, landed: jump, over: 0, tilt, air });
+      if (!p) all.set(q.id, p = { m: make(q.kind), leg: jump ? "lies" : "toss", at: q.at, from: q.from, landed: jump, over: 0, tilt, air });
       p.spot = q.spot; p.on = q.spot.on ?? 0;
       if (q.bust && !p.bust) { p.bust = true; if (jump) { p.over = 1; p.m.material = bust; } else p.flipAt = q.flipAt; }
       if (p.leg === "lies") lie(p, p.over);
@@ -79,7 +80,7 @@ export function createAllIn(T, { scene, kit, sheet, lamp, ambient, canvas, sound
       }
     }
     // Close to the lamp it would wash out.
-    front.color.copy(white).multiplyScalar(mix(1, near * 0.8, high)); side.color.copy(red).multiplyScalar(mix(1, near, high));
+    front.color.copy(white).multiplyScalar(mix(1, near * 0.8, high)); best.color.copy(front.color); side.color.copy(red).multiplyScalar(mix(1, near, high));
     const up = high > 0.3;
     if (up !== flying) { flying = up; onAir(); }
     while (blows.length && blows[0].at <= now) { const b = blows.shift(); if (now !== Infinity) { shaken = now; force = b.how; sound(b.snd); } }
@@ -107,6 +108,6 @@ export function createAllIn(T, { scene, kit, sheet, lamp, ambient, canvas, sound
     /** 0: the whole table is lit. 1: only the middle. */
     light(to, now, jump) { if (want !== to && dim === want) seen = now; want = to; if (jump) dim = to; },
     busy: () => dim !== want || blows.length > 0 || [...all.values()].some((p) => p.leg !== "lies" || p.flipAt != null),
-    dispose() { for (const id of [...all.keys()]) drop(id); shape.dispose(); for (const s of [front, side, lost]) s.dispose(); canvas.style.transform = ""; },
+    dispose() { for (const id of [...all.keys()]) drop(id); shape.dispose(); for (const s of [front, side, lost, best, rim]) s.dispose(); canvas.style.transform = ""; },
   };
 }
