@@ -79,7 +79,7 @@ async function newRoom(app, settings) {
   return (await res.json()).id;
 }
 
-const GAME = ["actionSeq", "blinds", "board", "board2", "bomb", "bonus", "button", "buttonSpot", "can", "canRebuy", "canShow", "canStart", "deadline", "hand", "lastAct", "minTo", "nextSettings", "nit", "phase", "players", "pots", "proof", "results", "returned", "settings", "street", "toCall", "turn", "twice"];
+const GAME = ["actionSeq", "blinds", "board", "board2", "bomb", "bonus", "bots", "button", "buttonSpot", "can", "canRebuy", "canShow", "canStart", "choosing", "deadline", "hand", "lastAct", "minTo", "mode", "nextSettings", "nit", "phase", "players", "pots", "proof", "results", "returned", "settings", "street", "toCall", "turn", "twice"];
 const PLAYER = ["bet", "bought", "cards", "chips", "handName", "handName2", "id", "last", "left", "name", "removing", "shown", "sittingOut", "spot", "state", "total", "waiting"];
 
 class Client {
@@ -799,7 +799,8 @@ test("http: the poker page and which game a code belongs to", async () => {
   const id = await newRoom(app);
   assert.deepEqual(await (await fetch(`${app.url}/api/rooms/${id}`)).json(), { game: "poker" });
   const page = fileURLToPath(new URL("../public/poker/index.html", import.meta.url));
-  for (const p of ["/poker", "/poker/", `/p/${id}`, `/p/${id}/`]) {
+  assert.match(await (await fetch(app.url + "/poker")).text(), /<title>Poker with friends/);
+  for (const p of [`/p/${id}`, `/p/${id}/`]) {
     const res = await fetch(app.url + p);
     assert.equal(res.status, existsSync(page) ? 200 : 404, p);
     if (res.ok) assert.equal(await res.text(), await readFile(page, "utf8"));

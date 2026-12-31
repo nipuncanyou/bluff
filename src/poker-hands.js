@@ -23,20 +23,21 @@ const one = (v) => ONE[v] ?? String(v);
 const many = (v) => `${one(v)}s`;
 
 /** The top rank of the best straight among these ranks (bit 2 to 14), or 0. A-2-3-4-5 is 5. */
-function straightTop(bits) {
+function straightTop(bits, short) {
+  if (short && bits & (1 << 14)) bits |= 1 << 5; // without 2 to 5 the ace stands below the 6
   if (bits & (1 << 14)) bits |= 2; // the ace is also a one
   for (let top = 14; top >= 5; top--) if (((bits >> (top - 4)) & 31) === 31) return top;
   return 0;
 }
 /** One card of each rank from top down to top - 4, out of cards sorted high to low. */
-function run(cards, top) {
+function run(cards, top, short) {
   const five = [];
-  for (let v = top; v > top - 5; v--) five.push(cards.find((c) => c.value === (v === 1 ? 14 : v)));
+  for (let v = top; v > top - 5; v--) five.push(cards.find((c) => c.value === (v === 1 || (short && v === 5) ? 14 : v)));
   return five;
 }
 
-/** Ranks five to seven different cards. Anything else is a mistake in the caller and throws. */
-export function rank(ids) {
+/** Ranks five to seven different cards. short: a deck without 2 to 5, where a flush beats a full house. Anything else is a mistake in the caller and throws. */
+export function rank(ids, short = false) {
   if (!Array.isArray(ids) || ids.length < 5 || ids.length > 7) throw new RangeError("rank needs five to seven cards");
   const cards = [];
   const count = new Array(15).fill(0);
@@ -60,8 +61,8 @@ export function rank(ids) {
   let flush = null;
   if (suit >= 0) {
     flush = cards.filter((c) => c.suit === suit);
-    const top = straightTop(flush.reduce((b, c) => b | (1 << c.value), 0));
-    if (top) return done(STRAIGHT_FLUSH, run(flush, top), [top], top === 14 ? "Royal flush" : `Straight flush, ${one(top)} high`);
+    const top = straightTop(flush.reduce((b, c) => b | (1 << c.value), 0), short);
+    if (top) return done(STRAIGHT_FLUSH, run(flush, top, short), [top], top === 14 ? "Royal flush" : `Straight flush, ${one(top)} high`);
   }
 
   // The two biggest groups of one rank, the bigger group first, then the higher rank.
@@ -77,13 +78,13 @@ export function rank(ids) {
     const five = fill(of(a, 4), a);
     return done(QUADS, five, [a, five[4].value], `Four of a kind, ${many(a)}`);
   }
-  if (count[a] === 3 && count[b] >= 2) return done(FULL, [...of(a, 3), ...of(b, 2)], [a, b], `Full house, ${many(a)} full of ${many(b)}`);
+  if (count[a] === 3 && count[b] >= 2) return done(short ? FLUSH : FULL, [...of(a, 3), ...of(b, 2)], [a, b], `Full house, ${many(a)} full of ${many(b)}`);
   if (flush) {
     const five = flush.slice(0, 5);
-    return done(FLUSH, five, five.map((c) => c.value), `Flush, ${one(five[0].value)} high`);
+    return done(short ? FULL : FLUSH, five, five.map((c) => c.value), `Flush, ${one(five[0].value)} high`);
   }
-  const top = straightTop(bits);
-  if (top) return done(STRAIGHT, run(cards, top), [top], `Straight, ${one(top)} high`);
+  const top = straightTop(bits, short);
+  if (top) return done(STRAIGHT, run(cards, top, short), [top], `Straight, ${one(top)} high`);
   if (count[a] === 3) {
     const five = fill(of(a, 3), a);
     return done(TRIPS, five, [a, five[3].value, five[4].value], `Three of a kind, ${many(a)}`);

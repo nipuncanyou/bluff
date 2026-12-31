@@ -1,4 +1,5 @@
 import { h, patch } from "../vdom.js";
+import { KINDS, MODES, cardsIn, gameName, gamesOf, kindsOf } from "./games.js";
 import { connect } from "../net.js";
 import { load, save } from "../store.js";
 import * as sound from "../sound.js";
@@ -37,7 +38,7 @@ const seat = (id) => S.room.seats.find((s) => s.id === id);
 const nameOf = (id) => player(id)?.name ?? seat(id)?.name ?? "Somebody";
 const now = () => Date.now() + S.skew;
 /** The rules the next hand will have: that is what the settings page shows and what a new stack is measured by. */
-const rules = () => ({ ...OLD, ...game()?.settings, ...game()?.nextSettings, ...S.tune });
+const rules = () => ({ ...OLD, ...game()?.settings, ...(game()?.mode ? { game: game().mode } : null), ...game()?.nextSettings, ...S.tune });
 const big = () => game()?.settings?.bigBlind ?? 10;
 const can = () => (S.barred ? null : game()?.can ?? null);
 /** One decision, and only that one. A tap, a lock and an open raise panel all belong to a key like this. */
@@ -212,7 +213,7 @@ const BOOK = "poker.seal." + roomId;
 const fairness = () => (checker ??= import("./fair.js").then((m) => (watcher = m.watchHand()), () => null));
 const opened = (proof) => { for (const k of ["opened", "open", "seen", "cards"]) if (Array.isArray(proof?.[k])) return proof[k].filter((x) => x && x.card); return []; };
 const laid = follow({ load: (k) => load(`${BOOK}.${k}`), save: (k, v) => save(`${BOOK}.${k}`, v) });
-const lay = (g) => laid.note(g.hand, { dealing: g.phase === "deal", button: g.buttonSpot ?? -1, holes: g.settings.game === "omaha" ? 4 : 2, players: g.players, board: g.board, board2: g.board2, twice: g.twice });
+const lay = (g) => laid.note(g.hand, { dealing: g.phase === "deal", button: g.buttonSpot ?? -1, holes: cardsIn(g.settings.game), players: g.players, board: g.board, board2: g.board2, twice: g.twice });
 async function note4check(hand, proof) {
   if (!proof?.root && !proof?.seals) return;
   await fairness();
@@ -280,7 +281,7 @@ function count(job) {
     counter ??= new Worker("/poker/odds-worker.js", { type: "module" });
     counter.onmessage = ({ data }) => got(data);
     counter.onerror = () => { counter = { postMessage: here }; here(); }; // an old browser counts on the page
-    counter.postMessage({ key: job.key, hands: job.hands, board: job.board, omaha: job.omaha, board2: job.board2 });
+    counter.postMessage({ key: job.key, hands: job.hands, board: job.board, short: job.short, board2: job.board2 });
   } catch { counter = { postMessage: here }; here(); }
 }
 /** Asked for again whenever another card lies open. Until the answer is there, the last one stands. */
@@ -294,7 +295,7 @@ function noteChance() {
   const up2 = g.board2?.filter((c) => turned([c])).length, board2 = g.board2 ? g.board2.slice(0, up2 < 3 ? 0 : up2) : null, key = [g.hand, ...live.map((p) => p.id + p.cards.join("")), ...board, "", ...board2 ?? []].join();
   if (key === chance.asked) return;
   chance.asked = key;
-  count({ key, ids: live.map((p) => p.id), hands: live.map((p) => p.cards), board, omaha: g.settings.game === "omaha", board2 });
+  count({ key, ids: live.map((p) => p.id), hands: live.map((p) => p.cards), board, short: g.settings.game === "short", board2 });
 }
 /** "68%", or "Split 96%" when sharing the pot is the likely end. */
 function chanceOf(id) {
@@ -439,7 +440,7 @@ function beaten(w) {
   const g = game(), lost = g.players.filter((p) => p.id !== w.id && inHand(p) && p.handName && p.cards?.[0]);
   if (!w.name || !lost.length || g.board.length < 5) return "";
   let p = lost.find((x) => x.id === S.you) ?? lost[0];
-  if (p.id !== S.you && lost.length > 1) try { const o = odds(lost.map((x) => x.cards), g.board); p = lost[o.findIndex((x) => x.win || x.tie)] ?? p; } catch { /* the first one will do */ }
+  if (p.id !== S.you && lost.length > 1) try { const o = odds(lost.map((x) => x.cards), g.board, { short: g.settings.game === "short" }); p = lost[o.findIndex((x) => x.win || x.tie)] ?? p; } catch { /* the first one will do */ }
   return why(w.name, p.handName);
 }
 /** Said once, in the middle of the table; the next hand never waits for it. */
@@ -608,7 +609,9 @@ function dock() {
     if (!S.last.off && !spot(done)) return [banner(done, null), g.canShow ? wide("Show my cards", () => send({ t: "show" }), "line", "show") : moves];
     return [head("Hand over"), row(g.canShow ? btn("Show my cards", () => send({ t: "show" }), "line show", { key: "show", "data-do": `${g.hand}.show` }) : wentBack(g) ? text(wentBack(g) + ".") : null), moves];
   }
-  const host = S.room.hostId === S.you;
+  const host = S.room.hostId === S.you, pick = g.choosing;
+  if (pick && !pick.game && pick.id === S.you) return [h("div", { key: "head", class: "head mine" }, h("strong", { class: "fit" }, "You deal. Pick the game"), clock(pick.deadline, 12000)), h("div", { key: "games", class: "gamepick", role: "group", "aria-label": "Pick the game" }, kindsOf.map((k) => btn([h("b", null, KINDS[k].name), h("small", null, KINDS[k].line)], () => send({ t: "choose", game: k }), "size", { key: k, "data-do": `choose.${k}.${g.hand}` })))];
+  if (pick) return [head(pick.game ? `${pick.id === S.you ? "You picked" : `${nameOf(pick.id)} picks`} ${gameName(pick.game)}` : `${nameOf(pick.id)} is picking the game`), row(text(pick.game ? KINDS[pick.game].line : "Dealer's choice: a new game every hand.")), moves];
   if (g.canStart && host) {
     if (p.chips === 0 && g.canRebuy) amounts(...room4(p)); // settles how much the button offers
     const go = (cls) => btn("Deal the hand", deal, "big " + cls, { key: "deal", id: "do-deal", disabled: locked, "data-do": "deal." + g.hand });
@@ -661,6 +664,7 @@ function menu() {
       btn(S.copied ? "Link copied" : "Copy link", copy, "line"),
       host && S.room.seats.length < 8 ? btn("Add a bot", () => send({ t: "addBot" }), "line") : null,
       btn(host ? "Table settings" : "Table rules", () => open("setup"), "line"),
+      g.bots?.length ? btn("The bots", () => open("bots"), "line") : null,
       btn("What beats what", () => open("ranks"), "line"),
       btn(S.checks?.ok && S.checks.checked ? `Shuffle check: hand ${S.checks.hand} passed` : "Check the shuffle", () => open("fair"), "line"),
       p && g.canRebuy && p.chips > 0 && room4(p) ? btn("Add chips", () => open("chips"), "line") : null,
@@ -691,23 +695,26 @@ function setup() {
     row("Deals by itself", host ? picks([true, false], r.autoStart, (v) => tune("autoStart", v), yes, "Deals by itself") : val(r.autoStart ? "Yes" : "No, the host deals")),
     row("Turn time", host ? picks([15, 30, 60, 0], r.turnTime, (v) => tune("turnTime", v), time, "Turn time") : val(r.turnTime ? `${r.turnTime} seconds` : "No limit")),
     h("h3", null, "Game"),
-    row("Cards", host ? picks(["holdem", "omaha"], r.game, (v) => tune("game", v), (v) => (v === "omaha" ? "Omaha" : "Hold'em"), "Cards") : val(r.game === "omaha" ? "Omaha" : "Hold'em"), r.game === "omaha" ? "Four cards each. Your hand uses exactly two of them." : "Two cards each."),
+    h("div", { key: "game", class: "opt games" }, h("span", null, "Cards"), host ? picks(gamesOf, r.game, (v) => tune("game", v), gameName, "Cards") : val(gameName(r.game)), h("small", null, (KINDS[r.game] ?? MODES[r.game]).line)),
     row("Run it twice", host ? picks([true, false], r.twice, (v) => tune("twice", v), yes, "Run it twice") : val(yes(r.twice)), "All in: two boards, half the pot on each."),
     row("Bomb pot", host ? step("bomb", "Bomb pot", [0, 3, 5, 10], (v) => (v ? `Every ${v}` : "Off")) : val(r.bomb ? `Every ${r.bomb} hands` : "Off"), `Everybody puts in ${bb(2)} and the flop comes at once.`),
-    row("7-2 game", host ? step("seven", "7-2 game", [0, 1, 2, 5, 10], bb) : val(bb(r.seven)), r.game === "omaha" ? "Only in Hold'em." : "Win with a 7 and a 2, and everybody pays you this."),
+    row("7-2 game", host ? step("seven", "7-2 game", [0, 1, 2, 5, 10], bb) : val(bb(r.seven)), !["holdem", "mix", "choice"].includes(r.game) ? "Only in Hold'em." : "Win with a 7 and a 2, and everybody pays you this."),
     row("Nit game", host ? step("nit", "Nit game", [0, 1, 2, 3], (v) => (v ? `${v} win${v > 1 ? "s" : ""}` : "Off")) : val(r.nit ? `${r.nit} win${r.nit > 1 ? "s" : ""}` : "Off"), `The last one without enough wins pays everybody ${bb(5)}.`),
     h("p", null, `${host ? "Changes start with the next hand." : "Only the host can change these."} When the time runs out, you check if it is free and fold if it is not.`));
 }
 
-const HANDS = [
+const ALL_HANDS = [
   ["Royal flush", "10 to Ace, one suit", "10S JS QS KS AS", 5], ["Straight flush", "Five in a row, one suit", "5H 6H 7H 8H 9H", 5], ["Four of a kind", "All four of one card", "9S 9H 9D 9C KD", 4],
   ["Full house", "Three of one, two of another", "QS QH QD 4S 4C", 5], ["Flush", "Any five of one suit", "2D 6D 9D JD KD", 5], ["Straight", "Five in a row, any suits", "4C 5D 6S 7H 8C", 5],
   ["Three of a kind", "Three of one card", "7S 7H 7D 2C KS", 3], ["Two pair", "Two different pairs", "JS JD 5H 5C AS", 4], ["Pair", "Two of one card", "AH AC 3D 8S QD", 2], ["High card", "None of these", "AD 10C 8H 5S 3C", 1],
 ];
+// Without 2s to 5s: a flush is above a full house, and the examples use cards that are in the deck.
+const SHORT = [0, 1, 2, 4, 3, 5, 6, 7, 8, 9].map((i) => ({ 1: ["Straight flush", "Five in a row, one suit", "6H 7H 8H 9H 10H", 5], 3: ["Full house", "Three of one, two of another", "QS QH QD 7S 7C", 5], 4: ["Flush", "Any five of one suit", "6D 8D 9D JD KD", 5], 5: ["Straight", "Five in a row, any suits", "6C 7D 8S 9H 10C", 5], 6: ["Three of a kind", "Three of one card", "7S 7H 7D 9C KS", 3], 7: ["Two pair", "Two different pairs", "JS JD 8H 8C AS", 4], 8: ["Pair", "Two of one card", "AH AC 7D 9S QD", 2], 9: ["High card", "None of these", "AD QC 9H 8S 6C", 1] })[i] ?? ALL_HANDS[i]);
 function ranks() {
+  const HANDS = game()?.settings.game === "short" ? SHORT : ALL_HANDS;
   const mine = me()?.handName?.toLowerCase() ?? "", at = mine ? HANDS.findIndex(([n]) => mine.startsWith(n.toLowerCase()) || (n === "Pair" && /^(one )?pair/.test(mine)) || (n === "High card" && /^(\w+ high$|high card)/.test(mine))) : -1;
   return aside("ranks", "What beats what", true,
-    h("p", null, game()?.settings.game === "omaha" ? "You get four cards of your own. Five more are shared in the middle. Your hand is exactly two of yours with three of the middle, and the best hand takes the pot." : "You get two cards of your own. Up to five more are shared in the middle. Your best five of those seven are your hand, and the best hand takes the pot."),
+    h("p", null, (KINDS[game()?.settings.game] ?? KINDS.holdem).how),
     h("p", null, "Best at the top."),
     h("ol", { class: "ranks" }, HANDS.map(([n, d, cards, k], i) => h("li", { key: n, class: i === at ? "you" : null }, h("span", { class: "mini", "aria-hidden": "true" }, cards.split(" ").map((c, j) => cardFace(c, 34, j < k ? "" : "rest", { key: c }))), h("span", { class: "txt" }, h("b", null, n, null), h("small", null, i === at ? h("em", null, "You have this now") : d))))));
 }
@@ -740,21 +747,29 @@ function chips() {
 
 /** What is special about this table, or else only the number of the hand. */
 function about(g) {
-  const w = g.nit?.wins[S.you], list = [g.settings.game === "omaha" ? "Omaha" : null, g.bomb ? "Bomb pot" : null, w == null ? null : w >= g.nit.need ? "Nit game: safe" : `Nit game: ${w} of ${g.nit.need}`].filter(Boolean);
+  const w = g.nit?.wins[S.you], list = [g.phase !== "wait" && (g.mode ?? "holdem") !== "holdem" || g.settings.game !== "holdem" ? gameName(g.settings.game) : null, g.bomb ? "Bomb pot" : null, w == null ? null : w >= g.nit.need ? "Nit game: safe" : `Nit game: ${w} of ${g.nit.need}`].filter(Boolean);
   return list.length ? list.join(", ") : `Hand ${money(g.hand)}`;
 }
 const note = () => (S.note ? h("p", { key: "note", class: "note", role: "alert" }, S.note) : null);
-const PANELS = { setup, ranks, fair, pots, chips };
+/** Who the bots are, how they feel, and what each has noticed about you. Nothing here comes from anybody's cards. */
+function minds() {
+  const g = game(), list = g.bots ?? [], mine = !!me();
+  return aside("bots", "The bots", true,
+    h("p", null, mine ? "They remember what everybody at the table could see: your bets, your folds and the hands you showed. Never your hidden cards." : "They remember what everybody at the table could see. Never hidden cards."),
+    h("ul", { class: "minds" }, list.map((b) => h("li", { key: b.id }, h("div", null, h("b", null, nameOf(b.id)), h("span", null, b.style)), h("p", null, b.line), h("dl", null, h("dt", null, "Mood"), h("dd", { class: b.mood === "Calm" ? null : "hot" }, b.mood), b.read ? [h("dt", { key: "t" }, "On you"), h("dd", { key: "d" }, b.read)] : null)))),
+    list.length ? null : h("p", null, "There is no bot at this table."));
+}
+const PANELS = { setup, ranks, fair, pots, chips, bots: minds };
 function view() {
-  if (!roomId) return [h("main", { key: "home", class: "home" }, h("h1", null, "POKER"), h("div", { class: "homedock" }, h("p", null, "Hold'em or Omaha with your friends, at one table."), btn(S.creating ? "Creating" : "Create a table", create, "solid big", { disabled: S.creating }), h("small", null, "2 to 8 players. Play chips, no sign-up."), h("a", { href: "/", class: "all" }, "All games"))), note()];
+  if (!roomId) return [h("main", { key: "home", class: "home" }, h("h1", null, "POKER"), h("div", { class: "homedock" }, h("p", null, "Hold'em, Omaha and more with your friends, at one table."), btn(S.creating ? "Creating" : "Create a table", create, "solid big", { disabled: S.creating }), h("small", null, "2 to 8 players. Play chips, no sign-up."), h("a", { href: "/", class: "all" }, "All games"))), note()];
   if (S.gone) return [h("main", { key: "gone", class: "gone" }, h("h1", null, "This table is gone"), h("p", null, "Tables close after a day without players."), btn("Create a table", create, "solid big")), note()];
   if (!S.room) return [h("main", { key: "wait", class: "gone" }, h("p", null, S.conn === "lost" ? "Cannot reach the table. Trying again." : "Opening the table"))];
   const g = game(), modal = S.menu || S.panel;
   return [
     h("header", { key: "bar", class: "bar", inert: !!modal }, h("span", { class: "mark" }, h("img", { src: "/site/logo.svg", alt: "", width: 26, height: 26 }), "Poker"), h("p", { class: "rules" }, h("b", { "aria-label": `Small blind ${money(g.settings.smallBlind)}, big blind ${money(g.settings.bigBlind)}` }, `Blinds ${money(g.settings.smallBlind)} / ${money(g.settings.bigBlind)}`), g.hand ? h("span", null, about(g)) : null),
       h("div", { class: "tools" }, btn(navigator.share ? "Invite" : S.copied ? "Copied" : "Copy link", invite, "flat"), btn("Menu", () => { S.panel = null; S.menu = true; render(); focusPanel(); }, "flat", { id: "menu", "aria-haspopup": "dialog" }))),
-    h("div", { key: "labels", class: "labels", inert: !!modal }, labels()),
-    h("section", { key: "dock", class: "dock" + (me() ? can() && !S.sent && !S.barred ? " now" : "" : " sitting"), inert: !!modal, "aria-label": "Your move" }, dock()),
+    h("div", { key: "labels", class: "labels" + (table?.inAir?.() ? " air" : ""), inert: !!modal }, labels()),
+    h("section", { key: "dock", class: "dock" + (me() ? (can() && !S.sent && !S.barred) || (game().choosing?.id === S.you && !game().choosing.game) ? " now" : "" : " sitting"), inert: !!modal, "aria-label": "Your move" }, dock()),
     S.menu ? menu() : PANELS[S.panel]?.() ?? null, note(),
   ];
 }

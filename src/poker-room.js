@@ -3,11 +3,13 @@
 // what, when the clock runs, and which log lines everybody reads.
 import { randomInt } from "node:crypto";
 import {
-  SPOTS, act, addPlayer, choices, cleanSettings, createTable, defaultBuy, nextDeadline, rebuy, removePlayer, setSettings, show, sitOut,
+  SPOTS, act, addPlayer, choices, choose, cleanSettings, createTable, defaultBuy, nextDeadline, rebuy, removePlayer, setSettings, show, sitOut,
   start, tick, viewFor,
 } from "./poker.js";
-import { botDelay, botMove } from "./poker-bots.js";
+import { botChoice, botDelay, botMove } from "./poker-bots.js";
+import { aboutBots, newMinds, personality, restoreMinds, watch } from "./poker-minds.js";
 import { newDeck } from "./poker-fair.js";
+import { gameName } from "../public/poker/games.js";
 import { Room } from "./rooms.js";
 
 const rng = () => randomInt(2 ** 47) / 2 ** 47;
@@ -22,6 +24,9 @@ const LATE = 1000; // a tap sent in time may arrive this much after the clock ra
 const WAKE_GRACE = 10_000;
 const BOT_MIN = 1900;
 const BOT_MAX = 6000;
+const SAY_AFTER = 3400; // the result has to be seen first
+// What a bot says after a big pot, as places in the list of words in public/poker/app.js.
+const SAYS = { beat: [5, 6, 7], lost: [5, 8], won: [3, 8], stole: [1, 3] };
 const SUITS = { S: "spades", H: "hearts", D: "diamonds", C: "clubs" };
 const STREETS = { 3: "Flop", 4: "Turn", 5: "River" };
 const MOVES = ["fold", "check", "call", "raise"];
@@ -44,6 +49,9 @@ export class PokerRoom extends Room {
     this.leaving = new Map(); // id -> engine time: removed by the host, but this hand is still theirs
     this.botAt = null; // {id, key, at}: when the next bot moves
     this.buyIn = undefined; // what the person sitting down right now asked for
+    this.minds = newMinds(); // what the bots remember of everybody here, and their moods
+    this.choiceAt = null; // {key, id, at}: when a bot picks the game
+    this.saying = null; // {id, k, at}: what a bot says next, in engine time
     this.sealed = null; // root of the last deck whose seals were sent out
   }
 
@@ -67,12 +75,29 @@ export class PokerRoom extends Room {
       ...v,
       deadline: wall(v.deadline),
       turn: v.turn && { ...v.turn, deadline: wall(this.turnEnd(v.turn)) },
+      choosing: v.choosing && { ...v.choosing, deadline: wall(v.choosing.deadline) },
       players: v.players.map((p) => ({ ...p, name: this.nameOf(p.id), removing: this.leaving.has(p.id) })),
+      bots: aboutBots(this.minds, this.bots(), this.seat(id) ? id : null),
     };
   }
 
   /** room.settings is what the host asked for; game.settings is what this hand is played with. */
   sharedView() { return { ...super.sharedView(), settings: this.game.settings }; }
+
+  bots() { return new Map(this.seats.filter((s) => s.bot).map((s) => [s.id, s.name])); }
+
+  /** The bots take in what a stranger at the table could see, and nothing else. A fault here never stops the game. */
+  learn(before, after, acted) {
+    try {
+      const said = watch(this.minds, before, after, acted, this.bots());
+      if (!said || rng() > personality(said.name).chatty) return;
+      const list = SAYS[said.why];
+      this.saying = { id: said.id, k: list[Math.floor(rng() * list.length)], at: this.gameNow() + SAY_AFTER };
+    } catch (err) {
+      console.error(`room ${this.id}: the bots lost their memory`, err);
+      this.minds = newMinds();
+    }
+  }
 
   // ---- changing it ----
   /** Everything that changes the table goes through here: on a copy, so a throw leaves nothing half done.
@@ -80,10 +105,12 @@ export class PokerRoom extends Room {
   change(fn, { acted = false } = {}) {
     const copy = structuredClone(this.game);
     const before = this.look();
-    const out = fn(copy, { now: this.gameNow(), deck: () => newDeck() });
+    const out = fn(copy, { now: this.gameNow(), deck: (game) => newDeck(game) });
     if (out?.ok === false) return out;
     this.game = copy;
-    this.report(before, this.look(), acted);
+    const after = this.look();
+    this.report(before, after, acted);
+    this.learn(before, after, acted);
     return { ok: true };
   }
 
@@ -133,7 +160,8 @@ export class PokerRoom extends Room {
   report(a, b, acted) {
     const name = (id) => this.nameOf(id);
     const was = new Map(a.players.map((p) => [p.id, p]));
-    if (b.hand !== a.hand) this.addLog(`Hand ${num(b.hand)}.`);
+    if (b.choosing?.game && !a.choosing?.game) this.addLog(`${name(b.choosing.id)} picks ${gameName(b.choosing.game)}.`);
+    if (b.hand !== a.hand) this.addLog(b.mode === b.settings.game && b.mode === "holdem" ? `Hand ${num(b.hand)}.` : `Hand ${num(b.hand)}: ${gameName(b.settings.game)}.`);
     if (acted) {
       const { id, move, amount, allIn } = b.lastAct;
       const words = { fold: "folds", check: "checks", call: `calls ${num(amount)}`, bet: `bets ${num(amount)}`, raise: `raises to ${num(amount)}` }[move];
@@ -296,6 +324,11 @@ export class PokerRoom extends Room {
         out = this.change((t) => setSettings(t, msg.patch));
         if (out.ok) this.addLog(`${me.name} changed the settings. They count from the next hand.`);
         break;
+      case "choose":
+        if (!me) return "Sit down first.";
+        if (typeof msg.game !== "string") return "That game is not valid.";
+        out = this.change((t, ctx) => choose(t, me.id, msg.game, ctx));
+        break;
       case "start": // only needed when hands do not start by themselves
         if (!me || this.hostId !== me.id) return "Only the host can do that.";
         out = this.change((t, ctx) => start(t, ctx));
@@ -345,6 +378,12 @@ export class PokerRoom extends Room {
   /** Engine time when somebody on their way out has used up a turn that has no other clock, or Infinity. */
   leaverAt(turn) { return turn?.deadline === null ? (this.turnEnd(turn) ?? Infinity) + LATE : Infinity; }
 
+  /** Dealer's choice, and a bot has the button: it takes a moment to pick. */
+  planChoice() {
+    const c = this.game.choosing, key = c && !c.game && this.seat(c.id)?.bot ? `${this.game.hand}|${c.id}` : "";
+    if (this.choiceAt?.key !== key) this.choiceAt = key ? { key, id: c.id, at: this.gameNow() + 2600 } : null;
+  }
+
   planBot(turn) {
     if (!turn || !this.seat(turn.id)?.bot) { this.botAt = null; return; }
     if (this.botAt?.key === turn.key) return;
@@ -373,7 +412,8 @@ export class PokerRoom extends Room {
     }
     const turn = this.planTurn();
     this.planBot(turn);
-    due = Math.min(due, now + Math.min(this.engineDue(), this.absentAt(turn), this.leaverAt(turn), this.botAt?.at ?? Infinity) - this.gameNow());
+    this.planChoice();
+    due = Math.min(due, now + Math.min(this.engineDue(), this.absentAt(turn), this.leaverAt(turn), this.botAt?.at ?? Infinity, this.saying?.at ?? Infinity, this.choiceAt?.at ?? Infinity) - this.gameNow());
     if (due === Infinity) return;
     // The floor keeps a deadline that will not clear from turning into a busy loop.
     this.timer = this.clock.after(Math.min(Math.max(due - now, 20), 3600_000), () => this.wake());
@@ -419,8 +459,20 @@ export class PokerRoom extends Room {
       if (away >= AWAY && this.canRest(s)) { this.change((t, ctx) => sitOut(t, s.id, true, ctx)); changed = true; }
     }
     const game = this.gameNow();
+    if (this.saying && game >= this.saying.at) {
+      const { id, k } = this.saying;
+      this.saying = null;
+      if (this.seat(id)) this.sendAll({ t: "react", id, k });
+    }
     const turn = this.planTurn();
-    if (game >= this.engineDue()) {
+    this.planChoice();
+    if (this.choiceAt && game >= this.choiceAt.at) {
+      const { id } = this.choiceAt;
+      this.choiceAt = null;
+      const out = this.change((t, ctx) => choose(t, id, botChoice(id, this.nameOf(id), rng), ctx));
+      if (!out.ok) console.error(`room ${this.id}: bot choice refused: ${out.error}`);
+      changed = true;
+    } else if (game >= this.engineDue()) {
       this.runClock();
       changed = true;
     } else if (game >= this.leaverAt(turn)) {
@@ -458,7 +510,7 @@ export class PokerRoom extends Room {
   runBot(id) {
     this.botAt = null;
     try {
-      const { move, to } = botMove(this.gameView(id), id, rng);
+      const { move, to } = botMove(this.gameView(id), id, rng, this.minds);
       const out = this.change((t, ctx) => act(t, id, { move, to }, ctx), { acted: true });
       if (out.ok) return;
       console.error(`room ${this.id}: bot move refused: ${out.error}`);
@@ -469,7 +521,7 @@ export class PokerRoom extends Room {
   }
 
   // ---- saving ----
-  toJSON() { return { ...super.toJSON(), gone: this.gone, leaving: [...this.leaving] }; }
+  toJSON() { return { ...super.toJSON(), gone: this.gone, leaving: [...this.leaving], minds: { people: this.minds.people, moods: this.minds.moods } }; }
 
   /** Throws if a saved table cannot be used. */
   static checkGame(g) {
@@ -484,6 +536,7 @@ export class PokerRoom extends Room {
     const room = super.fromJSON(manager, data);
     room.game ??= createTable();
     room.gone = isObject(data.gone) ? data.gone : {};
+    room.minds = restoreMinds(data.minds);
     for (const e of Array.isArray(data.leaving) ? data.leaving : []) if (Array.isArray(e) && room.seat(e[0]) && Number.isFinite(e[1])) room.leaving.set(e[0], e[1]);
     // Seats and table always agree when we write them. If a file says otherwise, the seats win.
     const known = new Set(room.seats.map((s) => s.id));

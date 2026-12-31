@@ -69,14 +69,14 @@ export function createFlat(root, { onFrame, sound }) {
     else if (order[0]) seats.set(order[0].id, { x: mid, y: low + mine + 18, edge: "bottom", card: mine, cardY: low + mine / 2, me: true, bet: { x: mid, y: low - 18 } });
     const inset = tall ? 0.1 * w : 0.06 * w;
     // Omaha: four cards lie side by side as wide as the plate. Your own may overlap, down to the corner that names the card.
-    const four = view.players.some((p) => p.cards?.length > 2);
+    const many = Math.max(...view.players.map((p) => p.cards?.length ?? 0)) - 1, four = many > 1;
     if (four) for (const s of seats.values()) {
-      if (!s.me) { const c = Math.min(s.card, (bw + 8) / 2.94); s.cardY += (s.card - c) / 2; s.card = c; s.step = 0.74; continue; }
+      if (!s.me) { const c = Math.min(s.card, (bw + 8) / (0.74 * many + 0.72)); s.cardY += (s.card - c) / 2; s.card = c; s.step = 0.74; continue; }
       const lack = tall ? 0 : clamp(0, boardY + board / 2 + 28 - (s.cardY - s.card / 2), Math.max(0, s.card - 60)); // the pot has its place above them
       s.card -= lack; s.cardY += lack / 2;
       const near = [...seats.values()].filter((o) => !o.me && o.y + tagH / 2 > low - 4 && o.y - tagH / 2 - seatCard < low + mine), room = Math.min(w - 16, ...near.map((o) => 2 * (Math.abs(o.x - mid) - bw / 2 - 6)));
-      s.step = clamp(0.3, (room / s.card - 0.72) / 3, 0.74);
-      if ((s.step * 3 + 0.72) * s.card > room) { const c = Math.max(60, room / 1.62); s.cardY -= (s.card - c) / 2; s.card = c; s.step = clamp(0.2, (room / c - 0.72) / 3, 0.74); }
+      s.step = clamp(0.3, (room / s.card - 0.72) / many, 0.74);
+      if ((s.step * many + 0.72) * s.card > room) { const c = Math.max(60, room / (0.3 * many + 0.72)); s.cardY -= (s.card - c) / 2; s.card = c; s.step = clamp(0.2, (room / c - 0.72) / many, 0.74); }
     }
     // Run twice: nobody bets any more, so the two rows also take the room of the bets. Shared cards lie once, between them.
     let double = null;

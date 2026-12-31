@@ -3,9 +3,9 @@
 import { createHash } from "node:crypto";
 
 const GAMES = [
-  { id: "poker", name: "Poker", line: "Texas Hold'em or Omaha", players: "2 to 8 players", table: "/p/",
-    intro: "No-limit Hold'em or Omaha at a private table. You choose the blinds, the buy-in and the time for each turn.",
-    how: ["Everybody gets two cards that only they can see. In Omaha it is four.", "Five cards are opened in the middle: three, then one, then one. There is a round of betting before each and after the last.", "On your turn you fold, check or call, or raise. All in is always one of the buttons.", "Whoever is left at the end with the best five cards takes the pot. In Omaha you use exactly two of your own."],
+  { id: "poker", name: "Poker", line: "Hold'em, Omaha and more", players: "2 to 8 players", table: "/p/",
+    intro: "No-limit Hold'em, Omaha, Short deck or Pineapple at a private table. You choose the blinds, the buy-in and the time for each turn.",
+    how: ["Everybody gets two cards that only they can see. In Pineapple it is three, in Omaha four.", "Five cards are opened in the middle: three, then one, then one. There is a round of betting before each and after the last.", "On your turn you fold, check or call, or raise. All in is always one of the buttons.", "Whoever is left at the end with the best five cards takes the pot. In Omaha you use exactly two of your own."],
     facts: [["Blinds", "5 and 10 to start with, set by the host"], ["Buy-in", "200 to 2,000 chips, set by the host"], ["Time to act", "30 seconds, set by the host"], ["Extras", "Run it twice, bomb pots, the 7-2 game and the nit game, all off until the host turns them on"], ["All in", "When everybody is all in the hands are opened and each one's exact chance is shown"]] },
   { id: "blackjack", name: "Blackjack", line: "Everybody against the dealer", players: "1 to 6 players", table: "/b/",
     intro: "Sit at one table with your friends and play against the dealer. Or be the dealer yourself.",
@@ -90,7 +90,7 @@ ${GAMES.map((g, i) => `<li><a href="/${g.id}">${picture(g, i < 2 ? "(min-width: 
 <div><dt>Chips</dt><dd>For play only. They are never worth money.</dd></div>
 <div><dt>Tables</dt><dd>Private. Only people with the link can find yours, and it closes after a day without players.</dd></div>
 <div><dt>Devices</dt><dd>Any phone, tablet or laptop with a browser.</dd></div>
-<div><dt>Not enough players?</dt><dd>Add bots. They are always named Bot.</dd></div>
+<div><dt>Not enough players?</dt><dd>Add bots. They are always named Bot. Each has its own character, and it gets to know how you play.</dd></div>
 <div><dt>The shuffle</dt><dd>Sealed before every deal and checked by your own browser. <a href="/fair">How the cards are dealt</a></dd></div>
 </dl></section>` });
 
@@ -123,7 +123,7 @@ const fair = () => shell({ path: "/fair", title: "How the cards are dealt: Card 
 </dl>
 <p>Open the menu at any table to see the last result. If a check ever fails, the table tells you at once.</p>
 <h2>The same for everybody</h2>
-<p>The host gets the same cards and the same view as any player. Bots are always named Bot, and they decide from what a player in their seat would see. Nobody can buy anything here.</p>
+<p>The host gets the same cards and the same view as any player. Bots are always named Bot, and they decide from what a player in their seat would see. In Poker they also remember how each person at the table has been playing, only from what everybody could see, and only at that table. Nobody can buy anything here.</p>
 <h2>What a check cannot show</h2>
 <p>It shows that nothing was changed after the shuffle. It cannot show that the shuffle itself was random. The server also has to know the cards, because it deals them.</p>
 <h2>Bad luck is real</h2>

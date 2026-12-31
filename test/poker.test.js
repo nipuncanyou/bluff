@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as poker from "../src/poker.js";
 import { rank } from "../src/poker-hands.js";
+import { cardsIn } from "../public/poker/games.js";
 import { newDeck, openCard } from "../src/poker-fair.js";
 
 const { DEFAULTS, SPOTS, TIME, UNIT, act, addPlayer, choices, cleanSettings, createTable, nextDeadline, payTime, rebuy, removePlayer, setSettings, show, sitOut, start, tick, viewFor } = poker;
@@ -815,8 +816,8 @@ test("a seat freed in the middle of a hand can be taken, and the newcomer waits"
 function leaks(t, viewer, open = new Set()) {
   if (!t.deck) return [];
   const n = t.dealt;
-  const allowed = new Set([1, 2, 3, 5, 7].slice(0, t.board).map((i) => n * (t.live.game === "omaha" ? 4 : 2) + i));
-  if (t.twice != null) [1, 2, 3, 5, 7].slice(0, t.board).forEach((i, k) => { if (k >= t.twice) allowed.add(n * (t.live.game === "omaha" ? 4 : 2) + i + 8); });
+  const allowed = new Set([1, 2, 3, 5, 7].slice(0, t.board).map((i) => n * (cardsIn(t.live.game)) + i));
+  if (t.twice != null) [1, 2, 3, 5, 7].slice(0, t.board).forEach((i, k) => { if (k >= t.twice) allowed.add(n * (cardsIn(t.live.game)) + i + 8); });
   for (const p of t.players) if (p.places && (p.shown || (p.id === viewer && !p.left))) p.places.forEach((i) => allowed.add(i));
   const fine = new Set(open);
   for (const i of allowed) fine.add(t.deck[i]).add(t.proof?.salts[i]);
@@ -824,7 +825,7 @@ function leaks(t, viewer, open = new Set()) {
   if (t.proof) assert.deepEqual(view.proof.seals.splice(0), t.proof.seals); // the seals are for everybody
   return (JSON.stringify(view).match(/"(?:(?:\d+|[JQKA])[SHDC]|s(?:alt)?\d+\.?)"/g) ?? []).map((x) => x.slice(1, -1)).filter((x) => !fine.has(x));
 }
-const VIEW = ["hand", "phase", "street", "actionSeq", "settings", "nextSettings", "button", "buttonSpot", "blinds", "bomb", "twice", "board2", "bonus", "nit", "board", "pots", "toCall", "minTo", "turn", "lastAct", "players", "can", "canShow", "canRebuy", "canStart", "results", "returned", "proof", "deadline"];
+const VIEW = ["hand", "phase", "street", "actionSeq", "settings", "nextSettings", "button", "buttonSpot", "blinds", "mode", "choosing", "bomb", "twice", "board2", "bonus", "nit", "board", "pots", "toCall", "minTo", "turn", "lastAct", "players", "can", "canShow", "canRebuy", "canStart", "results", "returned", "proof", "deadline"];
 const PLAYER = ["id", "spot", "chips", "bet", "total", "state", "sittingOut", "left", "bought", "cards", "shown", "handName", "handName2", "last", "waiting"];
 
 test("a view has exactly the agreed fields, is a copy, and opens the seals it should", () => {
@@ -953,16 +954,16 @@ function fairShares(t) {
 }
 /** Every way to use exactly `n` of these. */
 const pickN = (list, n) => (n ? list.flatMap((x, i) => pickN(list.slice(i + 1), n - 1).map((rest) => [x, ...rest])) : [[]]);
-const topScore = (own, board) => (own.length === 2 ? rank([...own, ...board]).score : Math.max(...pickN(own, 2).flatMap((a) => pickN(board, 3).map((b) => rank([...a, ...b]).score))));
+const topScore = (own, board, short) => (own.length === 2 ? rank([...own, ...board], short).score : own.length === 3 ? Math.max(...pickN([...own, ...board], 5).filter((five) => own.filter((c) => five.includes(c)).length < 3).map((five) => rank(five).score)) : Math.max(...pickN(own, 2).flatMap((a) => pickN(board, 3).map((b) => rank([...a, ...b]).score))));
 function fairOn(t, second) {
   const share = new Map(t.players.map((p) => [p.id, 0]));
   const live = t.players.filter((p) => p.state === "in" || p.state === "allin");
   // With everybody all-in, what a player who gave up had bet beyond them goes back and is in no pot.
   const top = live.every((p) => p.state === "allin") ? Math.max(...live.map((p) => p.total)) : Infinity;
   const put = [...t.players.map((p) => p.total), ...t.dead.map((d) => d.total)].map((n) => Math.min(n, top));
-  const holes = t.live?.game === "omaha" ? 4 : 2;
+  const holes = cardsIn(t.live?.game);
   const board = t.deck ? [1, 2, 3, 5, 7].map((i, k) => (second && k >= t.twice ? i + 8 : i)).slice(0, t.board).map((i) => t.deck[t.dealt * holes + i]) : [];
-  const score = new Map(live.length > 1 ? live.map((p) => [p.id, topScore(p.places.map((i) => t.deck[i]), board)]) : live.map((p) => [p.id, 1]));
+  const score = new Map(live.length > 1 ? live.map((p) => [p.id, topScore(p.places.map((i) => t.deck[i]), board, t.live.game === "short")]) : live.map((p) => [p.id, 1]));
   let last = null;
   let from = 0;
   for (const layer of [...new Set(put)].filter((n) => n > 0).sort((a, b) => a - b)) {
@@ -991,7 +992,7 @@ test("random play: chips, cards, turns, secrets and saving hold after every step
       const bb = smallBlind * 2;
       const minBuy = bb * 10;
       return { smallBlind, bigBlind: bb, minBuy, maxBuy: units(minBuy, bb * pick([10, 15, 40, 200])), rebuy: rng() < 0.8, turnTime: pick([0, 15, 30, 60]), autoStart: rng() < 0.9,
-        game: pick(["holdem", "holdem", "omaha"]), twice: rng() < 0.5, bomb: pick([0, 0, 3, 5]), seven: pick([0, 2, 10]), nit: pick([0, 1, 2, 3]) };
+        game: pick(["holdem", "omaha", "short", "pineapple", "mix", "choice"]), twice: rng() < 0.5, bomb: pick([0, 0, 3, 5]), seven: pick([0, 2, 10]), nit: pick([0, 1, 2, 3]) };
     };
     let t = createTable({ settings: randomSettings() });
     let now = int(1e6);
@@ -1000,9 +1001,10 @@ test("random play: chips, cards, turns, secrets and saving hold after every step
     let lastHand = 0;
     let fair = null;
     let shown = new Set(); // cards everybody has seen this hand, even if their owner has left since
-    const deckOf = () => {
-      const cards = [...CARDS];
+    const deckOf = (game) => {
+      let cards = [...CARDS];
       for (let i = 51; i > 0; i--) { const j = int(i + 1); [cards[i], cards[j]] = [cards[j], cards[i]]; }
+      if (game === "short") cards = [...cards.filter((c) => !/^[2-5].$/.test(c)), ...cards.filter((c) => /^[2-5].$/.test(c))];
       return { cards, proof: { salts: cards.map((_, i) => `s${i}`), seals: cards.map((_, i) => `x${i}`), root: "r" } };
     };
     const c = () => ({ now, deck: deckOf });
@@ -1024,7 +1026,7 @@ test("random play: chips, cards, turns, secrets and saving hold after every step
         if (p.state === "in" && t.phase !== "pay") assert.ok(p.chips > 0, where);
       }
       if (t.deck) {
-        const places = [...t.players.flatMap((p) => p.places ?? []), ...[1, 2, 3, 5, 7, 9, 10, 11, 13, 15].map((i) => t.dealt * (t.live.game === "omaha" ? 4 : 2) + i)];
+        const places = [...t.players.flatMap((p) => p.places ?? []), ...[1, 2, 3, 5, 7, 9, 10, 11, 13, 15].map((i) => t.dealt * (cardsIn(t.live.game)) + i)];
         assert.ok(Math.max(...places) < 52, where);
         assert.equal(new Set(places.map((i) => t.deck[i])).size, places.length, `a card twice: ${where}`);
       }

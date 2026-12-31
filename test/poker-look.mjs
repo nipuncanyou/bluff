@@ -49,6 +49,7 @@ const waitRoom = () => room(1, { phase: "wait", hand: 0, board: [], pots: [], tu
 const ready = (n, g = {}, each = () => ({})) => room(n, { phase: "wait", hand: 12, board: [], pots: [], turn: null, deadline: null, blinds: {}, street: null, canStart: true, settings: { ...SET, autoStart: false }, ...g }, (i) => ({ state: "out", cards: null, handName: null, total: 0, ...each(i) }));
 
 /** name: [states to go through, what to do on the page then] */
+const BOTS = [{ id: "p1", style: "Hot head", line: "Loses it after a bad loss.", mood: "Angry with you", read: "You fold to most big bets." }, { id: "p2", style: "Patient", line: "Waits for good cards.", mood: "Calm", read: null }, { id: "p3", style: "Trapper", line: "Acts weak with strong hands.", mood: "Careful", read: "You bet nearly every time you can." }];
 export const SCENES = {
   home: [[]],
   sit: [[fresh(waiting(5))]],
@@ -61,6 +62,13 @@ export const SCENES = {
   xseven6: [[side72(6, "seven", "p1", { nit: { need: 3, each: 50, wins: { p0: 1, p1: 3, p2: 0, p3: 2, p4: 0, p5: 1 } } })]], xnit6: [[side72(6, "nit", "p2")]], xnitme: [[side72(3, "nit", "p0")]],
   xpips8: [[(() => { const r = facing(8); r.game.nit = { need: 3, each: 50, wins: Object.fromEntries(r.game.players.map((p, i) => [p.id, i % 4])) }; return r; })()]],
   xbomb6: [[room(6, { phase: "deal", street: "preflop", bomb: true, blinds: {}, board: [], pots: [], turn: null, toCall: 20 }, () => ({ bet: 20, total: 20, handName: null }))]],
+  pine6: [[room(6, { mode: "mix", settings: { ...SET, game: "pineapple" }, toCall: 40, minTo: 80, ...yours() }, (i) => (i ? { cards: [null, null, null], ...(i === 2 ? { bet: 40, last: "bet" } : {}) } : { cards: ["KS", "KH", "9D"] }))]],
+  pineall3: [[room(3, { settings: { ...SET, game: "pineapple" }, phase: "street", street: "turn", board: BOARD.slice(0, 4), turn: null, deadline: null, pots: [{ amount: 1840, ids: ["p0", "p1"] }] }, (i) => (i < 2 ? { cards: i ? ["9H", "4H", "JC"] : ["KS", "KH", "9D"], shown: true, handName: NAMED[i], state: "allin", chips: 0 } : { state: "folded", cards: null, last: "fold" }))]],
+  minds: [[room(4, { bots: BOTS, ...yours() })], async (p) => { await p.click("#menu"); await p.click("text=The bots"); }],
+  setmix: [[room(4, { mode: "mix", ...yours() })], async (p) => { await p.click("#menu"); await p.click("text=Table settings"); }],
+  rankshort: [[room(4, { settings: { ...SET, game: "short" }, ...yours() })], (p) => p.click("button.handname")],
+  pick4: [[room(4, { phase: "wait", mode: "choice", choosing: { id: "p0", game: null, deadline: Date.now() + 9000 }, settings: { ...SET, game: "choice" }, turn: null, deadline: null, pots: [], board: [], street: null, toCall: 0 }, () => ({ cards: null, state: "out", bet: 0, total: 0, last: null }))]],
+  picked4: [[room(4, { phase: "wait", mode: "choice", choosing: { id: "p2", game: "short", deadline: Date.now() + 9000 }, settings: { ...SET, game: "choice" }, turn: null, deadline: null, pots: [], board: [], street: null, toCall: 0 }, () => ({ cards: null, state: "out", bet: 0, total: 0, last: null }))]],
   xomaha6: [[room(6, { settings: { ...SET, game: "omaha" }, toCall: 40, minTo: 80, ...yours() }, (i) => (i ? { cards: [null, null, null, null], ...(i === 2 ? { bet: 40, last: "bet" } : {}) } : { cards: ["KS", "KH", "9D", "8S"] }))]],
   xtwice: [[TWICE({ phase: "street", street: "turn" })]], xtwicewon: [[TWICE({ phase: "pay", street: "river", board: BOARD, board2: [...BOARD.slice(0, 3), "4C", "JD"], pots: [], results: [{ pot: 0, run: 0, amount: 920, winners: [{ id: "p0", amount: 920, name: NAMED[0], best: BEST }] }, { pot: 0, run: 1, amount: 920, winners: [{ id: "p1", amount: 920, name: "Pair of Aces", best: [] }] }] })]],
   xsetup: [[facing(6)], async (p) => { await p.click("#menu"); await p.click("text=Table settings"); await p.evaluate(() => { const m = document.querySelector(".menu"); m.scrollTop = m.scrollHeight; }); }],

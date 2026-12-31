@@ -20,6 +20,8 @@
 //   landed(card)   -> that card is lying face up, or all is at rest. landed() with nothing: every card has come to rest
 //   finish()       puts everything where it belongs at once      dispose()  takes the table down
 import * as T from "../blackjack/three.js";
+import { cardsIn } from "./games.js";
+import { createAllIn } from "./allin.js";
 import { createKit, W, H, THIN, CHIP_R, CHIP_H, FELT, PRINT, VALUES } from "./kit.js";
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -91,6 +93,7 @@ const SLOTS = [[], [3], [2, 4], [1, 3, 5], [1, 2, 4, 5], [1, 2, 3, 4, 5], [0, 1,
 // each other, and your own. `turn` is how far each is turned against the next, `tuck` how far apart they go under a plate.
 const HANDS = {
   2: { fan: 0.3, open: 0.64, mine: 0.68, turn: [0.16, 0.03, 0.03], tuck: 0.3, land: 0.36, twist: 0.2, back: 0.03, bow: 0, air: [1.1, 1.02] },
+  3: { fan: 0.25, open: 0.54, mine: 0.65, turn: [0.12, 0.025, 0.04], tuck: 0.25, land: 0.31, twist: 0.15, back: 0.02, bow: 0, air: [1.18, 1.04] },
   4: { fan: 0.2, open: 0.46, mine: 0.62, turn: [0.09, 0.02, 0.05], tuck: 0.2, land: 0.26, twist: 0.11, back: 0.015, bow: 0.015, air: [1.24, 1.05] },
 };
 /** The plate kept free for every player, in pixels: the same for all of them. */
@@ -114,7 +117,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   scene.background = new T.Color("#0A0807");
   const camera = new T.PerspectiveCamera(32, 1, 1, 90);
 
-  scene.add(new T.AmbientLight("#F2EFE8", 0.5));
+  const ambient = new T.AmbientLight("#F2EFE8", 0.5);
+  scene.add(ambient);
   const lamp = new T.SpotLight("#FFF4E2", 260, 0, 0.62, 0.75, 1.7);
   lamp.castShadow = true;
   const shadowSize = Math.min(innerWidth, innerHeight) < 600 ? 1024 : 2048;
@@ -142,6 +146,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   const poke = () => { if (!dead) raf ||= requestAnimationFrame(frame); };
   const kit = await createKit(renderer, scene, poke);
   const { Geometry, sheet, setCard, setChip } = kit;
+  const show = createAllIn(T, { scene, kit, sheet, lamp, ambient, canvas, sound: (name) => { if (!still) sound(name); }, onAir: () => onChange() }), shoved4 = new Map(); // when each all-in pile has stopped
   let holes = 2, fans = HANDS[2]; // two cards each, or four in Omaha
   /** Half the width of a whole hand of size s. */
   const halfWide = (s, fan = fans.fan) => (fan * (holes - 1) + W) / 2 * s;
@@ -356,14 +361,15 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     advance(time());
     renderer.render(scene, camera);
     onFrame();
-    if (moving.length || clock < glideEnd) poke();
+    if (moving.length || clock < glideEnd || showing) poke();
   }
-  let drawn = true, cuts = 0, clock = 0; // whether the last news has been seen, how often it had to catch up, the time shown
+  let showing = false, drawn = true, cuts = 0, clock = 0; // whether the last news has been seen, how often it had to catch up, the time shown
   const gliding = new Map(); // names on their way to another chair: id -> {from, at, ms}
   let glideEnd = 0;
   function advance(now) {
     const before = moving.length;
     clock = now;
+    showing = show.step(now);
     if (gliding.size && now >= glideEnd) { gliding.clear(); glideEnd = 0; }
     for (let i = 0; i < moving.length; i++) ready(moving[i], now);
     for (let i = 0; i < moving.length;) if (step(moving[i], now)) i++; else { moving[i] = moving[moving.length - 1]; moving.pop(); }
@@ -479,6 +485,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     lamp.target.position.set(0, 0, 0.1);
     lamp.angle = Math.atan((big + 2) / 11.4) * 1.2;
     lamp.intensity = 300;
+    show.lampAt(lamp.angle, 300);
     lamp.shadow.camera.updateProjectionMatrix();
   }
 
@@ -592,8 +599,8 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     if (holes > 2) { // four cards close up, and then shrink, until they lie between the rail, your plate and whoever sits beside you
       const side = halve(0, L.A, (x) => inside(x, Math.abs(r.mine) + H / 2 * s.mine, 0.06)) * across(r.mine), beside = wide && !under && full ? 2 * (cx - left[0].plate.r - 5) - P.w - 8 : Infinity;
       const most = Math.min(beside, under ? 2 * Math.min(side, cx - P.h * 0.42 - 12) : cx + side - P.w - 13) / across(r.mine);
-      fan = Math.min(fan, (most / s.mine - W) / 3);
-      if (fan < 0.55) { fan = 0.55; s.mine = Math.min(s.mine, most / (3 * fan + W)); }
+      fan = Math.min(fan, (most / s.mine - W) / (holes - 1));
+      if (fan < 0.55) { fan = 0.55; s.mine = Math.min(s.mine, most / ((holes - 1) * fan + W)); }
     }
     const mineW = halfWide(s.mine, fan) * 2 * across(r.mine), mx = under ? cx : tall ? Math.max(cx, 4 + P.w + 8 + mineW / 2) : cx + P.w / 2 + 4, mine = { x: (mx - cx) / across(r.mine), z: r.mine, s: s.mine };
     const mineBox = { ...cardBox(mine.x, mine.z, s.mine, fan), t: r.mineTop };
@@ -947,7 +954,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     if (!laying) {
       seatsOf(view, you);
       const now = chairs.list.filter((p) => p.id !== you).length > 5;
-      const has = view.players.find((p) => p.cards)?.cards.length ?? (view.settings?.game === "omaha" ? 4 : view.settings?.game ? 2 : holes), other = has !== holes; // another game from this hand on
+      const has = view.players.find((p) => p.cards)?.cards.length ?? (view.phase !== "wait" && view.settings?.game ? cardsIn(view.settings.game) : holes), other = has !== holes; // another game from this hand on
       if (now !== full || other) {
         if (moving.length && !other && (L.kind === "tall" || holes > 2)) finish();
         full = now;
@@ -990,6 +997,7 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     if (!paying && !view.results) stages = [];
     if (paying && view.bonus) sidePays(view, you);
     moveDiscs(view, now, jump);
+    allInShow(view, now, jump, fresh);
     if (jump) still = false;
     onChange();
     poke();
@@ -1039,7 +1047,9 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
       const seat = seats.get(p.id), b = stacks.get("bet:" + p.id), put = p.total - (fresh ? 0 : before.get(p.id)?.total ?? 0);
       if (!b || put <= 0) continue;
       const all = p.state === "allin" && !p.chips, ante = !!view.bomb && view.phase === "deal", ms = ante ? TIMES.bomb.push : all ? TIMES.allIn.push : TIMES.bet.push, chips = minted(ante ? rich(put, 6, 5) : rich(put, all ? 13 : 5), seat, b.s); // a bomb pot: everybody puts in the same at the same moment
-      pushed = Math.max(pushed, (all && !ante ? allIn : carry)(chips, b, { mute: ante && seat !== L.me, at: fresh ? now : Math.min(now + LAG, Math.max(cleared(p.id), dealt)), ms, ease: shove, rail: -1, ...way(seat, b.at) }));
+      const stops = (all && !ante ? allIn : carry)(chips, b, { mute: ante && seat !== L.me, at: fresh ? now : Math.min(now + LAG, Math.max(cleared(p.id), dealt)), ms, ease: shove, rail: -1, ...way(seat, b.at) });
+      if (all) shoved4.set(p.id, stops - 260);
+      pushed = Math.max(pushed, stops);
       betBy = pushed;
     }
     for (const [st] of want) if (st.kind === "bet") for (const c of st.list) pushed = Math.max(pushed, betBy = Math.max(betBy, Math.min(now + LAG, endOf(c))));
@@ -1506,6 +1516,20 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
   function faces() { const held = new Set(); for (const c of cards.values()) if (c.id) held.add(c.id); for (const o of moving) if (o.g && o.id) held.add(o.id); kit.tidyFaces(held); }
 
   // ---- the dealer's button ----
+  /** The plaque of everybody who is all in lies where the dealer's button would: that place is kept free for every seat. */
+  function allInShow(view, now, jump, fresh) {
+    if (fresh) for (const id of shoved4.keys()) if (!view.players.some((p) => p.id === id && p.state === "allin" && !p.chips)) shoved4.delete(id);
+    const paid4 = view.phase === "pay", dealer = buttonAt(view), last4 = stages.filter((x) => x.show?.pots).at(-1)?.at ?? now, list = [];
+    for (const p of view.players) {
+      const seat = seats.get(p.id);
+      if (!seat || p.state !== "allin" || view.phase === "wait" || (paid4 && p.chips)) continue;
+      list.push({ id: p.id, spot: { x: seat.button.x, z: seat.button.z, s: L.button * 1.12, on: p.spot === dealer ? 0.055 * L.button : 0 }, from: seat.home, at: Math.max(now, shoved4.get(p.id) ?? now), bust: paid4 && !p.chips, flipAt: last4 + TIMES.win.push + 500 });
+    }
+    // It hangs in front of the pot, as wide as a third of the table on the screen.
+    const y = camera.position.y * 0.3, room = size.h - size.top - size.bottom, air = ground(size.w / 2, project(0, 0, L.pot.z).y + room * 0.04, y), wide = project(air.x + 0.5, y, air.z).x - project(air.x - 0.5, y, air.z).x;
+    show.sync(list, now, jump, Math.atan(L.tilt), { ...air, y, s: Math.min(size.w * 0.52, room * 0.46) / wide / 0.4 });
+    show.light(runOut(view) ? (view.board.length < 4 ? 0.7 : 1) : 0, now, jump);
+  }
   function moveDiscs(view, now, jump) {
     const spot = buttonAt(view), seat = seats.get(chairs.list.find((p) => p.spot === spot)?.id);
     if (!seat || !view.hand) { // whoever had it has left: it goes back to the house
@@ -1612,9 +1636,9 @@ export async function createScene(canvas, { onFrame = () => {}, onChange = () =>
     for (const m of furniture.children) m.geometry.dispose();
     for (const m of [feltSkin, leather, trim, floorSkin]) { m.map?.dispose(); m.dispose(); }
     for (const d of discs) for (const m of d.m.material) m.dispose();
-    kit.dispose(); glow.dispose(); lamp.shadow.map?.dispose(); renderer.dispose();
+    show.dispose(); kit.dispose(); glow.dispose(); lamp.shadow.map?.dispose(); renderer.dispose();
     moving.length = 0; paid = []; cards.clear(); stacks.clear();
   }
 
-  return { sync, resize, where, whereCards, whereBet, whereBoard, whereBoard2, stage, wherePot, whereTotal, wherePlate, landed, finish, dispose, audit, pieces, sums: () => Object.fromEntries([...stacks].map(([k, st]) => [k, sum(st.list)])), tall: () => L?.kind === "tall", idle: () => !moving.length && !glideEnd, cuts: () => cuts, stats: () => renderer.info.render, project };
+  return { inAir: () => show.flying(), sync, resize, where, whereCards, whereBet, whereBoard, whereBoard2, stage, wherePot, whereTotal, wherePlate, landed, finish, dispose, audit, pieces, sums: () => Object.fromEntries([...stacks].map(([k, st]) => [k, sum(st.list)])), tall: () => L?.kind === "tall", idle: () => !moving.length && !glideEnd && !show.busy(), cuts: () => cuts, stats: () => renderer.info.render, project };
 }

@@ -10,13 +10,15 @@
 // Somebody who was away while a hand was dealt waits until the big blind comes to them, so going away saves no blinds.
 //
 // Extras the host can turn on, all off to begin with:
-//  - omaha: four cards each, and a hand is exactly two of them with three of the board. Bets have no limit.
+//  - other games (public/poker/games.js): Omaha, short deck and Pineapple, all four in turn, or picked by whoever gets
+//    the button before the cards are dealt. Bets have no limit in any of them.
 //  - bomb: every so many hands everybody puts in the same and the flop comes at once. The button and the blinds then
 //    stand still for one hand, so a bomb pot never lets anybody skip a blind.
 //  - twice: once everybody is all in, the rest of the board is dealt two times and each pot is shared between the two.
 //  - seven: whoever takes the whole main pot with a 7 and a 2 is paid by everybody who was dealt in, and has to show.
 //  - nit: whoever is the last without enough wins pays all the others. A win is the whole main pot.
 import { rank } from "./poker-hands.js";
+import { KINDS, cardsIn, gamesOf, kindsOf } from "../public/poker/games.js";
 
 export const UNIT = 5; // smallest chip, and every amount is a multiple of it
 export const SPOTS = 8;
@@ -28,7 +30,8 @@ export const TIME = {
 export const DEFAULTS = Object.freeze({ smallBlind: 5, bigBlind: 10, minBuy: 200, maxBuy: 2000, rebuy: true, turnTime: 30, autoStart: true, game: "holdem", twice: false, bomb: 0, seven: 0, nit: 0 });
 export const DEFAULT_BUY = 1000;
 export const SMALL_BLINDS = Object.freeze([5, 10, 25, 50, 100, 250, 500]);
-export const GAMES = Object.freeze(["holdem", "omaha"]);
+export const GAMES = gamesOf;
+export const PICK = 12_000, PICKED = 1200; // for the dealer to choose the game, and for everybody to read it
 export const BOMBS = Object.freeze([0, 3, 5, 10]); // every so many hands
 export const SEVENS = Object.freeze([0, 1, 2, 5, 10]); // big blinds from each player
 export const NITS = Object.freeze([0, 1, 2, 3]); // wins needed to be safe
@@ -69,7 +72,7 @@ export function cleanSettings(patch, current = DEFAULTS) {
   if (s.maxBuy > most) return fail(`The largest buy-in can be at most ${most}, which is 1,000 big blinds.`);
   if (s.maxBuy < s.minBuy) return fail("The largest buy-in must be at least the smallest buy-in.");
   if (typeof s.rebuy !== "boolean" || typeof s.autoStart !== "boolean") return fail("That setting is either on or off.");
-  if (!GAMES.includes(s.game)) return fail("The game can be Hold'em or Omaha.");
+  if (!GAMES.includes(s.game)) return fail("The game can be Hold'em, Omaha, Short deck, Pineapple, Mix or Dealer's choice.");
   if (typeof s.twice !== "boolean") return fail("That setting is either on or off.");
   if (!BOMBS.includes(s.bomb)) return fail("A bomb pot can come every 3, 5 or 10 hands, or never.");
   if (!SEVENS.includes(s.seven)) return fail("The 7-2 game can pay 1, 2, 5 or 10 big blinds, or nothing.");
@@ -92,7 +95,7 @@ export function createTable({ settings = {} } = {}) {
     deck: null, proof: null, dealt: 0, board: 0, // hands dealt, and board cards turned so far
     level: 0, raiseBy: 0, // the bet to match on this street, and the size of the last full bet or raise
     turn: null, aggressor: null, lastAct: null, faceUp: false, queue: [], results: null, returned: null,
-    bomb: false, redo: null, twice: null, bonus: null, nit: null, // redo: the button and blinds as they were before a bomb pot; twice: how many board cards both boards share
+    bomb: false, redo: null, twice: null, bonus: null, nit: null, mode: null, mix: null, choosing: null, lastGame: null, // mode: how the game of this hand came about; mix: {i, left}; choosing: {id, game}; redo: the button and blinds as they were before a bomb pot; twice: how many board cards both boards share
     bank: { in: 0, out: 0 }, // every chip ever bought and cashed out
     cashed: {}, // id -> {chips, bought, waits} of people who left, so that leaving wipes no loss and sells no chips
   };
@@ -130,7 +133,9 @@ const place = ({ id, spot }) => ({ id, spot });
 
 const canStart = (t) => t.phase === "wait" && ready(t).length >= 2;
 function recheckStart(t) {
-  if (t.phase === "wait" && !(t.settings.autoStart && canStart(t))) t.deadline = null;
+  if (t.phase !== "wait") return;
+  if (t.choosing) { if (canStart(t) && t.settings.game === "choice") return; t.choosing = null; t.deadline = null; }
+  if (!(t.settings.autoStart && canStart(t))) t.deadline = null;
 }
 
 const blank = () => ({ state: null, places: null, bet: 0, total: 0, acted: false, shown: false, mucked: false, last: null });
@@ -235,10 +240,11 @@ const SUITS = "SHDC";
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
 const ALL_CARDS = new Set([...SUITS].flatMap((s) => RANKS.map((r) => r + s)));
 
-function freshDeck(ctx) {
+function freshDeck(ctx, game) {
   if (typeof ctx.deck !== "function") throw new TypeError("ctx.deck must hand out a deck.");
-  const { cards, proof = null } = ctx.deck();
+  const { cards, proof = null } = ctx.deck(game);
   if (!Array.isArray(cards) || cards.length !== 52 || new Set(cards).size !== 52 || !cards.every((c) => ALL_CARDS.has(c))) throw new TypeError("That is not a full deck.");
+  if (game === "short" && cards.slice(0, 36).some((c) => /^[2-5].$/.test(c))) throw new TypeError("That is not a short deck.");
   if (proof && (proof.salts?.length !== 52 || proof.seals?.length !== 52 || typeof proof.root !== "string")) throw new TypeError("That deck is not sealed properly.");
   return { cards: [...cards], proof: proof && { salts: [...proof.salts], seals: [...proof.seals], root: proof.root } };
 }
@@ -248,7 +254,7 @@ const boardPlaces = (t) => {
   const from = t.dealt * holes(t);
   return [from + 1, from + 2, from + 3, from + 5, from + 7];
 };
-const holes = (t) => (t.live?.game === "omaha" ? 4 : 2);
+const holes = (t) => cardsIn(t.live?.game), isShort = (t) => t.live?.game === "short";
 /** The second board begins with what lay there when everybody was all in; the rest comes from below the first one. */
 const placesOn = (t, second) => boardPlaces(t).map((i, k) => (second && k >= t.twice ? i + 8 : i)).slice(0, t.board);
 const boardCards = (t, second = false) => (t.deck ? placesOn(t, second).map((i) => t.deck[i]) : []);
@@ -272,7 +278,49 @@ function lineUp(t) {
   return { ...roles, list: all.filter((p) => sure.includes(p) || p === roles.big) };
 }
 
-function deal(t, now, { cards, proof }) {
+/** Who will have the button in the next hand. Changes nothing. */
+function nextDealer(t) {
+  const { button, lastBig } = t;
+  if (t.redo) Object.assign(t, { button: t.redo.button, lastBig: t.redo.lastBig });
+  const { id } = lineUp(t).button;
+  Object.assign(t, { button, lastBig });
+  return id;
+}
+
+/** The next hand: which game it is comes first. In a mix every game is played for one round of the table. */
+function begin(t, ctx) {
+  const now = clock(ctx), mode = t.settings.game;
+  if (mode === "choice" && !t.choosing) {
+    t.choosing = { id: nextDealer(t), game: null };
+    t.deadline = now + PICK;
+    return;
+  }
+  let game = mode, mix = null;
+  if (mode === "choice") game = t.choosing.game ?? t.lastGame ?? "holdem";
+  if (mode === "mix") {
+    const n = ready(t).length;
+    mix = !t.mix ? { i: 0, left: n } : t.mix.left > 0 ? { ...t.mix } : { i: (t.mix.i + 1) % kindsOf.length, left: n };
+    mix.left--;
+    game = kindsOf[mix.i];
+  }
+  const deck = freshDeck(ctx, game); // may throw, so before anything changes
+  Object.assign(t, { choosing: null, mix, mode, lastGame: game });
+  deal(t, now, deck, game);
+}
+
+/** Dealer's choice: the player who gets the button picks. */
+export function choose(t, id, game, ctx) {
+  const now = clock(ctx);
+  if (!t.choosing) return fail("There is no game to pick now.");
+  if (t.choosing.id !== id) return fail("The dealer picks the game.");
+  if (t.choosing.game) return fail("The game is already picked.");
+  if (!Object.hasOwn(KINDS, game)) return fail("There is no such game.");
+  t.choosing.game = game;
+  t.deadline = now + PICKED;
+  return done();
+}
+
+function deal(t, now, { cards, proof }, game) {
   if (t.redo) { t.button = t.redo.button; t.lastBig = t.redo.lastBig; t.redo = null; }
   const before = { button: t.button, lastBig: t.lastBig };
   const { list, button, small, big } = lineUp(t);
@@ -282,7 +330,7 @@ function deal(t, now, { cards, proof }) {
   t.small = place(small);
   t.big = place(big);
   t.lastBig = t.big.id;
-  t.live = { ...t.settings };
+  t.live = { ...t.settings, game };
   t.hand++;
   t.bomb = t.live.bomb > 0 && t.hand % t.live.bomb === 0;
   if (t.bomb) t.redo = before;
@@ -318,7 +366,8 @@ function put(p, amount) {
 export function start(t, ctx) {
   if (t.phase !== "wait") return fail("A hand is already being played.");
   if (!canStart(t)) return fail("Two players with chips are needed to start.");
-  deal(t, clock(ctx), freshDeck(ctx));
+  if (t.choosing) return fail("The dealer is picking the game.");
+  begin(t, ctx);
   return done();
 }
 
@@ -493,8 +542,12 @@ const pots = (t) => splitPots(
 
 const handOf = (t, p, second = false) => best(t, cardsOf(t, p), boardCards(t, second));
 function best(t, own, board) {
-  if (holes(t) === 2) return rank([...own, ...board]);
+  if (holes(t) === 2) return rank([...own, ...board], isShort(t));
   let top = null;
+  if (holes(t) === 3) { // two of the three at most
+    for (const out of own) { const h = rank([...own.filter((c) => c !== out), ...board]); if (!top || h.score > top.score) top = h; }
+    return top;
+  }
   for (let a = 0; a < 3; a++) for (let b = a + 1; b < 4; b++)
     for (let i = 0; i < board.length - 2; i++) for (let j = i + 1; j < board.length - 1; j++) for (let k = j + 1; k < board.length; k++) {
       const h = rank([own[a], own[b], board[i], board[j], board[k]]);
@@ -641,6 +694,7 @@ function clear(t) {
 /** When tick is next needed: null for never, 0 for right away (two players have just become ready). */
 export function nextDeadline(t) {
   if (t.phase !== "wait") return t.deadline;
+  if (t.choosing) return !canStart(t) ? null : ready(t).some((p) => p.id === t.choosing.id) ? t.deadline : 0;
   return t.settings.autoStart && canStart(t) ? t.deadline ?? 0 : null;
 }
 
@@ -652,7 +706,7 @@ export function tick(t, ctx) {
   switch (t.phase) {
     case "wait":
       if (t.deadline === null) t.deadline = now + TIME.between;
-      else deal(t, now, freshDeck(ctx));
+      else begin(t, ctx);
       break;
     case "deal": if (t.bomb) endStreet(t, now); else giveTurn(t, t.big.spot, now); break;
     case "bet": timeOut(t, now); break;
@@ -672,9 +726,9 @@ function timeOut(t, now) {
 }
 
 function nextHand(t, ctx) {
-  const fresh = t.settings.autoStart && ready(t).length >= 2 ? freshDeck(ctx) : null; // before anything changes
+  const was = structuredClone(t);
   clear(t);
-  if (fresh) deal(t, clock(ctx), fresh);
+  try { if (t.settings.autoStart && ready(t).length >= 2) begin(t, ctx); } catch (err) { Object.assign(t, was); throw err; } // a broken deck changes nothing
 }
 
 // ---- what one person may see
@@ -712,12 +766,13 @@ export function viewFor(t, viewerId) {
   });
   if (t.deck) for (const second of runs(t)) for (const i of placesOn(t, second)) if (!seen.includes(i)) seen.push(i);
   const now = t.live ?? t.settings;
-  const changed = Object.keys(now).some((k) => now[k] !== t.settings[k]);
+  const changed = !!t.live && Object.keys(now).some((k) => (k === "game" ? t.mode ?? now.game : now[k]) !== t.settings[k]);
   const betting = t.phase === "deal" || t.phase === "bet" || t.phase === "street";
   return {
     hand: t.hand, phase: t.phase, street: t.street, actionSeq: t.actionSeq,
     settings: { ...now }, nextSettings: changed ? { ...t.settings } : null,
     button: here(t.button), buttonSpot: t.button?.spot ?? null, blinds: t.bomb ? { small: null, big: null } : { small: here(t.small), big: here(t.big) },
+    mode: t.live ? t.mode ?? now.game : t.settings.game, choosing: t.choosing ? { id: t.choosing.id, game: t.choosing.game, deadline: t.deadline } : null,
     bomb: !!t.bomb, twice: t.twice ?? null, board2: t.twice == null ? null : boardCards(t, true),
     bonus: t.bonus && t.bonus.map(({ kind, id, pays }) => ({ kind, id, pays: pays.map(({ from, to, amount }) => ({ from, to, amount })) })),
     nit: t.nit ? { need: t.nit.need, each: t.nit.each, wins: Object.fromEntries(players.filter((p) => Object.hasOwn(t.nit.wins, p.id)).map((p) => [p.id, t.nit.wins[p.id]])) } : null,
@@ -729,7 +784,7 @@ export function viewFor(t, viewerId) {
     can: me ? choices(t, me.id) : null,
     canShow: canShow(t, me),
     canRebuy: !!me && t.settings.rebuy && !(inPlay(t) && isLive(me)) && me.chips + UNIT <= t.settings.maxBuy,
-    canStart: canStart(t) && !t.settings.autoStart,
+    canStart: canStart(t) && !t.settings.autoStart && !t.choosing,
     results: t.results && t.results.map((r) => ({ pot: r.pot, run: r.run ?? null, amount: r.amount, winners: r.winners.map((w) => ({ id: w.id, amount: w.amount, name: w.name, best: [...w.best] })) })),
     returned: t.returned && { ...t.returned },
     proof: t.proof && { root: t.proof.root, seals: [...t.proof.seals], seen: seen.map((place) => ({ place, card: t.deck[place], salt: t.proof.salts[place] })) },
